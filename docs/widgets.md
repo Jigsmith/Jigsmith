@@ -58,8 +58,9 @@ Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
 Glances with `:scope`, root-relative lengths such as `rem`, conditional color
-schemes or rules that can change the size of the HTML or body background
-keep a frame. If it cannot determine how those styles apply, it uses a frame.
+schemes, negative or computed stacking levels, or rules that can change the
+size or coverage of the HTML or body background keep a frame. If the renderer
+cannot determine how those styles apply, it uses a frame.
 WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
@@ -72,8 +73,8 @@ while listing cards to determine eligibility.
 
 The gallery keeps previews in inert templates until layout identifies the
 visible cards. It starts those previews as soon as the grid has been parsed.
-The controller starts loading neighbors after the first screen loads and
-has a chance to paint. Scrolling or resizing starts that work immediately.
+The controller gives the first screen 300 ms after page load before
+preloading nearby cards. Scrolling or resizing starts that work immediately.
 Distant cards retain their monograms.
 
 Image requests carry their own short-lived credential. Scrolling back
@@ -168,6 +169,8 @@ redirect with a new credential. For a returning frame or a failed image, htmx
 requests a fresh card well. The server selects the sandbox and any required
 trusted wrapper together, so a change in connection access also changes the
 wrapper. The render origin still checks the credential and current policy.
+If the refresh fails or is canceled, the monogram remains visible. Bringing
+the card back into view retries the request.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`

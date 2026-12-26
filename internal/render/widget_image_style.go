@@ -44,7 +44,11 @@ type imageStyles struct {
 	scheme string
 }
 
-var rootLength = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
+var (
+	rootLength       = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
+	nonnegativeStack = regexp.MustCompile(`^(auto|[+]?[0-9]+)$`)
+	solidBackground  = regexp.MustCompile(`^(#[0-9A-Fa-f]{3,8}|[A-Za-z]+)$`)
+)
 
 // CSS parsing is a compatibility check. The response CSP and browser image
 // mode enforce isolation even if the browser interprets CSS differently.
@@ -74,7 +78,14 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 			canvas = mayStyleCanvas(p.Values())
 		case css.DeclarationGrammar:
 			property := string(data)
-			if property == "color-scheme" {
+			// A negative stack level on any descendant can put its text
+			// behind the body background in SVG. Expressions can resolve
+			// to a negative level too. Leave these layouts in a frame.
+			if property == "z-index" {
+				if !nonnegativeStack.MatchString(cssText(p.Values())) {
+					return false
+				}
+			} else if property == "color-scheme" {
 				// The backing rect needs one unconditional root scheme.
 				if !unconditional || depth != 0 || s.scheme != "" || (selector != "html" && selector != ":root") {
 					return false
@@ -127,7 +138,14 @@ func mayStyleCanvas(tokens []css.Token) bool {
 
 func canvasDeclaration(selector, property, value string) bool {
 	switch property {
-	case "background", "background-color", "color", "content", "z-index",
+	case "background":
+		// A shorthand can change the painting area (e.g. content-box)
+		// as well as the color. Only accept a simple keyword or hex color.
+		return solidBackground.MatchString(value)
+	case "content":
+		// Generated content before the body can move its box off-canvas.
+		return value == "none" || value == "normal"
+	case "background-color", "color",
 		"font", "font-size", "font-family", "font-weight", "font-style", "line-height",
 		"letter-spacing", "white-space", "text-align", "text-transform", "-webkit-font-smoothing":
 		return true
@@ -144,7 +162,11 @@ func canvasDeclaration(selector, property, value string) bool {
 	case "overflow":
 		return value == "hidden"
 	case "display":
-		return value == "block" || value == "flex" || value == "grid"
+		// A flex or grid root can shrink its body to the content width.
+		if selector == "body" {
+			return value == "block" || value == "flex" || value == "grid"
+		}
+		return (selector == "html" || selector == ":root") && value == "block"
 	}
 	return false
 }

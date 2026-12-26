@@ -79,6 +79,8 @@ test('image glances keep the live frame canvas and text contrast in both color s
   const frameOnly = [
     'body{height:auto;background:#222;color:white}.value{position:absolute;top:40px}',
     'body{display:none}:scope>body{display:block}',
+    'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
+    'body{background:#222;color:white}.value{position:relative;z-index:-1}',
   ];
   const pairs = [];
   for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
@@ -119,17 +121,23 @@ test('image glances keep the live frame canvas and text contrast in both color s
           canvas.height = img.height;
           const ctx = canvas.getContext('2d')!;
           ctx.drawImage(img, 0, 0);
-          const pixels = ctx.getImageData(15, 15, img.width - 30, 90).data;
-          let min = 255, max = 0;
+          const width = img.width - 30;
+          const pixels = ctx.getImageData(15, 15, width, img.height - 30).data;
+          const background = pixels[0];
+          let coverage = 0, ink = 0;
           for (let i = 0; i < pixels.length; i += 4) {
-            min = Math.min(min, pixels[i]);
-            max = Math.max(max, pixels[i]);
+            const delta = Math.abs(pixels[i] - background);
+            if (delta < 5) coverage++;
+            if (delta > 150) ink++;
           }
-          return { background: pixels[0], contrast: max - min };
+          return { background, coverage, ink };
         }, png.toString('base64')));
       }
       const message = JSON.stringify({ colorScheme, style, samples });
-      expect.soft(samples[0].contrast, message).toBeGreaterThan(150);
+      // Require a readable word, not just one contrasting pixel from the icon.
+      expect.soft(samples[0].ink, message).toBeGreaterThan(300);
+      expect.soft(Math.abs(samples[0].coverage - samples[1].coverage), message).toBeLessThan(250);
+      expect.soft(Math.abs(samples[0].ink - samples[1].ink), message).toBeLessThan(250);
       expect.soft(Math.abs(samples[0].background - samples[1].background), message).toBeLessThan(5);
     }
   }
@@ -230,4 +238,33 @@ test('the gallery waits to load distant images and live frames on a phone', asyn
   await expect(widget(distantImage).locator('iframe.widget-ready')).toHaveAttribute('sandbox', 'allow-scripts');
   expect(requests).toContain(`/w/${distantImage}`);
   expect(requests.every(path => !path.endsWith('/image'))).toBe(true);
+});
+
+test('a frame can recover after a failed or canceled credential refresh', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
+  const saved = await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Ready</p><script>void 0</script>' } });
+  expect(saved.ok()).toBeTruthy();
+  await page.goto('/search');
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  const frame = well.locator('iframe.widget-ready');
+  await expect(frame).toHaveCount(1);
+  await page.evaluate(() => { document.body.style.minHeight = '3000px'; });
+  const leave = async () => {
+    await page.evaluate(() => window.scrollTo(0, 2000));
+    await expect(well.locator('iframe')).toHaveCount(0);
+  };
+  await page.route(`**/artifacts/${id}/widget/open`, route => route.abort(), { times: 1 });
+  for (const cancel of [false, true]) {
+    await leave();
+    await well.evaluate((element, cancel) => new Promise<void>(resolve => {
+      if (cancel) element.addEventListener('htmx:before:request', event => event.preventDefault(), { once: true });
+      element.addEventListener('htmx:finally:request', () => resolve(), { once: true });
+      window.scrollTo(0, 0);
+    }), cancel);
+    await expect(well.locator('.card-widget-default')).toBeVisible();
+  }
+  await leave();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame.contentFrame().locator('p')).toHaveText('Ready');
 });

@@ -13,23 +13,23 @@ export function initializeGalleryWidgets(root) {
     }
   }, { rootMargin: '400px 0px' });
 
-  // The first screen is already mounting. Wait for it to paint before
-  // preloading its neighbors. Scrolling always takes priority over waiting.
+  // Let the first screen settle before spending work on neighboring cards.
+  // Short visits can skip those documents entirely. Scrolling or resizing
+  // starts observing immediately, even while a slow frame holds up load.
+  const preloadDelayMs = 300;
   const pending = new Set();
-  let warmupFrame;
+  let preloadTimer;
   function startNearby() {
     window.removeEventListener('load', loaded);
     window.removeEventListener('scroll', startNearby);
     window.removeEventListener('resize', startNearby);
-    if (warmupFrame !== undefined) cancelAnimationFrame(warmupFrame);
+    clearTimeout(preloadTimer);
     pending.forEach(well => visibility.observe(well));
     pending.clear();
   }
 
   function loaded() {
-    warmupFrame = requestAnimationFrame(() => {
-      warmupFrame = requestAnimationFrame(startNearby);
-    });
+    preloadTimer = setTimeout(startNearby, preloadDelayMs);
   }
 
   function unmount(well, widget) {
@@ -45,19 +45,14 @@ export function initializeGalleryWidgets(root) {
   }
 
   function mount(well, widget) {
+    if (widget.refreshing || widget.node.parentNode === well) return;
     const image = widget.node.tagName === 'IMG';
-    if (image && framesOnly) {
-      refresh(well);
+    if (widget.fallback || (widget.reload && !image)) {
+      refresh(well, widget);
       return;
     }
-    if (widget.node.parentNode === well) return;
     if (widget.reload) {
-      // Only the server knows whether a returning frame needs a different
-      // wrapper. Images can renew through their destination-checked redirect.
-      if (!image) {
-        refresh(well);
-        return;
-      }
+      // Images can renew through their destination-checked redirect.
       widget.node.src = well.dataset.widgetReload + '?r=' + performance.now();
     }
     well.classList.add('has-frame');
@@ -71,21 +66,30 @@ export function initializeGalleryWidgets(root) {
   }
 
   // Recreate a failed image or a returning frame with current permissions.
-  function refresh(well) {
-    if (!well.isConnected) return;
-    // Keep the monogram visible while htmx fetches the server-selected
-    // frame. Only the server knows whether it needs the trusted wrapper.
-    release(well);
+  function refresh(well, widget) {
+    if (!well.isConnected || widget.refreshing) return;
+    // Keep observing this well until htmx replaces it. If a request fails
+    // or gets canceled, scrolling back can retry with the current wrapper.
+    widget.refreshing = true;
+    unmount(well, widget);
     // Eager images can fail before htmx processes the initial document.
     // process() initializes this well and skips already wired elements.
     window.htmx.process(well);
     well.dispatchEvent(new Event('jigsmith:widget-refresh', { bubbles: true }));
   }
 
+  function refreshFinished(event) {
+    const widget = widgets.get(event.detail.ctx.sourceElement);
+    if (widget) widget.refreshing = false;
+  }
+
   function imageError(event) {
     const image = event.target;
     const well = image.parentNode;
-    if (image.tagName === 'IMG' && widgets.get(well)?.node === image) refresh(well);
+    const widget = widgets.get(well);
+    if (image.tagName !== 'IMG' || widget?.node !== image) return;
+    widget.fallback = true;
+    refresh(well, widget);
   }
 
   function register(well, initial = false) {
@@ -94,13 +98,14 @@ export function initializeGalleryWidgets(root) {
     const node = template?.content.firstElementChild || well.querySelector('.card-widget-frame, .card-widget-image');
     if (!node) return;
     template?.remove();
-    const widget = { node, reload: false };
-    widgets.set(well, widget);
-    // An eager image can finish before the controller connects. Images
+    // An eager image can fail before the controller connects. Images
     // from an inert template have not made a request yet.
-    if (node.tagName === 'IMG' && !template && node.complete && !node.naturalWidth) {
-      refresh(well);
-    } else if (!visibility) {
+    const image = node.tagName === 'IMG';
+    const failed = image && !template && node.complete && !node.naturalWidth;
+    const widget = { node, reload: false, refreshing: false, fallback: image && (framesOnly || failed) };
+    widgets.set(well, widget);
+    if (failed) unmount(well, widget);
+    if (!visibility) {
       if (template) node.loading = 'lazy';
       mount(well, widget);
     } else if (initial && template && !framesOnly && document.readyState !== 'complete') {
@@ -122,13 +127,7 @@ export function initializeGalleryWidgets(root) {
   // Search removes cards; the observer and cached iframe must not retain them.
   // Watching the parent also handles replacement of this entire gallery.
   const removals = new MutationObserver((records) => {
-    if (!root.isConnected) {
-      widgets.forEach((_, well) => release(well));
-      if (visibility) visibility.disconnect();
-      removals.disconnect();
-      startNearby();
-      return;
-    }
+    if (!root.isConnected) return disconnect();
     for (const record of records) {
       for (const node of record.removedNodes) {
         visit(node, (well) => { if (!well.isConnected) release(well); });
@@ -140,18 +139,22 @@ export function initializeGalleryWidgets(root) {
   const process = event => visit(event.target, register);
   root.addEventListener('error', imageError, true);
   root.addEventListener('htmx:after:process', process);
+  root.addEventListener('htmx:finally:request', refreshFinished);
   visit(root, well => register(well, true));
   if (pending.size) {
     window.addEventListener('load', loaded);
     window.addEventListener('scroll', startNearby, { passive: true });
     window.addEventListener('resize', startNearby);
   }
-  return () => {
+  return disconnect;
+
+  function disconnect() {
     root.removeEventListener('error', imageError, true);
+    root.removeEventListener('htmx:finally:request', refreshFinished);
     root.removeEventListener('htmx:after:process', process);
     removals.disconnect();
     widgets.forEach((_, well) => release(well));
     startNearby();
     if (visibility) visibility.disconnect();
-  };
+  }
 }

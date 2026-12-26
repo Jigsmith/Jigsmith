@@ -25,12 +25,28 @@ func TestWidgetImage(t *testing.T) {
 		widgetImageSelectors(`:ROOT{--label:":root"}/* :root */`))
 
 	for _, body := range []string{
+		"<style>body{background:#222;color:white}</style>Balance",
+		"<style>body{display:flex}.value{position:relative;z-index:2}</style><span class='value'>Balance</span>",
+	} {
+		_, ok := widgetImage([]byte(body))
+		assert.True(t, ok, "%s", body)
+	}
+
+	for _, body := range []string{
 		"", "  ", "<!-- empty -->", "<style>p{color:red}</style>",
 		"<script>void 0</script>", "<p onclick='void 0'>value</p>", "<img src='icon.png'>",
 		"<p style='background:URL(icon.png)'>image</p>", "<style>@import 'style.css'</style>text",
 		`<style>p::before{content:"]]>"}</style><p>Note</p>`,
 		"<style>html{font-size:10px}body{font-size:2rem}</style>Balance",
 		"<style>body{height:auto;background:#222;color:white}</style>Balance",
+		"<style>html{display:flex}body{background:#222;color:white}</style>Balance",
+		"<style>:root{display:grid}</style>Balance",
+		"<style>body{background:#222 content-box;color:white}</style>Balance",
+		"<style>html::before{content:'title'}</style>Balance",
+		"<style>*{display:block}</style>Balance",
+		"<style>body{background:#222;color:white}.value{position:relative;z-index:-1}</style>Balance",
+		"<style>span{z-index:var(--layer)}</style>Balance",
+		"<span style='z-index:calc(0 - 1)'>Balance</span>",
 		"<style>body{display:none}:scope>body{display:block}</style>Balance",
 		"<style>:SCOPE>body{color:red}</style>Balance",
 		"<style>div,body{width:40%}</style><div>Balance</div>",

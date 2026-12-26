@@ -26,11 +26,11 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
     observe() {}
     disconnect() { this.disconnected = true; }
   }
-  const frames = new Set();
+  const timers = new Set();
   const page = loadPageScript([], {
     Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver,
-    requestAnimationFrame(callback) { frames.add(callback); return callback; },
-    cancelAnimationFrame(callback) { frames.delete(callback); },
+    setTimeout(callback) { timers.add(callback); return callback; },
+    clearTimeout(callback) { timers.delete(callback); },
   });
   page.window.htmx = { process() {} };
   page.document.documentElement = { dataset: framesOnly ? { widgetFramesOnly: "" } : {} };
@@ -76,9 +76,9 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   const disconnect = initializeGalleryWidgets(root);
   return {
     root, first, addWidget, page, disconnect,
-    paint() {
-      for (const callback of [...frames]) {
-        frames.delete(callback);
+    runTimers() {
+      for (const callback of [...timers]) {
+        timers.delete(callback);
         callback();
       }
     },
@@ -228,21 +228,46 @@ test("scrolling before load immediately starts observing nearby cards", async ()
   assert.ok(visibility.observed.has(first.well));
 });
 
-test("offscreen previews wait for a paint after load before observing the preload margin", async () => {
-  const { first, page, visibility, paint } = await loadWidgets({ deferred: true });
+test("offscreen previews wait until the first screen has settled", async () => {
+  const { first, page, visibility, runTimers } = await loadWidgets({ deferred: true });
   await page.dispatchOnWindow("load");
-  paint();
   assert.equal(visibility.observed.size, 0);
-  paint();
+  runTimers();
   assert.ok(visibility.observed.has(first.well));
 });
 
 test("a disconnected gallery cannot start loading its delayed previews", async () => {
-  const { page, visibility, paint, disconnect } = await loadWidgets({ deferred: true });
+  const { page, visibility, runTimers, disconnect } = await loadWidgets({ deferred: true });
   await page.dispatchOnWindow("load");
-  paint();
   disconnect();
-  paint();
+  runTimers();
   await page.dispatchOnWindow("scroll");
   assert.equal(visibility.observed.size, 0);
+});
+
+test("an unsuccessful refresh can retry on re-entry without overlapping requests", async () => {
+  const page = await loadWidgets();
+  const { well, events } = page.first;
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  assert.deepEqual(events, ["dispose", "refresh"]);
+  await page.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx: { sourceElement: well } } });
+  assert.ok(page.visibility.observed.has(well));
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  assert.deepEqual(events, ["dispose", "refresh", "refresh"]);
+});
+
+test("a failed fallback retries as a frame without fetching the broken image again", async () => {
+  const page = await loadWidgets();
+  const image = page.addWidget({ image: true });
+  await page.process(image);
+  await page.root.dispatchEvent({ type: "error", target: image.frame });
+  await page.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx: { sourceElement: image.well } } });
+  page.intersect(image, false);
+  page.intersect(image, true);
+  assert.deepEqual(image.events, ["dispose", "refresh", "refresh"]);
+  assert.equal(image.frame.src, "");
 });
