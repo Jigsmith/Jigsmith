@@ -113,6 +113,7 @@ const frameStyles = [
   'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
   'body{background:#222;color:white}.value{position:relative;z-index:-1}',
   'body{.value{position:absolute;top:40px}height:auto;background:#222;color:white}',
+  'span{display:none}.Value{display:block}',
 ];
 for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]] as const) {
   test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, api, artifacts }) => {
@@ -248,6 +249,33 @@ test('the gallery waits to load distant images and live frames on a phone', asyn
   await expect(widget(distantImage).locator('iframe.widget-ready')).toHaveAttribute('sandbox', 'allow-scripts');
   expect(requests).toContain(`/w/${distantImage}`);
   expect(requests.every(path => !path.endsWith('/image'))).toBe(true);
+});
+
+test('a removed glance can return on the same card without a page reload', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
+  const path = `/api/artifacts/${id}/widget`;
+  expect((await api.put(path, { data: { body: '<p>42</p>' } })).ok()).toBeTruthy();
+  await page.goto('/search');
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  await well.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+  await page.evaluate(() => { document.body.style.minHeight = '3000px'; });
+  const leave = async () => {
+    await page.evaluate(() => window.scrollTo(0, 2000));
+    await expect(well.locator('img, iframe')).toHaveCount(0);
+  };
+  await leave();
+  expect((await api.delete(path)).status()).toBe(204);
+  const refreshed = page.waitForResponse(res =>
+    res.url().endsWith(`/artifacts/${id}/widget/open`) && res.request().headers()['hx-request'] === 'true');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect((await refreshed).status()).toBe(204);
+  await expect(well.locator('.card-widget-default')).toBeVisible();
+  await leave();
+  expect((await api.put(path, { data: { body: '<p>Updated</p><script>void 0</script>' } })).ok()).toBeTruthy();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const frame = well.locator('iframe.widget-ready');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame.contentFrame().locator('p')).toHaveText('Updated');
 });
 
 test('a frame can recover after a failed or canceled credential refresh', async ({ page, api, artifacts }) => {

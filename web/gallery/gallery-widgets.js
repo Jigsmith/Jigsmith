@@ -36,7 +36,7 @@ export function initializeGalleryWidgets(root) {
     const { well, node, image } = widget;
     // An initially distant card may never have mounted. Its original
     // credential can still expire before it first approaches the viewport.
-    if (node.parentNode === well) {
+    if (node?.parentNode === well) {
       node.dispatchEvent(new Event('jigsmith:widget-dispose'));
       node.remove();
       if (image) node.removeAttribute('src');
@@ -47,7 +47,7 @@ export function initializeGalleryWidgets(root) {
 
   function mount(widget) {
     const { well, node, image } = widget;
-    if (widget.refreshing || node.parentNode === well) return;
+    if (widget.refreshing || node?.parentNode === well) return;
     if (widget.fallback || (widget.reload && !image)) {
       refresh(widget);
       return;
@@ -103,20 +103,21 @@ export function initializeGalleryWidgets(root) {
     if (widgets.has(well)) return;
     const template = well.querySelector('template[data-widget-preview]');
     const node = template?.content.firstElementChild || well.querySelector('.card-widget-frame, .card-widget-image');
-    if (!node) return;
     template?.remove();
+    // A controller can reconnect to the same DOM after disconnect removed
+    // its previews. The well still has its server-owned refresh URL.
+    const image = node?.tagName === 'IMG';
     // An eager image can fail before the controller connects. Images
     // from an inert template have not made a request yet.
-    const image = node.tagName === 'IMG';
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
-      well, node, image, reload: false, refreshing: false,
+      well, node, image, reload: !node, refreshing: false,
       fallback: image && (framesOnly || failed),
     };
     widgets.set(well, widget);
     if (failed) unmount(widget);
     if (!visibility) {
-      if (template) node.loading = 'lazy';
+      if (template && node) node.loading = 'lazy';
       mount(widget);
     } else if (initial && template && !framesOnly && document.readyState !== 'complete') {
       pending.add(well);

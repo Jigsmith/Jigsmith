@@ -82,7 +82,9 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
         callback();
       }
     },
-    visibility, removals,
+    get visibility() { return visibility; },
+    removals,
+    reconnect() { return initializeGalleryWidgets(root); },
     intersect(widget, visible) {
       visibility.callback([{ target: widget.well, isIntersecting: visible }]);
     },
@@ -243,6 +245,22 @@ test("a disconnected gallery cannot start loading its delayed previews", async (
   runTimers();
   await page.dispatchOnWindow("scroll");
   assert.equal(visibility.observed.size, 0);
+});
+
+test("reconnecting the same gallery requests fresh previews for mounted and deferred cards", async () => {
+  const page = await loadWidgets();
+  const image = page.addWidget({ deferred: true, image: true });
+  await page.process(image);
+  page.disconnect();
+  const disconnect = page.reconnect();
+  for (const widget of [page.first, image]) {
+    assert.ok(page.visibility.observed.has(widget.well));
+    page.intersect(widget, true);
+    assert.equal(widget.events.at(-1), "refresh");
+    assert.notEqual(widget.frame.parentNode, widget.well);
+  }
+  disconnect();
+  assert.equal(page.visibility.observed.size, 0);
 });
 
 test("an unsuccessful refresh can retry on re-entry without overlapping requests", async () => {

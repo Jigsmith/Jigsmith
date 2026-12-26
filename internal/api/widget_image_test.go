@@ -147,10 +147,9 @@ func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
 	}
 }
 
-func TestGalleryImageFallbackAfterAccessEnds(t *testing.T) {
+func TestGalleryRefreshAfterWidgetOrAccessIsRemoved(t *testing.T) {
 	in := newGrantedInstance(t)
-	require.NoError(t, in.ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, in.granted, in.ownerTwo))
-	check := func(suffix string, cookie *http.Cookie) {
+	refresh := func(suffix string, cookie *http.Cookie, status int) {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/artifacts/"+in.granted+suffix, nil)
 		r.Header.Set("HX-Request", "true")
@@ -158,13 +157,23 @@ func TestGalleryImageFallbackAfterAccessEnds(t *testing.T) {
 		r.AddCookie(cookie)
 		w := httptest.NewRecorder()
 		in.ro.ServeHTTP(w, r)
-		require.Equal(t, http.StatusNotFound, w.Code)
+		require.Equal(t, status, w.Code)
 		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		if status == http.StatusNoContent {
+			assert.Empty(t, w.Body.String())
+			return
+		}
 		assert.Contains(t, w.Body.String(), `class="frag-error"`)
 		assert.NotContains(t, w.Body.String(), "<html")
 	}
-	check("/widget/viewer/open", in.cookieTwo)
-	_, err := in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+	empty := ""
+	_, err := in.ro.cfg.Store.CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{WidgetBlobID: &empty})
 	require.NoError(t, err)
-	check("/widget/open", in.cookieOne)
+	refresh("/widget/open", in.cookieOne, http.StatusNoContent)
+	refresh("/widget/viewer/open", in.cookieTwo, http.StatusNoContent)
+	require.NoError(t, in.ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, in.granted, in.ownerTwo))
+	refresh("/widget/viewer/open", in.cookieTwo, http.StatusNotFound)
+	_, err = in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+	require.NoError(t, err)
+	refresh("/widget/open", in.cookieOne, http.StatusNotFound)
 }

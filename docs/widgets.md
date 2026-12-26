@@ -58,7 +58,9 @@ Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
 Glances with nested rules, `:scope`, root-relative units, conditional color
-schemes or negative or computed stacking levels use frames. The renderer
+schemes or negative or computed stacking levels use frames. Selectors, classes
+and IDs must be lowercase for images because HTML fragments can match names
+case-insensitively. The renderer
 also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
 WebKit also keeps frames because its SVG image rendering can put light-mode
@@ -169,9 +171,11 @@ redirect with a new credential. For a returning frame or a failed image, htmx
 requests a fresh card well. The server selects the sandbox and any required
 trusted wrapper together, so a change in connection access also changes the
 wrapper. The render origin still checks the credential and current policy.
-On cancellation, network failure or HTTP error, the monogram stays visible.
-Returning to the card retries the request. An expired session still triggers
-the normal page reload.
+If the artifact still exists but its glance has been removed, the server
+returns 204 and the monogram stays visible. Returning to the card checks
+for a new glance. The gallery also retries on return after cancellation,
+network failure or HTTP error. An expired session triggers the normal page
+reload. Reconnecting a gallery requests fresh previews as cards come into view.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`

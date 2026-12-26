@@ -21,10 +21,13 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 			if rootLength.MatchString(attr.Val) {
 				return "", false
 			}
-			// This lets the selector check rule out class and ID selectors
-			// on the document elements, including siblings of body.
-			if (n.Data == "html" || n.Data == "head" || n.Data == "body") && (attr.Key == "class" || attr.Key == "id") {
-				return "", false
+			if attr.Key == "class" || attr.Key == "id" {
+				// HTML fragments can match classes and IDs case-insensitively.
+				// Require lowercase names on both sides of the match. Keep
+				// document elements out of class and ID selectors altogether.
+				if attr.Val != strings.ToLower(attr.Val) || n.Data == "html" || n.Data == "head" || n.Data == "body" {
+					return "", false
+				}
 			}
 			if attr.Key == "style" && !styles.accepts(attr.Val, n.Data, false) {
 				return "", false
@@ -82,6 +85,9 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 			}
 			inRule = true
 			selector = cssText(p.Values())
+			if selector != strings.ToLower(selector) {
+				return false
+			}
 			canvas = mayStyleCanvas(p.Values())
 		case css.EndRulesetGrammar:
 			inRule = false
