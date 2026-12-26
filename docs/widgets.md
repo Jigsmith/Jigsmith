@@ -57,10 +57,10 @@ This keeps rules for SVG icons from styling the outer image.
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
-Glances with `:scope`, root-relative lengths such as `rem`, conditional color
-schemes, negative or computed stacking levels, or rules that can change the
-size or coverage of the HTML or body background keep a frame. If the renderer
-cannot determine how those styles apply, it uses a frame.
+Glances with nested rules, `:scope`, root-relative units, conditional color
+schemes or negative or computed stacking levels use frames. The renderer
+also keeps a frame if CSS can change the size or coverage of the HTML or
+body background, or if it cannot determine how the styles apply.
 WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
@@ -169,8 +169,9 @@ redirect with a new credential. For a returning frame or a failed image, htmx
 requests a fresh card well. The server selects the sandbox and any required
 trusted wrapper together, so a change in connection access also changes the
 wrapper. The render origin still checks the credential and current policy.
-If the refresh fails or is canceled, the monogram remains visible. Bringing
-the card back into view retries the request.
+On cancellation, network failure or HTTP error, the monogram stays visible.
+Returning to the card retries the request. An expired session still triggers
+the normal page reload.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`

@@ -271,3 +271,14 @@ test("a failed fallback retries as a frame without fetching the broken image aga
   assert.deepEqual(image.events, ["dispose", "refresh", "refresh"]);
   assert.equal(image.frame.src, "");
 });
+
+test("error fragments leave a refreshable well without changing unrelated swaps", async () => {
+  const { first, root } = await loadWidgets();
+  for (const [sourceElement, status, blocked] of [[first.well, 500, true], [first.well, 404, true],
+    [first.well, 200, false], [root, 500, false]]) {
+    let canceled = false;
+    const ctx = { sourceElement, response: { status } };
+    await root.dispatchEvent({ type: "htmx:before:swap", detail: { ctx }, preventDefault() { canceled = true; } });
+    assert.equal(canceled, blocked);
+  }
+});

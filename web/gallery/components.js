@@ -107,24 +107,24 @@
   // widget that was about to work.
   var DEADLINE_MS = 6000;
 
-  function setFailed(frame, failed) {
-    var well = frame.closest('.card-widget');
-    frame.classList.toggle('widget-ready', !failed);
+  function setFailed(preview, failed) {
+    var well = preview.closest('.card-widget');
+    preview.classList.toggle('widget-ready', !failed);
     if (well) well.classList.toggle('widget-failed', failed);
   }
 
-  function watch(frame) {
-    if (frame.dataset.widgetWatched) return;
-    var image = frame.tagName === 'IMG';
-    if (image && frame.complete) return;
-    frame.dataset.widgetWatched = '1';
+  function watch(preview) {
+    if (preview.dataset.widgetWatched) return;
+    var image = preview.tagName === 'IMG';
+    if (image && preview.complete) return;
+    preview.dataset.widgetWatched = '1';
 
     var timer = null;
     var io = null;
     var stopped = false;
     function startDeadline() {
       if (stopped) return;
-      timer = setTimeout(function() { setFailed(frame, true); }, DEADLINE_MS);
+      timer = setTimeout(function() { setFailed(preview, true); }, DEADLINE_MS);
     }
     function stopDeadline() {
       stopped = true;
@@ -133,22 +133,22 @@
     }
     function loaded() {
       stopDeadline();
-      setFailed(frame, false);
+      setFailed(preview, false);
     }
     function dispose() {
       stopDeadline();
-      if (image) frame.removeEventListener('load', loaded);
-      frame.removeEventListener('__avresolved', stopDeadline);
-      frame.removeEventListener('jigsmith:widget-dispose', dispose);
-      // The gallery reuses this node with a new document on scroll back.
-      frame.classList.remove('widget-ready');
-      delete frame.dataset.widgetWatched;
+      if (image) preview.removeEventListener('load', loaded);
+      preview.removeEventListener('__avresolved', stopDeadline);
+      preview.removeEventListener('jigsmith:widget-dispose', dispose);
+      // The gallery can reattach an image with a fresh source on return.
+      preview.classList.remove('widget-ready');
+      delete preview.dataset.widgetWatched;
     }
-    if (image) frame.addEventListener('load', loaded);
-    frame.addEventListener('__avresolved', stopDeadline);
-    frame.addEventListener('jigsmith:widget-dispose', dispose);
+    if (image) preview.addEventListener('load', loaded);
+    preview.addEventListener('__avresolved', stopDeadline);
+    preview.addEventListener('jigsmith:widget-dispose', dispose);
 
-    // The clock must not start until the frame is actually allowed to load.
+    // The clock must not start until the preview is actually allowed to load.
     // A tile inside a closed <details>, or below the fold under
     // loading="lazy", has not been fetched at all — starting the deadline at
     // page load would time it out for never answering a question it was never
@@ -167,7 +167,7 @@
         return;
       }
     });
-    io.observe(frame);
+    io.observe(preview);
   }
 
   // The page signals as soon as the grid is parsed. Read the visible

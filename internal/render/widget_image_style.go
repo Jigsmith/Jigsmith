@@ -57,6 +57,7 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 		return false
 	}
 	selector := inlineElement
+	inRule := inlineElement != ""
 	canvas := selector == "html" || selector == "body"
 	depth := 0
 	p := css.NewParser(parse.NewInputString(source), inlineElement != "")
@@ -65,18 +66,29 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 		switch grammar {
 		case css.ErrorGrammar:
 			return p.Err() == io.EOF
-		case css.CommentGrammar, css.CustomPropertyGrammar, css.EndRulesetGrammar:
+		case css.CommentGrammar, css.CustomPropertyGrammar:
 		case css.BeginAtRuleGrammar:
-			if string(data) != "@media" && string(data) != "@supports" {
+			if inRule || (string(data) != "@media" && string(data) != "@supports") {
 				return false
 			}
 			depth++
 		case css.EndAtRuleGrammar:
 			depth--
 		case css.BeginRulesetGrammar:
+			// A nested rule would change the selector that applies to
+			// declarations after its closing brace. Keep nesting in a frame.
+			if inRule {
+				return false
+			}
+			inRule = true
 			selector = cssText(p.Values())
 			canvas = mayStyleCanvas(p.Values())
+		case css.EndRulesetGrammar:
+			inRule = false
 		case css.DeclarationGrammar:
+			if !inRule {
+				return false
+			}
 			property := string(data)
 			// A negative stack level on any descendant can put its text
 			// behind the body background in SVG. Expressions can resolve

@@ -8,8 +8,8 @@ export function initializeGalleryWidgets(root) {
     for (const entry of entries) {
       const widget = widgets.get(entry.target);
       if (!widget || !entry.target.isConnected) continue;
-      if (entry.isIntersecting) mount(entry.target, widget);
-      else unmount(entry.target, widget);
+      if (entry.isIntersecting) mount(widget);
+      else unmount(widget);
     }
   }, { rootMargin: '400px 0px' });
 
@@ -32,32 +32,33 @@ export function initializeGalleryWidgets(root) {
     preloadTimer = setTimeout(startNearby, preloadDelayMs);
   }
 
-  function unmount(well, widget) {
+  function unmount(widget) {
+    const { well, node, image } = widget;
     // An initially distant card may never have mounted. Its original
     // credential can still expire before it first approaches the viewport.
-    if (widget.node.parentNode === well) {
-      widget.node.dispatchEvent(new Event('jigsmith:widget-dispose'));
-      widget.node.remove();
-      if (widget.node.tagName === 'IMG') widget.node.removeAttribute('src');
+    if (node.parentNode === well) {
+      node.dispatchEvent(new Event('jigsmith:widget-dispose'));
+      node.remove();
+      if (image) node.removeAttribute('src');
     }
     well.classList.remove('has-frame', 'widget-failed');
     widget.reload = true;
   }
 
-  function mount(well, widget) {
-    if (widget.refreshing || widget.node.parentNode === well) return;
-    const image = widget.node.tagName === 'IMG';
+  function mount(widget) {
+    const { well, node, image } = widget;
+    if (widget.refreshing || node.parentNode === well) return;
     if (widget.fallback || (widget.reload && !image)) {
-      refresh(well, widget);
+      refresh(widget);
       return;
     }
     if (widget.reload) {
       // Images can renew through their destination-checked redirect.
-      widget.node.src = well.dataset.widgetReload + '?r=' + performance.now();
+      node.src = well.dataset.widgetReload + '?r=' + performance.now();
     }
     well.classList.add('has-frame');
-    well.append(widget.node);
-    widget.node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
+    well.append(node);
+    node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
   }
 
   function visit(node, callback) {
@@ -66,16 +67,24 @@ export function initializeGalleryWidgets(root) {
   }
 
   // Recreate a failed image or a returning frame with current permissions.
-  function refresh(well, widget) {
+  function refresh(widget) {
+    const { well } = widget;
     if (!well.isConnected || widget.refreshing) return;
     // Keep observing this well until htmx replaces it. If a request fails
     // or gets canceled, scrolling back can retry with the current wrapper.
     widget.refreshing = true;
-    unmount(well, widget);
+    unmount(widget);
     // Eager images can fail before htmx processes the initial document.
     // process() initializes this well and skips already wired elements.
     window.htmx.process(well);
     well.dispatchEvent(new Event('jigsmith:widget-refresh', { bubbles: true }));
+  }
+
+  function beforeSwap(event) {
+    const { ctx } = event.detail;
+    // htmx handles HX-Refresh before this point. Keep the monogram and
+    // observer instead of swapping a transient error into the card.
+    if (widgets.has(ctx.sourceElement) && ctx.response.status >= 400) event.preventDefault();
   }
 
   function refreshFinished(event) {
@@ -84,12 +93,10 @@ export function initializeGalleryWidgets(root) {
   }
 
   function imageError(event) {
-    const image = event.target;
-    const well = image.parentNode;
-    const widget = widgets.get(well);
-    if (image.tagName !== 'IMG' || widget?.node !== image) return;
+    const widget = widgets.get(event.target.parentNode);
+    if (!widget?.image || widget.node !== event.target) return;
     widget.fallback = true;
-    refresh(well, widget);
+    refresh(widget);
   }
 
   function register(well, initial = false) {
@@ -102,12 +109,15 @@ export function initializeGalleryWidgets(root) {
     // from an inert template have not made a request yet.
     const image = node.tagName === 'IMG';
     const failed = image && !template && node.complete && !node.naturalWidth;
-    const widget = { node, reload: false, refreshing: false, fallback: image && (framesOnly || failed) };
+    const widget = {
+      well, node, image, reload: false, refreshing: false,
+      fallback: image && (framesOnly || failed),
+    };
     widgets.set(well, widget);
-    if (failed) unmount(well, widget);
+    if (failed) unmount(widget);
     if (!visibility) {
       if (template) node.loading = 'lazy';
-      mount(well, widget);
+      mount(widget);
     } else if (initial && template && !framesOnly && document.readyState !== 'complete') {
       pending.add(well);
     } else {
@@ -118,7 +128,7 @@ export function initializeGalleryWidgets(root) {
   function release(well) {
     const widget = widgets.get(well);
     if (!widget) return;
-    unmount(well, widget);
+    unmount(widget);
     if (visibility) visibility.unobserve(well);
     pending.delete(well);
     widgets.delete(well);
@@ -139,6 +149,7 @@ export function initializeGalleryWidgets(root) {
   const process = event => visit(event.target, register);
   root.addEventListener('error', imageError, true);
   root.addEventListener('htmx:after:process', process);
+  root.addEventListener('htmx:before:swap', beforeSwap);
   root.addEventListener('htmx:finally:request', refreshFinished);
   visit(root, well => register(well, true));
   if (pending.size) {
@@ -150,6 +161,7 @@ export function initializeGalleryWidgets(root) {
 
   function disconnect() {
     root.removeEventListener('error', imageError, true);
+    root.removeEventListener('htmx:before:swap', beforeSwap);
     root.removeEventListener('htmx:finally:request', refreshFinished);
     root.removeEventListener('htmx:after:process', process);
     removals.disconnect();

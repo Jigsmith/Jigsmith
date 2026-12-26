@@ -1,4 +1,4 @@
-import type { Route } from '@playwright/test';
+import type { Locator, Route } from '@playwright/test';
 import { test, expect } from '../fixtures';
 
 test('gallery keeps the themed panel until each widget document is ready', async ({ page, api, artifacts }) => {
@@ -74,74 +74,84 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
   await expect(image).toHaveCount(0);
 });
 
-test('image glances keep the live frame canvas and text contrast in both color schemes', async ({ page, api, artifacts }) => {
-  test.setTimeout(90_000);
-  const frameOnly = [
-    'body{height:auto;background:#222;color:white}.value{position:absolute;top:40px}',
-    'body{display:none}:scope>body{display:block}',
-    'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
-    'body{background:#222;color:white}.value{position:relative;z-index:-1}',
-  ];
-  const pairs = [];
-  for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
-    'html,body{background:transparent}', ':root{color-scheme:dark}', 'svg{opacity:0}',
-    'html{color-scheme:dark}html::before{content:none}',
-    'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}', ...frameOnly]) {
-    const cards = [];
-    for (const script of ['', '<script>void 0</script>']) {
-      const { id } = await artifacts.create('<p>Test</p>');
-      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
-      const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
-      expect(result.ok()).toBeTruthy();
-      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+async function sampleCanvas(card: Locator) {
+  // Compare the painted pixels, excluding borders and rounded corners.
+  const png = await card.screenshot();
+  return card.page().evaluate(async data => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const width = img.width - 30;
+    const pixels = ctx.getImageData(15, 15, width, img.height - 30).data;
+    const background = pixels[0];
+    let coverage = 0, ink = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const delta = Math.abs(pixels[i] - background);
+      if (delta < 5) coverage++;
+      if (delta > 150) ink++;
     }
-    pairs.push({ cards, style });
-  }
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 1280, height: 1350 });
-    await page.goto('/search');
-    for (const { cards: [preview, live], style } of pairs) {
-      await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
-      if (frameOnly.includes(style)) {
-        await expect(preview.locator('iframe.widget-ready')).toHaveCount(1);
-      } else {
-        await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    return { background, coverage, ink };
+  }, png.toString('base64'));
+}
+
+// Keep each group below the gallery's 24-card page size. The second
+// preview in each pair forces the existing live renderer for comparison.
+const imageStyles = [
+  '', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
+  'html,body{background:transparent}', ':root{color-scheme:dark}', 'svg{opacity:0}',
+  'html{color-scheme:dark}html::before{content:none}',
+  'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}',
+];
+const frameStyles = [
+  'body{height:auto;background:#222;color:white}.value{position:absolute;top:40px}',
+  'body{display:none}:scope>body{display:block}',
+  'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
+  'body{background:#222;color:white}.value{position:relative;z-index:-1}',
+  'body{.value{position:absolute;top:40px}height:auto;background:#222;color:white}',
+];
+for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]] as const) {
+  test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, api, artifacts }) => {
+    test.setTimeout(90_000);
+    async function addPair(style: string) {
+      const cards = [];
+      for (const script of ['', '<script>void 0</script>']) {
+        const { id } = await artifacts.create('<p>Test</p>');
+        const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
+        const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
+        expect(result.ok()).toBeTruthy();
+        cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
       }
-      const samples = [];
-      for (const card of [preview, live]) {
-        // Compare the painted pixels, excluding borders and rounded corners.
-        const png = await card.screenshot();
-        samples.push(await page.evaluate(async data => {
-          const img = new Image();
-          img.src = 'data:image/png;base64,' + data;
-          await img.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = img.width;
-          canvas.height = img.height;
-          const ctx = canvas.getContext('2d')!;
-          ctx.drawImage(img, 0, 0);
-          const width = img.width - 30;
-          const pixels = ctx.getImageData(15, 15, width, img.height - 30).data;
-          const background = pixels[0];
-          let coverage = 0, ink = 0;
-          for (let i = 0; i < pixels.length; i += 4) {
-            const delta = Math.abs(pixels[i] - background);
-            if (delta < 5) coverage++;
-            if (delta > 150) ink++;
-          }
-          return { background, coverage, ink };
-        }, png.toString('base64')));
-      }
-      const message = JSON.stringify({ colorScheme, style, samples });
-      // Require a readable word, not just one contrasting pixel from the icon.
-      expect.soft(samples[0].ink, message).toBeGreaterThan(300);
-      expect.soft(Math.abs(samples[0].coverage - samples[1].coverage), message).toBeLessThan(250);
-      expect.soft(Math.abs(samples[0].ink - samples[1].ink), message).toBeLessThan(250);
-      expect.soft(Math.abs(samples[0].background - samples[1].background), message).toBeLessThan(5);
+      return { preview: cards[0], live: cards[1], style };
     }
-  }
-});
+    const pairs = [];
+    for (const style of styles) pairs.push(await addPair(style));
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 1280, height: 1350 });
+      await page.goto('/search');
+      for (const { preview, live, style } of pairs) {
+        await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
+        if (renderer === 'frame') {
+          await expect(preview.locator('iframe.widget-ready')).toHaveCount(1);
+        } else {
+          await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+        }
+        const samples = [await sampleCanvas(preview), await sampleCanvas(live)];
+        const message = JSON.stringify({ colorScheme, style, samples });
+        // Require a readable word, not just one contrasting pixel from the icon.
+        expect.soft(samples[0].ink, message).toBeGreaterThan(300);
+        expect.soft(Math.abs(samples[0].coverage - samples[1].coverage), message).toBeLessThan(250);
+        expect.soft(Math.abs(samples[0].ink - samples[1].ink), message).toBeLessThan(250);
+        expect.soft(Math.abs(samples[0].background - samples[1].background), message).toBeLessThan(5);
+      }
+    }
+  });
+}
 
 test('root-relative text keeps the frame font metrics and fits the card', async ({ page, api, artifacts }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -253,18 +263,33 @@ test('a frame can recover after a failed or canceled credential refresh', async 
     await page.evaluate(() => window.scrollTo(0, 2000));
     await expect(well.locator('iframe')).toHaveCount(0);
   };
-  await page.route(`**/artifacts/${id}/widget/open`, route => route.abort(), { times: 1 });
-  for (const cancel of [false, true]) {
+  const refresh = `**/artifacts/${id}/widget/open`;
+  for (const failure of ['network', 'cancel', 'server']) {
     await leave();
+    if (failure === 'network') await page.route(refresh, route => route.abort(), { times: 1 });
+    if (failure === 'server') {
+      await page.route(refresh, route => route.fulfill({
+        status: 500, contentType: 'text/html', body: '<div class="frag-error">Try again</div>',
+      }), { times: 1 });
+    }
     await well.evaluate((element, cancel) => new Promise<void>(resolve => {
       if (cancel) element.addEventListener('htmx:before:request', event => event.preventDefault(), { once: true });
       element.addEventListener('htmx:finally:request', () => resolve(), { once: true });
       window.scrollTo(0, 0);
-    }), cancel);
+    }), failure === 'cancel');
     await expect(well.locator('.card-widget-default')).toBeVisible();
+    await expect(page.locator('.frag-error')).toHaveCount(0);
   }
   await leave();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame.contentFrame().locator('p')).toHaveText('Ready');
+
+  // Session expiry must still reload the app through htmx's HX-Refresh.
+  await leave();
+  await page.route(refresh, route => route.fulfill({ status: 401, headers: { 'HX-Refresh': 'true' } }), { times: 1 });
+  const reloaded = page.waitForEvent('framenavigated', frame => frame === page.mainFrame());
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await reloaded;
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
 });
