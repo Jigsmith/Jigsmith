@@ -164,7 +164,6 @@ func (ro *Router) putWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ro.widgetImages.Observe(version.WidgetBlobID, []byte(body))
 	footprint := networkFootprint(body, ro.cfg.RenderOrigin)
 	unapproved := blockedWidgetOrigins(a, footprint)
 	slog.InfoContext(r.Context(), "widget saved",

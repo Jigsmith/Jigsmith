@@ -67,11 +67,12 @@ WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
 
-The editor, public embeds and version previews are unchanged. The gallery
-learns eligibility when a glance is saved or its regular widget document
-renders. The process keeps up to 4,096 immutable blob IDs. After a restart
-or eviction, the first visit uses the frame again. It never reads a blob
-while listing cards to determine eligibility.
+The editor, public embeds and version previews are unchanged. A newly saved
+or duplicated image-compatible glance has a versioned prefix on its immutable
+blob key. This hint survives a restart. For older glances the gallery learns
+eligibility from the regular frame render and remembers up to 4,096 blob IDs
+in memory. After a restart or eviction those older glances use a frame once
+more. Listing cards never reads blobs to determine eligibility.
 
 The gallery keeps previews in inert templates until layout identifies the
 visible cards. It starts those previews as soon as the grid has been parsed.

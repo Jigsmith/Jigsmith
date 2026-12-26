@@ -73,12 +73,13 @@ func TestGalleryWidgetImage(t *testing.T) {
 		assert.Equal(t, 404, request(prefix+"/image?t="+token, "image", ref).Code)
 	}
 
-	// A process restart forgets the hint. The next normal render learns it
-	// without a separate gallery blob read.
+	// A newly saved image and its copy keep their rendering hints across
+	// a restart. The HTML still lives only on the render origin.
+	cloned := duplicateResult(t, ro, id, duplicateRequest("Another calculator"))
 	ro.widgetImages = render.WidgetImages{}
-	assert.Contains(t, getPage(t, ro, "/search"), "card-widget-frame")
-	assert.Equal(t, 200, renderGet(t, ro, prefix+"?t="+ro.tokens.Mint(id, defaultOwnerID)).Code)
-	assert.Contains(t, getPage(t, ro, "/search"), "card-widget-image")
+	restarted := getPage(t, ro, "/search")
+	assert.Contains(t, restarted, prefix+"/image?")
+	assert.Contains(t, restarted, "/w/"+cloned.ID+"/image?")
 
 	// The token was minted before this edit. It cannot turn new script into
 	// an image or cause the render origin to reply with executable HTML.
@@ -92,11 +93,14 @@ func TestGalleryWidgetImage(t *testing.T) {
 func TestSharedGalleryImageRefresh(t *testing.T) {
 	in := newGrantedInstance(t)
 	ro := in.ro
-	_, err := ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, "<p>Shared</p>", true,
-		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+	// Simulate a glance saved before blob keys carried an image hint.
+	legacy := "legacy-glance"
+	require.NoError(t, ro.putBlob(t.Context(), legacy, strings.NewReader("<p>Shared</p>")))
+	_, err := ro.cfg.Store.CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{WidgetBlobID: &legacy})
 	require.NoError(t, err)
 	// A first, ordinary frame render learns the static classification.
 	initial := in.get(t, "/shared", in.cookieTwo)
+	require.Contains(t, initial.Body.String(), "card-widget-frame")
 	credentials := renderCredentialsIn(initial.Body.String())
 	require.Len(t, credentials, 1)
 	require.Equal(t, 200, renderGet(t, ro, credentials[0].url).Code)

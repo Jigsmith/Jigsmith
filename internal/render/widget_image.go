@@ -15,26 +15,45 @@ import (
 	"github.com/momja/Jigsmith/internal/rendertoken"
 )
 
-// WidgetImages remembers only a rendering hint per immutable blob. Never make
-// the gallery read blobs (potentially remote) to decide which element to emit.
-// After restart an unknown glance uses its regular frame once, which teaches
-// us the same hint as a save. Authorization and conversion always run anew.
+// WidgetBlobID labels a fresh, server-generated key when its immutable HTML
+// can use an image. This lets another process choose the same preview without
+// a blob read or a schema change. Bump the prefix if eligibility changes.
+// A hint never substitutes for authorization or conversion at request time.
+func WidgetBlobID(id string, body []byte) string {
+	if supportsWidgetImage(body) {
+		return widgetImagePrefix + id
+	}
+	return id
+}
+
+const widgetImagePrefix = "widget-image-v1-"
+
+func supportsWidgetImage(body []byte) bool {
+	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
+		return false
+	}
+	_, ok := widgetImage(body)
+	return ok
+}
+
+// WidgetImages learns hints for older, unlabelled blobs from ordinary frame
+// renders. Listing a gallery never reads a potentially remote blob.
 type WidgetImages struct {
 	mu     sync.RWMutex
 	static map[string]bool
 }
 
 func (images *WidgetImages) Eligible(id string) bool {
+	if strings.HasPrefix(id, widgetImagePrefix) {
+		return true
+	}
 	images.mu.RLock()
 	defer images.mu.RUnlock()
 	return images.static[id]
 }
 
 func (images *WidgetImages) Observe(id string, body []byte) {
-	if images == nil || len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
-		return
-	}
-	if _, ok := widgetImage(body); !ok {
+	if images == nil || images.Eligible(id) || !supportsWidgetImage(body) {
 		return
 	}
 	images.mu.Lock()

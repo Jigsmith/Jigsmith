@@ -10,6 +10,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWidgetBlobImageHint(t *testing.T) {
+	const id = "dafe021b-1745-4d98-853b-11c3f75c64c1"
+	var images WidgetImages
+	key := WidgetBlobID(id, []byte("<p>Balance</p>"))
+	assert.True(t, images.Eligible(key))
+	assert.True(t, strings.HasSuffix(key, id))
+	assert.False(t, images.Eligible("widget-image-v0-"+id))
+	assert.False(t, images.Eligible(id))
+	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
+	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
+}
+
 func TestWidgetImage(t *testing.T) {
 	sample, err := os.ReadFile("../../dev/samples/mortgage-calculator/widget.html")
 	require.NoError(t, err)

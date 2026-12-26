@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/momja/Jigsmith/internal/render"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -117,8 +118,9 @@ func (ro *Router) duplicateContent(ctx context.Context, ownerID int64, source *s
 		blobs[d.Home.BlobID] = raw
 	}
 	if source.WidgetBlobID != "" {
-		d.WidgetBlobID = uuid.NewString()
-		blobs[d.WidgetBlobID] = rewrite(widget)
+		content := rewrite(widget)
+		d.WidgetBlobID = render.WidgetBlobID(uuid.NewString(), []byte(content))
+		blobs[d.WidgetBlobID] = content
 	}
 	for i, asset := range assets {
 		content := contents[i]
