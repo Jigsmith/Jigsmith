@@ -67,6 +67,9 @@ The renderer checks CSS for differences between a document and an image.
 Glances with nested rules, `:scope`, `:has()`, root-relative units, conditional color
 schemes or negative or computed stacking levels use frames. The image
 renderer accepts only lowercase selectors, classes and IDs.
+An image can report a different screen resolution or input device. Only
+simple light or dark color scheme queries and minimum or maximum card
+heights in pixels are supported in `@media` rules or `media` attributes.
 It also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
 WebKit keeps static glances in frames because its SVG image rendering can

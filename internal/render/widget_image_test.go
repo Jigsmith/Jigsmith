@@ -22,6 +22,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	assert.False(t, images.Eligible("widget-image-v4-"+id))
 	assert.False(t, images.Eligible("widget-image-v5-"+id))
 	assert.False(t, images.Eligible("widget-image-v6-"+id))
+	assert.False(t, images.Eligible("widget-image-v7-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><p class='Value'>Balance</p>")))
@@ -86,6 +87,8 @@ func TestWidgetImage(t *testing.T) {
 		"<style>*{margin:0}</style><h2>Spent</h2><p>$1,240</p>",
 		`<style>#label{margin:0}.amount{margin:5px 0 0}</style><h2 id="label">Spent</h2><p class="amount">$1,240</p>`,
 		`<p style="margin:0">Spent</p><div>$1,240</div>`,
+		`<style>@media (prefers-color-scheme: dark){.value{color:white}}</style>Balance`,
+		`<style media="(min-height: 100px)">.value{color:black}</style>Balance`,
 	} {
 		_, ok := widgetImage([]byte("<!doctype html>" + body))
 		assert.True(t, ok, "%s", body)
@@ -130,6 +133,12 @@ func TestWidgetImage(t *testing.T) {
 		"<div style='line-height:1.25rlh'>value</div>", "<svg width='3rem'></svg>",
 		"<style>html{color-scheme:var(--theme)}</style>value", "<html style='color-scheme:dark'>value</html>",
 		"<style>@media(print){:root{color-scheme:dark}}</style>value",
+		`<style>@media(min-resolution:2dppx){.value{display:block}}</style>Balance`,
+		`<style media="(min-resolution:2dppx)">.value{display:block}</style>Balance`,
+		`<style>@media (color){.value{display:block}}</style>Balance`,
+		`<style>@media (max-height:160px) and (hover:hover){.value{display:block}}</style>Balance`,
+		`<style media="(pointer:fine)">.value{display:block}</style>Balance`,
+		`<style>@supports(display:grid){.value{display:grid}}</style>Balance`,
 		"<style media='print'>html{color-scheme:dark}</style>value",
 		"<style>:root{color-scheme:dark}html{color-scheme:light}</style>value",
 		"<svg><use href='#shape'/></svg>", "<meta http-equiv='refresh' content='1'>text",

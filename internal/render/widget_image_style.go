@@ -21,6 +21,9 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 			if rootLength.MatchString(attr.Val) {
 				return "", false
 			}
+			if attr.Key == "media" && !imageMedia.MatchString(attr.Val) {
+				return "", false
+			}
 			if attr.Key == "class" || attr.Key == "id" {
 				// Require lowercase names on both sides of the match. Keep
 				// document elements out of class and ID selectors altogether.
@@ -50,6 +53,10 @@ var (
 	rootLength       = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
 	nonnegativeStack = regexp.MustCompile(`^(auto|[+]?[0-9]+)$`)
 	solidBackground  = regexp.MustCompile(`^(#[0-9A-Fa-f]{3,8}|[A-Za-z]+)$`)
+	// SVG images have their own media environment. Resolution, color
+	// depth and input capabilities can differ from the original frame.
+	// Trust only the gallery's color scheme and fixed card height.
+	imageMedia = regexp.MustCompile(`(?i)^\s*\(\s*(prefers-color-scheme\s*:\s*(light|dark)|(min|max)-height\s*:\s*[0-9]+px)\s*\)\s*$`)
 )
 
 // CSS parsing is a compatibility check. The response CSP and browser image
@@ -70,7 +77,7 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 			return p.Err() == io.EOF
 		case css.CommentGrammar, css.CustomPropertyGrammar:
 		case css.BeginAtRuleGrammar:
-			if inRule || (string(data) != "@media" && string(data) != "@supports") {
+			if inRule || string(data) != "@media" || !imageMedia.MatchString(cssText(p.Values())) {
 				return false
 			}
 			depth++

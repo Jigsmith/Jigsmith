@@ -245,9 +245,23 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
   });
 }
 
+// Only the balance is white. A visible gray label cannot pass when
+// the second line has disappeared or a media query hid the value.
+async function expectVisibleBalance({ preview, reference, image }: {
+  preview: Locator; reference: Locator; image: boolean;
+}) {
+  await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
+  await expect(preview.locator('img, iframe.widget-ready')).toHaveCount(1);
+  const img = preview.locator('img');
+  if (await img.count()) await img.evaluate((el: HTMLImageElement) => el.decode());
+  const native = await sampleCanvas(reference);
+  const painted = await sampleCanvas(preview);
+  expect(native.ink).toBeGreaterThan(150);
+  expect.soft(Math.abs(painted.ink / native.ink - 1)).toBeLessThan(0.10);
+  expect.soft(await img.count()).toBe(image ? 1 : 0);
+}
+
 test('fragment margins and short inline labels leave room for the balance', async ({ page, api, artifacts }) => {
-  // Only the balance contrasts enough to count as ink. The label can
-  // remain perfectly visible even when the second line is clipped.
   const paragraph = (font: string, reset = '') => `<style>
     body{background:#222;color:white;font:${font} monospace;padding-left:24px}
     p{color:#888;${reset}}div{font:24px/28px monospace}
@@ -273,20 +287,41 @@ test('fragment margins and short inline labels leave room for the balance', asyn
     cases.push({ preview: wells[0], reference: wells[1], image });
   }
   await page.goto('/search');
-  for (const { preview, reference, image } of cases) {
-    await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
-    await expect(preview.locator('img, iframe.widget-ready')).toHaveCount(1);
-    if (await preview.locator('img').count()) {
-      await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
-    }
-    const native = await sampleCanvas(reference);
-    const painted = await sampleCanvas(preview);
-    expect(native.ink).toBeGreaterThan(150);
-    expect.soft(Math.abs(painted.ink / native.ink - 1)).toBeLessThan(0.10);
-    expect.soft(await preview.locator('img').count()).toBe(image ? 1 : 0);
-  }
+  for (const pair of cases) await expectVisibleBalance(pair);
 });
 
+test.describe('static preview media queries', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('a high-density screen keeps the correct balance and color scheme', async ({ page, api, artifacts }) => {
+    const show = '.value{display:block}';
+    const cases = [];
+    for (const [style, image] of [
+      [`<style>@media (min-resolution:2dppx){${show}}</style>`, false],
+      [`<style media="(min-resolution:2dppx)">${show}</style>`, false],
+      [`<style>@media (prefers-color-scheme:dark){${show}}</style>`, true],
+      [`<style>@media (max-height:160px){${show}}</style>`, true],
+      [`<style media="(min-height:100px)">${show}</style>`, true],
+    ] as const) {
+      const cards = [];
+      for (const script of ['', '<script>void 0</script>']) {
+        const { id } = await artifacts.create('<p>Balance</p>');
+        const body = `<!doctype html><style>
+          :root{color-scheme:light dark}
+          body{background:#222;color:#888;font:24px/40px monospace;padding:18px}
+          .value{display:none;color:white}
+        </style>${style}<div>Balance</div><div class="value">$1,240</div>${script}`;
+        expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+        cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+      }
+      cases.push({ preview: cards[0], reference: cards[1], image });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/search');
+    expect(await page.evaluate(() => devicePixelRatio)).toBe(2);
+    for (const pair of cases) await expectVisibleBalance(pair);
+  });
+});
 
 test('a percentage height across an auto-height parent keeps the visible balance', async ({ page, api, artifacts }) => {
   const wells = [];
