@@ -923,3 +923,66 @@ test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@p
     await expect(card.locator('canvas')).toHaveCount(0);
   }
 });
+
+test('a flex row or column sizes its balance only once', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const pairs = [];
+  for (const direction of ['row', 'column']) {
+    const row = direction === 'row';
+    const size = row ? 'width:200px' : 'height:96px';
+    const markup = `<style>
+      body{background:#222;color:white}
+      section{display:flex;flex-direction:${direction};width:200px;height:96px;margin:18px 24px}
+      div{min-width:0;min-height:0;overflow:hidden;white-space:nowrap;font:24px/24px monospace}
+      div:first-child{${size}}
+      div+div{flex:0 1 ${row ? 200 : 96}px}
+      span{display:block;margin-top:24px}
+    </style><section><div><span>$1,240</span></div><div></div></section>`;
+    const cards = [];
+    for (const body of [finishedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    pairs.push({ cards, row });
+  }
+  await page.goto('/search');
+  for (const { cards: [preview, reference], row } of pairs) {
+    const frame = reference.locator('iframe.widget-ready').contentFrame();
+    await expect(frame.locator('div').first()).toHaveCSS(row ? 'width' : 'height', row ? '100px' : '48px');
+    const canvas = preview.locator('canvas');
+    await expect(canvas).toBeVisible();
+    const native = await sampleCanvas(reference);
+    const picture = await sampleCanvas(preview);
+    expect(native.ink).toBeGreaterThan(150);
+    expect(Math.abs(picture.ink / native.ink - 1)).toBeLessThan(0.10);
+    // Text begins 24px from the left. Its last digit lies beyond the
+    // 67px that would remain after a second round of flex shrink.
+    if (row) expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+      const scale = el.width / el.clientWidth;
+      const pixels = el.getContext('2d')!.getImageData(94 * scale, 42 * scale, 25 * scale, 24 * scale).data;
+      return pixels.some((v, i) => i % 4 === 0 && v > 200);
+    })).toBe(true);
+  }
+});
+
+test('translations and container units keep the original position and text size', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const wells = [];
+  for (const css of [
+    'span{position:absolute;top:32px;left:100%;transform:translateX(-100%);width:145px;font:26px monospace}',
+    'section{container-type:inline-size;width:200px;margin:24px}span{font:10cqw monospace}',
+  ]) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = observedGlance(`<style>body{background:#222;color:white}${css}</style>
+      <section><span>$1,240</span></section>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.goto('/search');
+  for (const [i, well] of wells.entries()) {
+    const frame = well.locator('iframe.widget-ready');
+    await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+    await expect(frame.contentFrame().locator('span')).toHaveCSS('font-size', i === 0 ? '26px' : '20px');
+    expect((await sampleCanvas(well)).ink).toBeGreaterThan(150);
+    await expect(frame).toHaveCount(1);
+  }
+});

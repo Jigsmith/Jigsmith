@@ -85,6 +85,43 @@ function galleryPreview(appOrigin, id) {
       if (sheet.disabled || (sheet.media.length && !matchMedia(sheet.media.mediaText).matches)) continue;
       if (!collectProperties(sheet.cssRules, byElement)) return;
     }
+    for (const [el, properties] of byElement) {
+      // Cloning a scroll container would show its first value again.
+      if (el.scrollLeft || el.scrollTop) return;
+      const styles = getComputedStyle(el);
+      if ((el === document.documentElement || el === document.body) && !fillsCanvas(el, styles, properties)) return;
+      // A percentage translation needs the laid-out box to resolve its
+      // matrix. Without a query container, cqw/cqh fall back to the
+      // viewport and can change text sizes throughout the subtree.
+      if (styles.position === 'fixed' || styles.position === 'sticky' ||
+          (styles.containerType && styles.containerType !== 'normal')) return;
+      for (const name of properties) {
+        if (/^(?:-webkit-)?(?:transform|translate|rotate|scale|perspective|offset-path|zoom|content-visibility)$/.test(name)) return;
+      }
+      // The image has a different root stacking context. A negative layer
+      // can end up behind a background that the document propagated.
+      if (Number(styles.zIndex) < 0) return;
+    }
+
+    // With a layout box, getComputedStyle reports used dimensions. Copying
+    // a width already reduced by flexbox can shrink it twice. Read the
+    // computed inputs (including auto and percentages) without layout boxes.
+    // This runs synchronously inside the guest, with no DOM edits or paint
+    // between installing and removing the temporary sheet.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html { display: none !important }');
+    try {
+      document.adoptedStyleSheets = [sheet];
+      if (getComputedStyle(document.documentElement).display !== 'none') return;
+      // fillsCanvas verified that the original root was a block.
+      byElement.get(document.documentElement).delete('display');
+      return copyStyles(byElement);
+    } finally {
+      document.adoptedStyleSheets = [];
+    }
+  }
+
+  function copyStyles(byElement) {
     // Import into an inert document. Omit all scripts (including the storage
     // preamble) and styles from the serialized picture.
     const doc = document.implementation.createHTMLDocument('');
@@ -92,13 +129,7 @@ function galleryPreview(appOrigin, id) {
     const copies = [html, ...html.querySelectorAll('body, body *')];
     let i = 0;
     for (const [el, properties] of byElement) {
-      // Cloning a scroll container would show its first value again.
-      if (el.scrollLeft || el.scrollTop) return;
       const styles = getComputedStyle(el);
-      if ((el === document.documentElement || el === document.body) && !fillsCanvas(el, styles, properties)) return;
-      // The image has a different root stacking context. A negative layer
-      // can end up behind a background that the document propagated.
-      if (Number(styles.zIndex) < 0) return;
       const copy = copies[i++];
       // Unitless line heights are inherited as ratios. Sizes in vw/vh can
       // also resolve differently when drawing a high-DPI image in Firefox.
@@ -137,6 +168,7 @@ function galleryPreview(appOrigin, id) {
     if (!window.createImageBitmap || usedShadow || !width || !height || scrollX || scrollY ||
         width * height * scale * scale > 1024 * 1024 ||
         document.compatMode !== 'CSS1Compat' || document.adoptedStyleSheets.length ||
+        (document.activeElement && document.activeElement !== document.body) ||
         document.fonts?.size || document.getAnimations().length ||
         // Metadata can determine the canvas and ink even while the root's
         // computed color-scheme still reports normal.

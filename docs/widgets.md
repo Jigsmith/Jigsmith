@@ -107,11 +107,17 @@ no permission and has no effect in the editor or on a public embed.
 This works for small, self-contained, standards-mode documents, including
 the Run Log, Reading List and Marathon Plan samples. The helper resolves
 colors and text sizes in the actual frame before drawing, including in
-WebKit. The helper accepts simple text, containers and SVG shapes. The
+WebKit. After checking the visible layout, it reads sizing rules with layout
+temporarily disabled inside the guest. It restores layout in the same
+script task, before the next paint. This lets flex and grid layouts apply
+their sizing rules once when drawing the picture.
+
+The helper accepts simple text, containers and SVG shapes. The
 document and body must fill the card with a solid or transparent background.
-The gallery keeps the frame if either box uses clipping, a mask or a
-transform, or if a length in an SVG attribute depends on the font, viewport
-or container.
+The gallery keeps the frame if either box uses clipping or a mask. CSS
+transforms, size query containers, fixed or sticky positioning and SVG
+attributes whose lengths depend on the font, viewport or container also
+keep the frame.
 
 Connection-protected glances, materialized themes, external images, canvas
 drawings, animations, generated content, negative stacking levels, scrolled
