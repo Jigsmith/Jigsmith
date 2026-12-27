@@ -98,6 +98,9 @@ function galleryPreview(appOrigin, id) {
       for (const name of properties) {
         if (/^(?:-webkit-)?(?:transform|translate|rotate|scale|perspective|offset-path|zoom|content-visibility)$/.test(name)) return;
       }
+      // Drawing a local SVG can omit shadows or scale their offsets
+      // differently. A shadow can be the only visible part of a value.
+      if (styles.textShadow !== 'none' || styles.boxShadow !== 'none' || styles.filter !== 'none') return;
       // The image has a different root stacking context. A negative layer
       // can end up behind a background that the document propagated.
       if (Number(styles.zIndex) < 0) return;

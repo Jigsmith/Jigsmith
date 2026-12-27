@@ -165,6 +165,7 @@ BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs saved
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs legacy
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs fragment
 ```
 
 The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
@@ -182,10 +183,12 @@ This waits for the initial pictures, switches to Activity and times activation
 of the original space through the fresh server listing and visible previews.
 It checks that the document stayed in place and counts render requests for
 the visible cards. The baseline reloads them all. The candidate should reuse
-every visible picture for the opt-in samples. The `legacy` workload removes
-the completion signal from Run Log on both builds and checks that both still
-render every visible frame. There is no new page-level first contentful
-paint on this path.
+every visible picture for the opt-in samples. Two controls keep the original
+frames. The `legacy` workload removes the completion signal from Run Log.
+The `fragment` workload removes the doctype from Mortgage Calculator to
+match its earlier markup. Both builds receive identical inputs and must
+render every visible frame in each control. There is no new page-level
+first contentful paint on this path.
 
 Use `GALLERY_NAVIGATION=scroll` to scroll all the cards out of view and
 time the scroll back to the top. The benchmark checks for a new access

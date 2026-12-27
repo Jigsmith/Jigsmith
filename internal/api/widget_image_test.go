@@ -21,8 +21,8 @@ import (
 func TestGalleryWidgetImage(t *testing.T) {
 	ro := newTestRouter(t)
 	id := createTestArtifact(t, ro, "Calculator")
-	const body = "<div>Static &amp; local</div>"
-	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, body).Code)
+	const body = "<p>Static &amp; local</p>"
+	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<!doctype html>"+body).Code)
 	require.NoError(t, ro.cfg.Store.SetState(context.Background(), 1, id, 1, "key", "PRIVATE-STATE"))
 	page := getPage(t, ro, "/search")
 	src := regexp.MustCompile(`class="card-widget-image" src="([^"]+)"`).FindStringSubmatch(page)

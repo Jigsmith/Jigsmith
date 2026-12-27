@@ -7,12 +7,14 @@ import assert from 'node:assert/strict';
 const mode = process.argv[2] || 'static';
 const samples = {
   static: ['mortgage-calculator'],
+  fragment: ['mortgage-calculator'],
   mixed: ['mortgage-calculator', 'run-tracker'],
   live: ['run-tracker'],
   legacy: ['run-tracker'],
   saved: ['mortgage-calculator', 'run-tracker', 'marathon-plan', 'reading-list'],
 }[mode];
 assert(Array.isArray(samples));
+const reusable = mode !== 'legacy' && mode !== 'fragment';
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
 const navigation = process.env.GALLERY_NAVIGATION || 'independent';
@@ -23,6 +25,12 @@ const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800
 const library = await Promise.all(samples.map(async name => {
   const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
   const body = await read('widget.html');
+  if (mode === 'fragment') {
+    // The original Mortgage Calculator fragment uses quirks-mode layout.
+    const original = body.replace(/^<!doctype html>\n/, '');
+    assert.notEqual(original, body);
+    return { body: original, state: {} };
+  }
   if (mode === 'legacy') {
     // Same card as live, with the author's opt-in removed on both builds.
     const original = body.replace("document.dispatchEvent(new Event('jigsmith:glance-ready'));\n", '');
@@ -56,7 +64,7 @@ async function fixture(name, port) {
   });
   assert(login.ok());
   for (let i = 0; i < 24; i++) {
-    const title = ({ live: 'Run Log ', legacy: 'Run Log ', static: 'Mortgage Calculator ' }[mode] || 'Sample ') + (i + 1);
+    const title = ({ live: 'Run Log ', legacy: 'Run Log ', static: 'Mortgage Calculator ', fragment: 'Mortgage Calculator ' }[mode] || 'Sample ') + (i + 1);
     const created = await api.post('/api/artifacts', { data: { title, body: '<p>Sample</p>' } });
     assert.equal(created.status(), 201, await created.text());
     const result = await created.json();
@@ -119,7 +127,7 @@ async function fixture(name, port) {
 async function measureReturn(page, name) {
   await page.waitForLoadState('load');
   const initial = await page.evaluateHandle(() => document);
-  const canReuse = name === 'candidate' && mode !== 'legacy';
+  const canReuse = name === 'candidate' && reusable;
   if (canReuse) {
     await page.locator('[data-gallery-refresh]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
@@ -199,7 +207,7 @@ try {
       assert(!result.error, result.error);
       visibleCount ??= result.visible;
       assert.equal(result.visible, visibleCount, 'viewport changed across samples');
-      const expected = name === 'baseline' || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
+      const expected = name === 'baseline' || !reusable || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
       if (revisit) {
         // An in-document return has no new navigation or FCP.

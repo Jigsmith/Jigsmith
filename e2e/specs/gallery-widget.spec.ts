@@ -199,12 +199,11 @@ const frameStyles = [
   'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
   'body{background:#222;color:white}.value{position:relative;z-index:-1}',
   'body{.value{position:absolute;top:40px}height:auto;background:#222;color:white}',
-  'span{display:none}.Value{display:block}',
 ];
 for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]] as const) {
   test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, api, artifacts }) => {
     test.setTimeout(90_000);
-    async function addPair(style: string, prefix = '') {
+    async function addPair(style: string, prefix = '<!doctype html>') {
       const cards = [];
       for (const script of ['', '<script>void 0</script>']) {
         const { id } = await artifacts.create('<p>Test</p>');
@@ -218,7 +217,10 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
     const pairs = [];
     for (const style of styles) pairs.push(await addPair(style));
     if (renderer === 'image') {
-      pairs.push(await addPair('span{display:none}span:first-child{display:block}', '\uFEFF'));
+      pairs.push(await addPair('span{display:none}span:first-child{display:block}', '\uFEFF<!doctype html>'));
+    } else {
+      // Only quirks mode matches the mixed-case selector to class="value".
+      pairs.push(await addPair('span{display:none}.Value{display:block}', ''));
     }
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
@@ -243,19 +245,25 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
   });
 }
 
-test('a fragment keeps the balance below a paragraph with browser margins', async ({ page, api, artifacts }) => {
+test('fragment margins and short inline labels leave room for the balance', async ({ page, api, artifacts }) => {
+  // Only the balance contrasts enough to count as ink. The label can
+  // remain perfectly visible even when the second line is clipped.
+  const paragraph = (font: string, reset = '') => `<style>
+    body{background:#222;color:white;font:${font} monospace;padding-left:24px}
+    p{color:#888;${reset}}div{font:24px/28px monospace}
+  </style><p>Spent</p><div>$1,240</div>`;
+  const labels = `<style>
+    body{background:#222;color:white;font:50px/60px monospace;padding:16px}
+    span{color:#888;font:14px/18px monospace}
+  </style><div><span>Checking</span></div><div><span>Available balance</span></div>
+  <section>$1,240</section>`;
   const cases = [];
-  for (const [prefix, font, reset, image] of [
-    ['', '42px/48px', '', false],
-    ['', '42px/48px', 'margin:0', true],
-    ['<!doctype html>', '26px/30px', '', true],
+  for (const [markup, image] of [
+    [paragraph('42px/48px'), false],
+    [labels, false],
+    ['<!doctype html>' + paragraph('42px/48px', 'margin:0'), true],
+    ['<!doctype html>' + paragraph('26px/30px'), true],
   ] as const) {
-    // Only the balance contrasts enough to count as ink. The label can
-    // remain perfectly visible even when the second line is clipped.
-    const markup = `${prefix}<style>
-      body{background:#222;color:white;font:${font} monospace;padding-left:24px}
-      p{color:#888;${reset}}div{font:24px/28px monospace}
-    </style><p>Spent</p><div>$1,240</div>`;
     const wells = [];
     for (const script of ['', '<script>void 0</script>']) {
       const { id } = await artifacts.create('<p>Balance</p>');
@@ -312,7 +320,7 @@ test('root-relative text keeps the frame font metrics and fits the card', async 
   const cards = [];
   for (const script of ['', '<script>void 0</script>']) {
     const { id } = await artifacts.create('<p>Balance</p>');
-    const body = '<style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>' + script;
+    const body = '<!doctype html><style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>' + script;
     const saved = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
     expect(saved.ok()).toBeTruthy();
     cards.push(page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`));
@@ -1019,6 +1027,27 @@ test('translations and container units keep the original position and text size'
     const frame = well.locator('iframe.widget-ready');
     await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
     await expect(frame.contentFrame().locator('span')).toHaveCSS('font-size', i === 0 ? '26px' : '20px');
+    expect((await sampleCanvas(well)).ink).toBeGreaterThan(150);
+    await expect(frame).toHaveCount(1);
+  }
+});
+
+test('a value drawn with a shadow stays readable', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const wells = [];
+  for (const css of [
+    'color:transparent;text-shadow:0 0 0 white',
+    'color:#222;box-shadow:inset 0 40px 0 white',
+  ]) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = observedGlance(`<style>body{background:#222}
+      div{margin:22px 24px;font:24px/36px monospace;${css}}</style><div>$1,240</div>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.goto('/search');
+  for (const well of wells) {
+    const frame = well.locator('iframe.widget-ready');
+    await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
     expect((await sampleCanvas(well)).ink).toBeGreaterThan(150);
     await expect(frame).toHaveCount(1);
   }

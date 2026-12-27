@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode"
@@ -27,7 +28,7 @@ func WidgetBlobID(id string, body []byte) string {
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v6-"
+const widgetImagePrefix = "widget-image-v7-"
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
@@ -121,6 +122,11 @@ func (rd *Renderer) ServeWidgetImage(w http.ResponseWriter, r *http.Request) {
 
 const maxWidgetImageBytes = 64 << 10
 
+// A fragment can use HTML quirks for line boxes, default margins and
+// percentage heights. XHTML in an SVG always uses standards mode. Require
+// an unambiguous HTML5 doctype before relying on the layout of an image.
+var imageDoctype = regexp.MustCompile(`(?i)^\s*<!doctype\s+html\s*>`)
+
 // Convert only self-contained, presentational HTML. A browser renders XHTML
 // inside foreignObject at the card's actual width and height. Unsupported
 // markup goes through the normal widget document without stripping features.
@@ -133,6 +139,9 @@ func widgetImage(body []byte) ([]byte, bool) {
 	// A browser consumes the leading UTF-8 signature before HTML parsing.
 	// Treating it as body text can move head elements ahead of the content.
 	body = bytes.TrimPrefix(body, []byte("\uFEFF"))
+	if !imageDoctype.Match(body) {
+		return nil, false
+	}
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, false

@@ -128,7 +128,7 @@ func TestRenderRoutesRequireATokenEndToEnd(t *testing.T) {
 func TestEveryEmbeddingSurfaceMintsItsFramesInOnePass(t *testing.T) {
 	r := newTestRouter(t)
 	id := createTestArtifact(t, r, "Run Log")
-	require.Equal(t, http.StatusOK, putWidgetReq(t, r, id, "<b>42 km</b>").Code)
+	require.Equal(t, http.StatusOK, putWidgetReq(t, r, id, "<!doctype html><b>42 km</b>").Code)
 
 	for _, tc := range []struct{ name, path, wantFrame string }{
 		{"gallery card", "/search", "http://render.test/w/" + id + "/image?t="},

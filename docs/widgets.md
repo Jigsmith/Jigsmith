@@ -50,29 +50,25 @@ For an artifact without saved data, such as a calculator, you can use a
 
 ### Static gallery images
 
-For small self-contained glances, the gallery can use a browser image instead
-of creating a document for each card. The render server converts supported
+Start a static glance with `<!doctype html>`. For small self-contained glances,
+the gallery can then use a browser image. The render server converts supported
 HTML, inline CSS and SVG shapes to an SVG image with XHTML inside a
 `foreignObject`. It uses the card's dimensions and color scheme. The app
 never inserts this markup into its own document. The renderer scopes author
 styles to the embedded content and maps the CSS root to the HTML element.
 This keeps rules for SVG icons from styling the outer image.
 
+HTML fragments without a standards doctype keep the existing frame. They
+can depend on browser quirks for default margins, line spacing or percentage
+heights. Converting them to XHTML can push a value off the bottom of a card.
 Scripts, portable themes, resource references, unsupported markup, source
-over 64 KiB and connection-protected glances keep the existing frame.
+over 64 KiB and connection-protected glances also keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
 Glances with nested rules, `:scope`, `:has()`, root-relative units, conditional color
-schemes or negative or computed stacking levels use frames. Selectors, classes
-and IDs must be lowercase for images because HTML fragments can match names
-case-insensitively. The renderer keeps ambiguous colors, unitless lengths
-and percentage heights inside a frame. It accepts percentage heights on
-the document canvas and classes used only on direct children of the body.
+schemes or negative or computed stacking levels use frames. The image
+renderer accepts only lowercase selectors, classes and IDs.
 It also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
-Include `<!doctype html>` to use standard browser margins. In a fragment,
-the browser can drop a paragraph's top margin and fit an extra line of text.
-Paragraphs, headings, lists and preformatted blocks keep their frame unless
-each has an explicit margin such as `p{margin:0}` or `style="margin:0"`.
 WebKit keeps static glances in frames because its SVG image rendering can
 put light-mode text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
@@ -119,7 +115,7 @@ their sizing rules once when drawing the picture.
 The helper accepts simple text, containers and SVG shapes. The
 document and body must fill the card with a solid or transparent background.
 The gallery keeps the frame if either box uses clipping or a mask. CSS
-transforms, size query containers, fixed or sticky positioning and SVG
+transforms, shadows, filters, size query containers, fixed or sticky positioning and SVG
 attributes whose lengths depend on the font, viewport or container also
 keep the frame.
 
