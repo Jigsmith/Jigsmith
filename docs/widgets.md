@@ -31,6 +31,10 @@ Each has its own revision. Editing or removing one leaves the other in place.
   It cannot change the saved data.
 - **Interaction.** The frame uses `pointer-events: none` and `tabindex="-1"`.
   Select the card to open the artifact.
+- **Refresh.** Pull down from the top of a gallery and release when prompted,
+  or use **Refresh gallery** next to the heading. The gallery reloads the first
+  page with the current search and filters. This also refreshes the pictures
+  used when you return to other spaces.
 - **Permissions.** A glance inherits the artifact’s network settings. It
   runs in an opaque-origin sandbox without download, clipboard, file picker
   or element picker bridges. Its `Permissions-Policy` denies camera,
@@ -76,6 +80,31 @@ eligibility from the regular frame render and remembers up to 4,096 blob IDs
 in memory. After a restart or eviction those older glances use a frame once
 more. Listing cards never reads blobs to determine eligibility.
 
+### One picture per gallery visit
+
+The gallery can also keep a picture of a scripted glance. The first time
+the card comes into view, the browser runs it in the normal read-only
+sandbox with the viewer's current data. After the glance reports that it
+has drawn, a helper inside the sandbox copies the layout and resolved styles
+into an image and sends the finished pixels to the gallery. The gallery
+replaces the frame with a canvas. Timers and scripts stop with the frame.
+The gallery never needs to infer whether the glance used saved data.
+
+This works for small, self-contained, standards-mode documents, including
+the Run Log, Reading List and Marathon Plan samples. Connection-protected
+glances, materialized themes, external images, canvas drawings, animations,
+generated content and unsupported layouts keep the original frame. If
+capture fails or the browser cannot transfer the picture, the working
+frame stays visible.
+
+A visit lasts for the current gallery document. Scrolling, filtering and
+switching between gallery spaces can reuse pictures. A new document or a
+manual refresh starts over. A change in card size, display scale, color
+scheme or forced colors invalidates the affected bitmap. The gallery keeps
+at most 256 detached pictures, with a budget of 16 megapixels. Older cards
+render again after eviction. Nothing is written to persistent browser storage
+or sent back to the server.
+
 An image names the glance but cannot expose the document's text and headings
 to a screen reader. Each image card has a **Read glance** button immediately
 after the preview. It becomes visible on keyboard focus. Activate it to
@@ -92,7 +121,7 @@ preloading nearby cards. Scrolling or resizing starts that work immediately.
 Distant cards retain their monograms.
 
 Image requests carry their own short-lived credential. Scrolling back
-requests a fresh one through the existing owner or recipient route. If an
+rechecks access through the existing owner or recipient route. If an
 image fails to load, the gallery retries as a sandboxed document. This also
 handles a static glance that gained a script while its card was offscreen.
 The usual monogram remains available on timeout or frame failure.
@@ -148,8 +177,9 @@ The editor and the artifact conversation refresh the preview through
 glance HTML. A glance has no independent identity, saved data or allowlist.
 
 **Rendering.** `injectPreamble(…, widget)` sets `WIDGET = true` to skip
-`writeThrough`. Only the full artifact receives `bridgeScript`. This keeps
-the glance preamble at about 13 KB, compared with about 34 KB for an artifact.
+`writeThrough`. Only the full artifact receives `bridgeScript`. The gallery
+requests the optional picture helper with `preview=1`. A reader, editor or
+public embed opens the ordinary document.
 
 **Network access.** `serveDoc` uses the artifact’s Content Security Policy for the glance.
 The [gallery API](api.md#gallery-glance) reports all sites it detects and
@@ -158,8 +188,9 @@ that list is empty. The scan never adds sites to the allowlist.
 
 **Freshness.** A live glance receives the latest saved data on each request.
 A static image reads the current glance without loading saved data. Both
-responses use `Cache-Control: no-store`. A visible glance keeps its values until the
-next render. Cards never poll or subscribe to updates.
+responses use `Cache-Control: no-store`. A reused picture may show earlier
+saved values until the visitor refreshes. The gallery never polls or subscribes
+to changes in saved data.
 
 **Fallback.** An iframe’s `load` event can fire even when the page returns
 404 or its script fails. The preamble sends `__avWidget` with either `ready`
@@ -172,17 +203,19 @@ or a card below the viewport wait for `loading="lazy"`.
 
 **Gallery document lifetime (av-1a9m).** After the first screen loads, the
 gallery keeps previews within 400 px of the viewport. It removes more distant
-frames and clears detached image sources. Loading more cards leaves nearby
+frames and retains eligible pictures in memory. Loading more cards leaves nearby
 previews in place. The editor manages its preview separately.
 
 Initial preview requests use the render URL minted with the card. When an
 unloaded preview returns, the app rechecks access at
 `/artifacts/:id/widget/open` for the owner or
-`/artifacts/:id/widget/viewer/open` for a recipient. An image request gets a
-redirect with a new credential. For a returning frame or a failed image, htmx
-requests a fresh card well. The server selects the sandbox and any required
-trusted wrapper together, so a change in connection access also changes the
-wrapper. The render origin still checks the credential and current policy.
+`/artifacts/:id/widget/viewer/open` for a recipient. The gallery requests a
+fresh card well with htmx. For a normal return, `X-Jigsmith-Preview: true`
+allows the server to include a comparison key. Only a fresh well with the
+same key can reuse a detached picture. Reader requests and image failures
+request a full document. The server selects the sandbox and any required
+trusted wrapper together. The render origin checks each new render's
+credential and current policy.
 If the artifact still exists but its glance has been removed, the server
 returns 204 and the monogram stays visible. The gallery removes the reading
 button and returns focus to the card title if the button had focus. Returning

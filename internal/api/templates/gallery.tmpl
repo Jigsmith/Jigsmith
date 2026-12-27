@@ -63,7 +63,13 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <main id="main-content" tabindex="-1">
 {{/* The page's one display headline (Exh-odyv). It lives in this region so a
      space switch swaps it with the content it names. */}}
-<h1 class="gallery-heading font-headline">{{.Grid.Title}}</h1>
+<div class="gallery-heading-row">
+  <h1 class="gallery-heading font-headline">{{.Grid.Title}}</h1>
+  {{if not .Grid.Activity}}<div class="gallery-refresh" hidden data-gallery-refresh>
+    <span role="status" data-pull="{{msg "templates.gallery.pull"}}" data-release="{{msg "templates.gallery.release"}}" data-loading="{{msg "templates.gallery.refreshing"}}"></span>
+    <button type="button" class="btn btn-sec icon-btn" aria-label="{{msg "templates.gallery.refresh"}}" title="{{msg "templates.gallery.refresh"}}"><span aria-hidden="true">{{inlineSVG "phosphor/arrow-clockwise.svg"}}</span></button>
+  </div>{{end}}
+</div>
 {{if .Grid.HideSearch}}{{if not .Grid.Activity}}<div hidden>{{template "gallerySearch" .Grid}}</div>{{end}}{{end}}
 {{if .Grid.SearchPage}}<div class="gallery-page-search">{{template "gallerySearch" .Grid}}</div>{{end}}
 {{/* Cards share their tile, title, status marks, and action menu with every

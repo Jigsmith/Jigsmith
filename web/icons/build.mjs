@@ -34,6 +34,10 @@ mkdirSync(outDir, { recursive: true });
 
 copyFileSync(licenseSrc, path.join(outDir, "LICENSE"));
 
+// Keep the center of the rotating refresh arrow on the SVG's center axis.
+copyFileSync(path.join(here, "node_modules/@phosphor-icons/core/assets/regular/arrow-clockwise.svg"),
+  path.join(outDir, "arrow-clockwise.svg"));
+
 let css = readFileSync(path.join(src, "style.css"), "utf8");
 const fontFaceSrc = /src:\s*\n(?:\s*url\([^)]*\)[^,;]*,?\s*\n?)+;/;
 if (!fontFaceSrc.test(css)) {

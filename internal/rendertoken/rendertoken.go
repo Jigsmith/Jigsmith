@@ -508,10 +508,20 @@ func (s *Signer) tag(artifactID, claims string) string {
 // frame window does not have the value. It is stable per artifact and viewer
 // across reloads and has a MAC label separate from render token tags.
 func (s *Signer) ArtifactChannel(artifactID string, viewerID int64) string {
+	return s.viewerTag("exhibit-artifact-channel", artifactID, viewerID)
+}
+
+// GalleryPreviewID identifies previously displayed pixels. It cannot be
+// used as a render credential or as the channel for saved-data updates.
+func (s *Signer) GalleryPreviewID(revision string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-preview", revision, viewerID)
+}
+
+func (s *Signer) viewerTag(label, value string, viewerID int64) string {
 	mac := hmac.New(sha256.New, s.key[:])
-	mac.Write([]byte("exhibit-artifact-channel"))
+	mac.Write([]byte(label))
 	mac.Write([]byte{0})
-	mac.Write([]byte(artifactID))
+	mac.Write([]byte(value))
 	mac.Write([]byte{0})
 	mac.Write([]byte(strconv.FormatInt(viewerID, 10)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))

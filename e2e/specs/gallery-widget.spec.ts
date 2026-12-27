@@ -14,7 +14,7 @@ async function scrollAway(well: Locator) {
     document.body.style.minHeight = '3000px';
     window.scrollTo(0, 2000);
   }));
-  await expect(well.locator('img, iframe')).toHaveCount(0);
+  await expect(well.locator('img, iframe, canvas')).toHaveCount(0);
 }
 
 test('gallery keeps the themed panel until each widget document is ready', async ({ page, api, artifacts }) => {
@@ -65,10 +65,13 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
   await page.goto('/search');
   await loaded();
   await expect(image).toHaveAttribute('src', /\/image\?t=/);
+  const original = await image.elementHandle();
   await scrollAway(well);
+  const renewed = page.waitForResponse(res => res.url().endsWith(`/artifacts/${id}/widget/open`));
   await page.evaluate(() => window.scrollTo(0, 0));
   await loaded();
-  await expect(image).toHaveAttribute('src', /\/widget\/open\?r=/);
+  expect((await renewed).request().headers()['x-jigsmith-preview']).toBe('true');
+  expect(await image.evaluate((current, first) => current === first, original)).toBe(true);
   await scrollAway(well);
   await save('<p></p><script>document.querySelector("p").textContent = self.origin</script>');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -484,9 +487,201 @@ test('a frame can recover after a failed or canceled credential refresh', async 
 
   // Session expiry must still reload the app through htmx's HX-Refresh.
   await scrollAway(well);
-  await page.route(refresh, route => route.fulfill({ status: 401, headers: { 'HX-Refresh': 'true' } }), { times: 1 });
-  const reloaded = page.waitForEvent('framenavigated', frame => frame === page.mainFrame());
+  await page.context().clearCookies();
+  const expired = page.waitForResponse(refresh);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await reloaded;
+  const response = await expired;
+  expect(response.status()).toBe(401);
+  expect(response.headers()['hx-refresh']).toBe('true');
+  await expect(page).toHaveURL(/\/auth\/login\?/);
+});
+
+test('a scripted glance keeps its first saved values until an explicit refresh', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Account</p>', 'Account');
+  const state = async (value: string) => {
+    expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'balance', value } })).status()).toBe(204);
+  };
+  await state('12');
+  const body = `<!doctype html><style>:root{color-scheme:light dark}</style><h2></h2><script>
+    const balance = localStorage.getItem('balance');
+    document.querySelector('h2').textContent = 'Balance ' + balance;
+    document.body.style.background = balance === '12' ? '#b53030' : '#168044';
+  </script>`;
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+
+  let renders = 0;
+  page.on('request', r => {
+    if (new URL(r.url()).pathname === `/w/${id}`) renders++;
+  });
+  await page.goto('/search?q=Acc');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const well = card.locator('.card-widget');
+  const picture = well.getByRole('img', { name: 'Account glance' });
+  const color = () => picture.evaluate((c: HTMLCanvasElement) =>
+    [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
+  await expect(picture).toBeVisible();
+  await expect(well.locator('iframe')).toHaveCount(0);
+  await expect(well).not.toContainText('Balance 12');
+  await expect(picture).toHaveCSS('pointer-events', 'none');
+  expect(await color()).toEqual([181, 48, 48, 255]);
+  await state('34');
+  await scrollAway(well);
+  const recheck = page.waitForResponse(res => res.url().endsWith(`/artifacts/${id}/widget/open`));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect((await recheck).status()).toBe(200);
+  expect(await color()).toEqual([181, 48, 48, 255]);
+  const query = page.locator('[data-gallery-query]');
+  await query.fill('no match');
+  await expect(card).toHaveCount(0);
+  await query.fill('Account');
+  await expect(card).toBeVisible();
+  expect(await color()).toEqual([181, 48, 48, 255]);
+  expect(renders).toBe(1);
+
+  const button = page.getByRole('button', { name: 'Refresh gallery' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(color).toEqual([22, 128, 68, 255]);
+  expect(renders).toBe(2);
+  await expect(query).toHaveValue('Account');
+  await expect(button).toBeFocused();
+  await expect(button).not.toHaveAttribute('aria-busy');
+  const read = card.getByRole('button', { name: 'Read glance for Account' });
+  await read.focus();
+  await page.keyboard.press('Enter');
+  const frame = well.locator('iframe.widget-ready');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Balance 34' })).toBeVisible();
+  await expect(well).toBeFocused();
+  await expect(read).toHaveCount(0);
+  await expect(picture).toHaveCount(0);
+});
+
+test('returning to a gallery reuses previews and a failed refresh can retry', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Plan</p>', 'Plan');
+  const body = '<!doctype html><p>Next run</p><script>void 0</script>';
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  expect((await api.put(`/api/artifacts/${id}/starred`, { data: { starred: true } })).ok()).toBeTruthy();
+  const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
+  const refresh = page.getByRole('button', { name: 'Refresh gallery' });
+  let renders = 0;
+  page.on('request', r => {
+    if (new URL(r.url()).pathname === `/w/${id}`) renders++;
+  });
+  await page.goto('/');
+  await expect(picture).toBeVisible();
+  const original = await picture.elementHandle();
+  await page.locator('.gallery-spaces [href="/activity"]').click();
+  await expect(page.locator('.activity-feed')).toBeAttached();
+  await expect(refresh).toHaveCount(0);
+  await page.locator('.gallery-spaces [href="/"]').click();
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((current, first) => current === first, original)).toBe(true);
+  expect(renders).toBe(1);
+
+  for (const failure of ['network', 'server']) {
+    await page.route('**/partials/gallery-grid*', route => failure === 'network' ? route.abort() :
+      route.fulfill({ status: 503, contentType: 'text/html', body: '<p>Unavailable</p>' }), { times: 1 });
+    await refresh.click();
+    await expect(page.locator('[data-gallery-search-error]')).toBeVisible();
+    await expect(refresh).not.toHaveAttribute('aria-busy');
+    await expect(picture).toBeVisible();
+    expect(renders).toBe(1);
+  }
+  await page.locator('[data-gallery-search-error] button').click();
+  await expect.poll(() => renders).toBe(2);
+  await expect(picture).toBeVisible();
+  await expect(page.locator('[data-gallery-search-error]')).toBeHidden();
+});
+
+test('a resize or scheme change updates the bitmap and an unavailable capture leaves the frame intact', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Progress</p>', 'Progress');
+  const body = `<!doctype html><style>
+    :root { color-scheme: light dark; --accent: #abcdef }
+    @media (prefers-color-scheme: dark) { :root { --accent: #345678 } }
+    body { background: var(--accent) }
+  </style><p>Progress</p><script>void 0</script>`;
+  const url = `/api/artifacts/${id}/widget`;
+  expect((await api.put(url, { data: { body } })).ok()).toBeTruthy();
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  const picture = well.locator('canvas');
+  const pixel = () => picture.evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(4, 4, 1, 1).data[0]);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/search');
+  expect(await pixel()).toBe(0xab);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(pixel).toBe(0x34);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) => canvas.width === canvas.clientWidth)).toBe(true);
+  expect(await pixel()).toBe(0x34);
+  await scrollAway(well);
+  expect((await api.put(url, { data: { body: '<!doctype html><canvas></canvas><p>Custom drawing</p>' } })).ok()).toBeTruthy();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Custom drawing');
+  await expect(picture).toHaveCount(0);
+});
+
+test('pulling from the top refreshes once and leaves ordinary scrolling alone', async ({ page, api, artifacts, browserName }) => {
+  const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
+  const body = '<!doctype html><p>Counter</p><script>void 0</script>';
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/search?q=Counter');
+  const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
+  await expect(picture).toBeVisible();
+  await page.evaluate(() => { document.body.style.minHeight = '2000px'; });
+  const input = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+  const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x = 120) => {
+    if (input) return input.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x, y }] : [] });
+    // Firefox lacks the Chromium input protocol. Exercise the same DOM
+    // handlers, including the cancellation and scroll-position guards.
+    await page.locator('main').evaluate((main, { type, x, y }) => {
+      const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true });
+      const touches = y ? [{ identifier: 1, clientX: x, clientY: y }] : [];
+      main.dispatchEvent(Object.assign(event, { touches }));
+    }, { type, x, y });
+  };
+  const indicator = page.locator('[data-gallery-refresh] [role=status]');
+  let pulls = 0;
+  page.on('request', r => {
+    if (new URL(r.url()).pathname === '/partials/gallery-grid/search') pulls++;
+  });
+  await touch('touchStart', 310);
+  await touch('touchMove', 355);
+  await expect(indicator).toHaveText('Pull to refresh');
+  await touch('touchEnd');
+  await expect(indicator).toBeEmpty();
+  await touch('touchStart', 310);
+  await touch('touchMove', 420);
+  await expect(indicator).toHaveText('Release to refresh');
+  await touch('touchCancel');
+  await expect(indicator).toBeEmpty();
+  await touch('touchStart', 300);
+  await touch('touchMove', 390, 265);
+  await touch('touchEnd');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await touch('touchStart', 300);
+  await touch('touchMove', 415);
+  await expect(indicator).toBeEmpty();
+  await touch('touchEnd');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  expect(pulls).toBe(0);
+
+  const delayed = Promise.withResolvers<Route>();
+  await page.route('**/partials/gallery-grid/search*', route => delayed.resolve(route), { times: 1 });
+  const old = await picture.elementHandle();
+  await touch('touchStart', 310);
+  await touch('touchMove', 420);
+  await expect(indicator).toHaveText('Release to refresh');
+  await touch('touchEnd');
+  const request = await delayed.promise;
+  await expect(indicator).toHaveText('Refreshing…');
+  expect(new URL(request.request().url()).searchParams.get('q')).toBe('Counter');
+  await page.getByRole('button', { name: 'Refresh gallery' }).click();
+  await request.continue();
+  await expect(indicator).toBeEmpty();
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((current, first) => current === first, old)).toBe(false);
+  expect(pulls).toBe(1);
 });

@@ -311,3 +311,56 @@ test("error fragments leave a refreshable well without changing unrelated swaps"
     assert.equal(canceled, blocked);
   }
 });
+
+async function loadPictures() {
+  const page = loadPageScript([], { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+  const api = await page.loadModule(path.join(path.dirname(WIDGETS_JS), "gallery-previews.js"));
+  function card(id, tagName = "IMG") {
+    const well = { dataset: { widgetKey: id }, clientWidth: 280, clientHeight: 130 };
+    const node = { tagName, complete: true, naturalWidth: 300, title: "Current title" };
+    return { key: api.previewKey(well), well, node };
+  }
+  return { ...api, card };
+}
+
+test("a picture belongs to one server key and cannot re-enter a refreshed gallery", async () => {
+  const { card, keepPreview, takePreview, clearGalleryPreviews } = await loadPictures();
+  const original = card("first");
+  assert.ok(keepPreview(original));
+  assert.equal(takePreview(card("other")), undefined);
+  assert.equal(takePreview(card("")), undefined);
+  const renamed = card("first");
+  renamed.node.title = "Renamed";
+  assert.equal(takePreview(renamed), original.node);
+  assert.equal(original.node.alt, "Renamed");
+  assert.equal(takePreview(renamed), undefined, "a picture has only one mount");
+
+  assert.ok(keepPreview(original));
+  clearGalleryPreviews();
+  assert.equal(keepPreview(original), false, "even a late unmount cannot refill the old visit");
+  assert.equal(takePreview(card("first")), undefined);
+  assert.equal(keepPreview(card("frame", "IFRAME")), false);
+  assert.equal(keepPreview({ ...card("reader"), fallback: true }), false);
+  const pending = card("pending");
+  pending.node.complete = false;
+  assert.equal(keepPreview(pending), false);
+});
+
+test("detached pictures are bounded by both card count and bitmap area", async () => {
+  const { card, keepPreview, takePreview } = await loadPictures();
+  for (let i = 0; i < 257; i++) keepPreview(card(String(i)));
+  assert.equal(takePreview(card("0")), undefined);
+  assert.ok(takePreview(card("1")));
+  for (let i = 0; i < 17; i++) {
+    const bitmap = card("bitmap-" + i, "CANVAS");
+    Object.assign(bitmap.node, {
+      width: 1024, height: 1024, dataset: { viewport: "280/130/1/false/false" }, setAttribute() {},
+    });
+    keepPreview(bitmap);
+  }
+  assert.equal(takePreview(card("bitmap-0")), undefined);
+  assert.ok(takePreview(card("bitmap-1")));
+  const resized = card("bitmap-2");
+  resized.well.clientWidth++;
+  assert.equal(takePreview(resized), undefined);
+});

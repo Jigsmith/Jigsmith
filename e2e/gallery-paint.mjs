@@ -5,11 +5,33 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const mode = process.argv[2] || 'static';
-assert(['static', 'mixed', 'live'].includes(mode));
+const samples = {
+  static: ['mortgage-calculator'],
+  mixed: ['mortgage-calculator', 'run-tracker'],
+  live: ['run-tracker'],
+  saved: ['mortgage-calculator', 'run-tracker', 'marathon-plan', 'reading-list'],
+}[mode];
+assert(Array.isArray(samples));
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
 const navigation = process.env.GALLERY_NAVIGATION || 'independent';
-assert(['independent', 'repeat'].includes(navigation));
+assert(['independent', 'repeat', 'return'].includes(navigation));
+const revisit = navigation === 'return';
+const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800) };
+const library = await Promise.all(samples.map(async name => {
+  const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
+  const body = await read('widget.html');
+  if (mode !== 'saved' || name === 'mortgage-calculator') return { body, state: {} };
+  // Expand the same relative sample dates for both builds.
+  const raw = await read('state.json');
+  const state = JSON.parse(raw.replace(/\{\{(monday|date):(-?\d+)\}\}/g, (_, unit, n) => {
+    const date = new Date();
+    const offset = unit === 'date' ? Number(n) : 7 * n - (date.getUTCDay() + 6) % 7;
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  }));
+  return { body, state };
+}));
 const browser = await chromium.launch();
 const fixtures = [];
 async function fixture(name, port) {
@@ -17,7 +39,7 @@ async function fixture(name, port) {
   const api = await request.newContext({
     baseURL: origin, extraHTTPHeaders: { Authorization: 'Bearer jigsmith-e2e-only-token' },
   });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport, timezoneId: 'UTC' });
   const ids = [];
   const subject = { name, origin, api, ids, context, times: [], paints: [] };
   fixtures.push(subject);
@@ -25,11 +47,8 @@ async function fixture(name, port) {
     form: { username: 'admin', password: 'changeme', next: '/' },
   });
   assert(login.ok());
-  const sample = name => readFile(new URL('../dev/samples/' + name + '/widget.html', import.meta.url), 'utf8');
-  const fixed = await sample('mortgage-calculator');
-  const live = await sample('run-tracker');
   for (let i = 0; i < 24; i++) {
-    const title = ({ live: 'Run Log ', static: 'Mortgage Calculator ', mixed: 'Sample ' })[mode] + (i + 1);
+    const title = ({ live: 'Run Log ', static: 'Mortgage Calculator ', mixed: 'Sample ', saved: 'Sample ' })[mode] + (i + 1);
     const created = await api.post('/api/artifacts', { data: { title, body: '<p>Sample</p>' } });
     assert.equal(created.status(), 201, await created.text());
     const result = await created.json();
@@ -45,8 +64,12 @@ async function fixture(name, port) {
   const listed = await (await api.get('/api/artifacts')).json();
   assert.deepEqual(new Set(listed.map(a => a.id)), new Set(ids), 'expected an isolated, empty fixture');
   for (const [i, { id }] of listed.entries()) {
-    const dynamic = mode === 'live' || (mode === 'mixed' && i % 2 === 1);
-    const saved = await api.put('/api/artifacts/' + id + '/widget', { data: { body: dynamic ? live : fixed } });
+    const { body, state } = library[i % library.length];
+    for (const [key, value] of Object.entries(state)) {
+      const response = await api.put('/api/artifacts/' + id + '/state', { data: { key, value: JSON.stringify(value) } });
+      assert.equal(response.status(), 204, await response.text());
+    }
+    const saved = await api.put('/api/artifacts/' + id + '/widget', { data: { body } });
     assert.equal(saved.status(), 200, await saved.text());
   }
 
@@ -54,7 +77,7 @@ async function fixture(name, port) {
     // Playwright also runs init scripts inside every embedded document.
     // Measure only the gallery and leave guest frame timing untouched.
     if (window !== window.top) return;
-    window.galleryPaint = new Promise(resolve => {
+    window.measureGallery = (start = 0) => new Promise(resolve => {
       async function check() {
         const wells = [...document.querySelectorAll('[data-gallery-widget]')];
         const visible = wells.filter(w => w.getBoundingClientRect().top < innerHeight);
@@ -70,15 +93,57 @@ async function fixture(name, port) {
           }
           // One more animation frame allows a paint after the last ready tile.
           requestAnimationFrame(() => resolve({
-            ms: Math.round(performance.now()), visible: visible.length,
+            ms: Math.round(performance.now() - start), visible: visible.length,
             images: images.length,
+            ...(start ? { snapshots: visible.filter(w => w.querySelector('.card-widget-snapshot')).length } : {}),
           }));
-        } else if (performance.now() > 10000) resolve({ error: 'missing or failed previews' });
+        } else if (performance.now() - start > 10000) resolve({ error: 'missing or failed previews' });
         else requestAnimationFrame(check);
       }
       requestAnimationFrame(check);
     });
+    window.galleryPaint = window.measureGallery();
   });
+}
+
+// Switch through a space with no cards. Time from activating the original
+// space through its fresh server response and all visible previews. Count
+// render-origin requests for the visible cards, excluding nearby preloads.
+async function measureReturn(page, name) {
+  await page.waitForLoadState('load');
+  const initial = await page.evaluateHandle(() => document);
+  if (name === 'candidate') {
+    await page.locator('[data-gallery-refresh]').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
+      .filter(w => w.getBoundingClientRect().top < innerHeight)
+      .every(w => w.querySelector('canvas, img')));
+  }
+  await page.locator('.gallery-spaces [href="/activity"]').click();
+  await page.locator('.activity-feed').waitFor({ state: 'attached' });
+  // Ensure the intermediate space has had a chance to paint on both builds.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const renders = [];
+  const metadata = page.waitForResponse(response =>
+    new URL(response.url()).pathname === gallery && response.request().headers()['hx-request'] === 'true');
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/w/')) renders.push(path.split('/')[2]);
+  });
+  const result = await page.evaluate(path => {
+    const start = performance.now();
+    document.querySelector('.gallery-spaces [href="' + path + '"]').click();
+    return window.measureGallery(start);
+  }, gallery);
+  assert(!result.error, result.error);
+  assert.equal((await metadata).status(), 200, 'expected a fresh gallery listing');
+  assert(await page.evaluate(first => document === first, initial), 'space switch left the gallery document');
+  await initial.dispose();
+  const visible = await page.evaluate(() => [...document.querySelectorAll('[data-gallery-widget]')]
+    .filter(w => w.getBoundingClientRect().top < innerHeight)
+    .map(w => w.closest('.card').dataset.href.split('/')[2]));
+  result.renders = renders.filter(id => visible.includes(id)).length;
+  assert.equal(result.renders, name === 'candidate' ? 0 : result.visible, 'unexpected render requests on return');
+  return result;
 }
 
 try {
@@ -96,22 +161,27 @@ try {
       const page = subject.page ??= await context.newPage();
       await page.bringToFront();
       await page.goto(origin + gallery, { waitUntil: 'commit' });
-      const result = await page.evaluate(() => window.galleryPaint);
+      const first = await page.evaluate(() => window.galleryPaint);
+      assert(!first.error, first.error);
+      const result = revisit ? await measureReturn(page, name) : first;
       assert(!result.error, result.error);
       visibleCount ??= result.visible;
       assert.equal(result.visible, visibleCount, 'viewport changed across samples');
-      const expected = name === 'baseline' || mode === 'live' ? 0 : mode === 'mixed' ? Math.ceil(result.visible / 2) : result.visible;
+      const expected = name === 'baseline' || mode === 'live' ? 0 : Math.ceil(result.visible / samples.length);
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
-      // Paint timing entries arrive asynchronously, sometimes after all
-      // eager images have decoded. Never count a completion before FCP.
-      const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
-      result.fcp = await fcp.jsonValue();
-      await fcp.dispose();
-      result.ms = Math.max(result.ms, result.fcp);
+      if (revisit) {
+        // An in-document space switch has no new navigation or FCP.
+        assert.equal(result.snapshots, name === 'candidate' ? result.visible - result.images : 0);
+      } else {
+        const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
+        result.fcp = await fcp.jsonValue();
+        await fcp.dispose();
+        result.ms = Math.max(result.ms, result.fcp);
+      }
       console.log(name, i || 'warmup', result);
       if (i) {
         times.push(result.ms);
-        paints.push(result.fcp);
+        if (!revisit) paints.push(result.fcp);
       } else if (process.env.SCREENSHOTS) {
         await page.screenshot({ path: process.env.SCREENSHOTS + '/' + name + '-' + mode + '.png' });
       }
@@ -125,7 +195,8 @@ try {
   }
   const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
   for (const { name, times, paints } of fixtures) {
-    console.log(browser.version(), gallery, navigation, mode, name, 'median ms', median(times), 'shell FCP', median(paints));
+    console.log(browser.version(), gallery, navigation, mode, name, 'median ms', median(times),
+      ...(revisit ? [] : ['shell FCP', median(paints)]));
   }
 } finally {
   await browser.close();

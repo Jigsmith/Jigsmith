@@ -790,6 +790,12 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	}
 	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
 	preview := previewDocument{channel: artifactChannel, version: a.VersionSeq}
+	// Only small, unmodified glances with a successful state read may
+	// supply a picture. Keep materialized portable themes in their frame.
+	if widget && !doc.publicShare && !protected && stateErr == nil && body == withIcon &&
+		len(body) <= maxWidgetImageBytes && r.URL.Query().Get("preview") == "1" {
+		preview.glanceID = GalleryPreviewID(rd.cfg.Tokens, a, viewer.ViewerID, viewer.Anonymous)
+	}
 	if ownerView && !widget && !versionView && !doc.publicShare {
 		// Map back to the saved source in reverse order of application.
 		preview.rewrites = [2]*lineChange{themeLineChange(withIcon, body), iconChange}
@@ -3041,6 +3047,9 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		// pointer-events:none, so there is nothing to point at.
 		shim += "\n" + widgetBaseCSS
 		shim += "\n" + fmt.Sprintf(widgetHealthScript, appOrigin)
+		if preview.glanceID != "" {
+			shim += "\n<script>(" + widgetPreviewJS + ")(" + strconv.Quote(appOrigin) + "," + strconv.Quote(preview.glanceID) + ")</script>"
+		}
 	} else if !noHost {
 		// The snippet element-picker (Exh-edjk) rides along with the shim: inert
 		// until the app-origin host activates it, so it costs nothing for plain

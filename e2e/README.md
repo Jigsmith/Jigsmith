@@ -149,7 +149,9 @@ npm test -- --config gallery.config.ts
 cd ..
 ```
 
-The default suite still uses Chromium. WebKit keeps the frame renderer.
+The default suite uses Chromium. The gallery suite also runs in Firefox.
+Chromium sends native touch input for the pull gesture. Firefox exercises
+the gesture handlers using DOM events.
 
 Build the baseline and candidate separately with `make build`. Run
 `node e2e/server.mjs` in the candidate checkout and
@@ -161,6 +163,7 @@ From the candidate checkout run
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs static
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs saved
 ```
 
 The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
@@ -173,10 +176,25 @@ by navigating away and immediately returning after each measurement. Rapid
 reloads can accumulate SVG documents between browser garbage collections.
 Neither mode forces collection or includes tab setup in the measurement.
 
+Use `GALLERY_NAVIGATION=return` to time a return within one gallery document.
+This waits for the initial pictures, switches to Activity and times activation
+of the original space through the fresh server listing and visible previews.
+It checks that the document stayed in place and counts render requests for
+the visible cards. The baseline reloads them all. The candidate should reuse
+every visible picture. There is no new page-level first contentful paint on
+this path.
+
+```sh
+BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=return GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs mixed
+```
+
 The benchmark uses the mortgage calculator for static cards and Run Log for live cards, half
-of each in mixed mode. At 1280×800 it reports navigation through the next
+of each in mixed mode. The `saved` workload cycles through all four sample
+glances, including Marathon Plan and Reading List, with the repository's
+sample values and relative dates. At 1280×800 it reports navigation through the next
 animation frame after all visible glances decode or signal readiness, plus
 the browser's first contentful paint separately. This estimates visible
-completion, including partially visible cards. It does not measure physical
+completion, including partially visible cards. Set `GALLERY_HEIGHT=910` to
+fit all 16 visible previews. This does not measure physical
 display scanout. Set `SCREENSHOTS` to an existing directory outside the
 checkout to save the warmup views.

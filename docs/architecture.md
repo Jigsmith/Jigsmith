@@ -109,9 +109,11 @@ origin. Use its findings for review only. The scan never grants access.
 Put library pages and partials under `ownerMiddleware` after `sessionGate`.
 The [detail page](agent.md#the-conversation-on-the-artifact-page) keeps one
 live frame across use and Modify. Keep [app controls](artifact-bar.md#8a-as-built) in
-the host. [Gallery glances](widgets.md#what-a-widget-is) use read-only frames for live
-documents and isolated SVG images for supported static HTML. Both come from
-the render origin.
+the host. [Gallery glances](widgets.md#what-a-widget-is) use isolated SVG
+images for supported static HTML. Other glances first run in read-only frames
+on the render origin. The gallery can replace a compatible frame with a
+picture for the current visit. Reuse requires a fresh access check. Pulling
+down or selecting **Refresh gallery** fetches current values.
 
 ### 3.6 Optional services
 

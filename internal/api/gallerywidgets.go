@@ -54,7 +54,10 @@ func (ro *Router) widgetAvailable(w http.ResponseWriter, r *http.Request, a *sto
 
 func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store.Artifact, urls renderURLs) {
 	image := r.Header.Get("Sec-Fetch-Dest") == "image"
-	view := widgetPreview(a, urls, image)
+	// Only a normal return to the viewport asks to reuse a preview. A
+	// reader or a decode error always gets the full accessible document.
+	preview := r.Header.Get("HX-Request") == "true" && r.Header.Get("X-Jigsmith-Preview") == "true"
+	view := widgetPreview(a, urls, image || preview)
 	if image {
 		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || !view.Image {
 			w.WriteHeader(http.StatusForbidden)
@@ -64,8 +67,8 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 		return
 	}
 	// A returning frame or failed image may need a different wrapper now.
-	// Return the server-selected frame and sandbox together. Disabling
-	// images for this response prevents a loop on decode errors.
+	// Return current markup and the reuse key together. An old key from
+	// the browser can never select the viewer, the sandbox or the wrapper.
 	if r.Header.Get("HX-Request") == "true" {
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 			w.WriteHeader(http.StatusForbidden)

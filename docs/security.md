@@ -1067,6 +1067,28 @@ network, base URL, framing or forms, permits inline styles, denies device
 permissions and uses `no-store`. It contains no saved state, bridges or
 credentials. The eligibility hint never authorizes a request.
 
+**Gallery pictures for the current visit.** A small, unprotected gallery
+document can include a presentation helper. It runs inside the same opaque
+frame after the ordinary render and state checks. It uses the existing
+image policy to draw a local SVG to a canvas. No server runs guest code.
+The gallery sends an empty `MessageChannel` port to that exact frame after
+its ready report. The helper accepts the request from its app-origin parent
+only. The host accepts a single bounded `ImageBitmap` with the expected
+comparison key, card dimensions and current mount. It draws the pixels into
+a non-interactive canvas and removes the frame. The reply remains untrusted.
+No guest markup, URL or instruction is interpreted by the app. Disposing the
+mount or reaching the timeout closes the channel.
+
+Pictures are held in memory for the gallery document. When a card returns,
+the normal listing or owner/recipient refresh route must still authorize it.
+Only an eligible well from that response can select a picture. The comparison
+key covers the viewer, owner, artifact, immutable source and glance revisions,
+state-sharing mode, look and network settings. It uses a separate signing
+label and conveys no render or API authority. A changed glance cannot fill
+an old entry because the renderer derives its own key from the artifact it
+actually reads. Saved values can stay stale until a manual refresh. A
+connection-protected well never receives a key or a capture helper.
+
 The **Read glance** button requests the regular frame through the same
 owner or recipient refresh route. It exposes the document's accessibility
 tree under its original sandbox and keeps keyboard focus in the gallery.

@@ -38,7 +38,7 @@ func TestGalleryWidgetImage(t *testing.T) {
 	response := httptest.NewRecorder()
 	ro.ServeHTTP(response, webkit)
 	assert.Contains(t, response.Body.String(), "card-widget-frame")
-	assert.NotContains(t, response.Body.String(), "data-widget-description")
+	assert.Contains(t, response.Body.String(), "data-widget-description hidden")
 	assert.Contains(t, getPage(t, ro, "/partials/card-widget?artifact="+id), "card-widget-frame")
 
 	request := func(target, dest, referrer string) *httptest.ResponseRecorder {
@@ -165,6 +165,7 @@ func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
 		require.Len(t, credentials, 1)
 		doc := renderGet(t, in.ro, credentials[0].url)
 		require.Contains(t, doc.Body.String(), `data-jigsmith-ui="v1"`)
+		require.NotContains(t, renderGet(t, in.ro, credentials[0].url+"&preview=1").Body.String(), "function galleryPreview(")
 	}
 }
 
@@ -197,4 +198,77 @@ func TestGalleryRefreshAfterWidgetOrAccessIsRemoved(t *testing.T) {
 	_, err = in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
 	require.NoError(t, err)
 	refresh("/widget/open", in.cookieOne, http.StatusNotFound)
+}
+
+func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro := in.ro
+	id := in.granted
+	const script = `<!doctype html><p>Shared preview</p><script>void 0</script>`
+	_, err := ro.storeVersionContent(t.Context(), in.ownerOne, id, script, true,
+		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+	require.NoError(t, err)
+
+	key := func(web string) string {
+		t.Helper()
+		m := regexp.MustCompile(`data-widget-key="([^"]+)"`).FindStringSubmatch(web)
+		require.Len(t, m, 2)
+		return m[1]
+	}
+	refresh := func(preview bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/artifacts/"+id+"/widget/viewer/open", nil)
+		r.AddCookie(in.cookieTwo)
+		r.Header.Set("HX-Request", "true")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		if preview {
+			r.Header.Set("X-Jigsmith-Preview", "true")
+		}
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, r)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		return w
+	}
+	listing := in.get(t, "/shared", in.cookieTwo).Body.String()
+	first := key(listing)
+	assert.NotEqual(t, key(in.get(t, "/search", in.cookieOne).Body.String()), first)
+	assert.NotContains(t, listing, recipientState)
+	_, err = ro.tokens.Verify(first, id)
+	require.Error(t, err, "a preview ID is not a credential")
+
+	// Compare with the actual document, including the full query string.
+	src := regexp.MustCompile(`class="card-widget-frame" src="([^"]+)"`).FindStringSubmatch(listing)
+	require.Len(t, src, 2)
+	location := html.UnescapeString(src[1])
+	doc := renderGet(t, ro, location)
+	require.Equal(t, 200, doc.Code)
+	assert.Contains(t, doc.Body.String(), "function galleryPreview(")
+	assert.Contains(t, doc.Body.String(), first)
+	assert.Contains(t, doc.Body.String(), recipientState)
+	assert.Equal(t, "no-store", doc.Header().Get("Cache-Control"))
+	reader := refresh(false)
+	require.Equal(t, http.StatusOK, reader.Code)
+	assert.NotContains(t, reader.Body.String(), "data-widget-key")
+	assert.NotContains(t, reader.Body.String(), "preview=1")
+	assert.NotContains(t, renderGet(t, ro, strings.TrimSuffix(location, "&preview=1")).Body.String(), "function galleryPreview(")
+
+	require.NoError(t, ro.cfg.Store.SetState(t.Context(), store.OwnerID(in.ownerOne), id, store.ViewerID(in.ownerTwo), "note", "changed"))
+	assert.Equal(t, first, key(refresh(true).Body.String()))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, id,
+		map[string]any{"share_state_mode": store.ShareStateShared}))
+	shared := key(refresh(true).Body.String())
+	assert.NotEqual(t, first, shared)
+	// A frame fetched after a sharing change cannot populate the old entry.
+	changed := renderGet(t, ro, location)
+	assert.NotContains(t, changed.Body.String(), first)
+	assert.Contains(t, changed.Body.String(), shared)
+	assert.NotContains(t, changed.Body.String(), recipientState)
+
+	_, err = ro.storeVersionContent(t.Context(), in.ownerOne, id, script+"<!-- changed -->", true,
+		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+	require.NoError(t, err)
+	assert.NotEqual(t, shared, key(refresh(true).Body.String()))
+	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
+	gone := refresh(true)
+	assert.Equal(t, http.StatusNotFound, gone.Code)
+	assert.NotContains(t, gone.Body.String(), "data-widget-key")
 }

@@ -1,0 +1,113 @@
+// Runs in the opaque glance document, never on the app origin. The gallery
+// asks once, after the ordinary ready report. Only a finished bitmap crosses
+// the channel. Failure leaves the original sandbox in place.
+function galleryPreview(appOrigin, id) {
+  if (parent !== top || parent === window) return;
+  addEventListener('message', function receive(event) {
+    if (event.source !== parent || event.origin !== appOrigin ||
+        event.data !== 'jigsmith:glance' || !event.ports.length) return;
+    removeEventListener('message', receive);
+    const [port] = event.ports;
+    // The receiver closes its port on reply, timeout or disposal. Closing
+    // here can discard a queued transferable before Firefox delivers it.
+    paint().then(bitmap => {
+      if (bitmap) port.postMessage({ id, bitmap }, [bitmap]);
+      else port.postMessage(null);
+    }).catch(() => port.postMessage(null));
+  });
+
+  // Only ask for properties the author or the base stylesheet actually
+  // sets. Copy their resolved values in this viewport. Replaying selectors
+  // in a different document can change :root, inheritance and media queries.
+  function collectProperties(rules, byElement) {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule) {
+        if (matchMedia(rule.conditionText).matches && !collectProperties(rule.cssRules, byElement)) return false;
+        continue;
+      }
+      // A reset may include *::before and *::after. They only paint when
+      // a rule gives them content. Other pseudo-elements need the original.
+      if (!(rule instanceof CSSStyleRule) || rule.cssRules?.length || rule.style.content ||
+          /::(?!(before|after)\b)|:(first-letter|first-line)\b/i.test(rule.selectorText)) return false;
+      for (const el of document.querySelectorAll(rule.selectorText)) {
+        const properties = byElement.get(el);
+        if (properties) for (const name of rule.style) properties.add(name);
+      }
+    }
+    return true;
+  }
+
+  function snapshot() {
+    const byElement = new Map();
+    for (const el of document.querySelectorAll('html, body, body *')) byElement.set(el, new Set(el.style));
+    for (const sheet of document.styleSheets) {
+      if (sheet.disabled || (sheet.media.length && !matchMedia(sheet.media.mediaText).matches)) continue;
+      if (!collectProperties(sheet.cssRules, byElement)) return;
+    }
+    // Import into an inert document. Omit all scripts (including the storage
+    // preamble) and styles from the serialized picture.
+    const doc = document.implementation.createHTMLDocument('');
+    const html = doc.importNode(document.documentElement, true);
+    const copies = [html, ...html.querySelectorAll('body, body *')];
+    let i = 0;
+    for (const [el, properties] of byElement) {
+      const styles = getComputedStyle(el);
+      const copy = copies[i++];
+      // Unitless line heights are inherited as ratios. Sizes in vw/vh can
+      // also resolve differently when drawing a high-DPI image in Firefox.
+      properties.add('line-height');
+      properties.add('font-size');
+      copy.removeAttribute('style');
+      for (const property of properties) {
+        if (property.startsWith('--')) continue;
+        copy.style.setProperty(property, styles.getPropertyValue(property));
+      }
+    }
+    html.querySelectorAll('script, style, noscript, base, meta').forEach(node => node.remove());
+    return html;
+  }
+
+  async function paint() {
+    // Keep the native document for layouts that require a browsing context,
+    // external resources, custom elements or a live drawing surface.
+    const width = innerWidth, height = innerHeight;
+    const scale = Math.min(devicePixelRatio, 2);
+    if (!window.createImageBitmap || !width || !height ||
+        width * height * scale * scale > 1024 * 1024 ||
+        document.compatMode !== 'CSS1Compat' || document.adoptedStyleSheets.length ||
+        document.getAnimations().length ||
+        document.querySelector('canvas, video, audio, img, image, use, iframe, object, embed, input, select, textarea, link, [is], animate, set, foreignObject') ||
+        matchMedia('(forced-colors: active)').matches) return;
+    const elements = document.querySelectorAll('*');
+    if (elements.length > 512 || Array.from(elements).some(el => el.localName.includes('-') || el.shadowRoot)) return;
+
+    // HTML propagates its background to the document canvas. In the
+    // picture it paints only its own box, so both boxes must fill the card.
+    for (const el of [document.documentElement, document.body]) {
+      const box = el.getBoundingClientRect();
+      if (box.x || box.y || Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1) return;
+    }
+    const html = snapshot();
+    if (!html) return;
+    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const ink = scheme.includes('dark') && (dark || !scheme.includes('light')) ? 'dark' : 'light';
+    html.style.colorScheme = ink;
+    const content = new XMLSerializer().serializeToString(html);
+    if (content.length > 128 * 1024 || /url\(/i.test(content)) return;
+    // A frame with a different scheme gets an opaque document canvas.
+    const backing = dark === (ink === 'dark') ? '' :
+      '<rect width="100%" height="100%" style="color-scheme:' + ink + ';fill:Canvas"/>';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
+      '">' + backing + '<foreignObject width="100%" height="100%">' + content + '</foreignObject></svg>';
+    const image = new Image();
+    image.style.colorScheme = ink;
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return createImageBitmap(canvas);
+  }
+}

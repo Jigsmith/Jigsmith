@@ -1,6 +1,7 @@
 // Shared behavior for server-defined galleries. Endpoints and paging URLs live
 // in their templates; this module owns only typing, shortcuts and request races.
 import { eventScope } from './event-scope.js';
+import { initializeGalleryRefresh } from './gallery-refresh.js';
 
 export function initializeGallery(root) {
   const events = eventScope();
@@ -28,6 +29,10 @@ export function initializeGallery(root) {
   }
 
   if (form) {
+    initializeGalleryRefresh(root, form, events, () => {
+      revision++;
+      search();
+    });
     events.on(input, 'input', () => {
       syncClear();
       if (query === input.value.trim()) return;

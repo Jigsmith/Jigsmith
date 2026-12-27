@@ -2672,6 +2672,22 @@
     "message": "Couldn’t open that page. Try again.",
     "description": "Error in the library when switching tabs failed."
   },
+  "templates.gallery.pull": {
+    "message": "Pull to refresh",
+    "description": "Shown while pulling down at the top of the gallery."
+  },
+  "templates.gallery.refresh": {
+    "message": "Refresh gallery",
+    "description": "Accessible name and tooltip for the button that refreshes gallery cards and their glances."
+  },
+  "templates.gallery.refreshing": {
+    "message": "Refreshing…",
+    "description": "Status while the gallery is requesting new cards and glances."
+  },
+  "templates.gallery.release": {
+    "message": "Release to refresh",
+    "description": "Shown when releasing a downward pull will refresh the gallery."
+  },
   "templates.gallery.spaceTitle": {
     "message": "{space} · Jigsmith",
     "description": "Browser tab title of a gallery page. {space} is the page's name, such as 'Starred' or 'Shared'; 'Jigsmith' is the product name."

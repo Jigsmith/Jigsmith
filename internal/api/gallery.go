@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Jigsmith/internal/color"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/render"
 	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/momja/Jigsmith/internal/scanner"
 	"github.com/momja/Jigsmith/internal/store"
@@ -71,9 +72,8 @@ type renderURLs struct {
 	navigationWithoutCredential bool
 	// The callback is request-scoped like the minted viewer credential. A
 	// failed policy read selects the protective wrapper, never an open frame.
-	widgetProtected func(string) (bool, error)
-	documentPolicy  func(string) (string, bool, error)
-	imageEligible   func(string) bool
+	documentPolicy func(string) (string, bool, error)
+	imageEligible  func(string) bool
 }
 
 // renderURLs relies on ro.tokens being non-nil (see the signer field's
@@ -89,9 +89,6 @@ func (ro *Router) renderURLs(r *http.Request) renderURLs {
 		anonymous:                   publicVisitor(r.Context()),
 		navigationWithoutCredential: publicVisitor(r.Context()) || (!ro.loginEnabled() && ro.cfg.AuthToken == ""),
 		imageEligible:               ro.galleryImageEligibility(r),
-		widgetProtected: func(artifact string) (bool, error) {
-			return ro.hasConnectionDataPolicies(r.Context(), viewer, artifact)
-		},
 		documentPolicy: func(artifact string) (string, bool, error) {
 			return ro.renderDocumentPolicy(r.Context(), viewer, artifact)
 		},
@@ -201,15 +198,22 @@ func (u renderURLs) widgetImage(id string) string {
 
 // widget returns the tokened URL of an artifact's widget document.
 func (u renderURLs) widget(id string) string {
+	target, _ := u.widgetFrame(id)
+	return target
+}
+
+// Choose the wrapper, signed path and eligibility for a picture from one
+// policy read. A second lookup could observe a change in connection access.
+func (u renderURLs) widgetFrame(id string) (target string, wrapped bool) {
 	policy, err := u.policyPath(id)
 	if err != nil {
-		return u.origin + "/w/" + id + "?" + rendertoken.Param + "=invalid"
+		return u.origin + "/w/" + id + "?" + rendertoken.Param + "=invalid", true
 	}
 	scope := id
 	if policy != "" {
 		scope = rendertoken.PolicyScope(scope, policy)
 	}
-	return u.origin + "/w/" + id + policySuffix(policy) + "?" + rendertoken.Param + "=" + u.mint(scope)
+	return u.origin + "/w/" + id + policySuffix(policy) + "?" + rendertoken.Param + "=" + u.mint(scope), policy != ""
 }
 
 // cacheBust appends the per-render stamp that makes a browser actually refetch
@@ -1090,6 +1094,8 @@ type widgetView struct {
 	// URL points to the render-origin preview and is empty for a monogram.
 	URL   string
 	Image bool
+	// PreviewID is set only for gallery previews that can be reused.
+	PreviewID string
 	// ReloadURL marks gallery widgets whose live documents are unloaded away
 	// from the viewport. Re-entry mints a fresh render credential here.
 	ReloadURL string
@@ -1257,7 +1263,7 @@ func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
 	return v
 }
 
-func widgetPreview(a *store.Artifact, urls renderURLs, allowImage bool) widgetView {
+func widgetPreview(a *store.Artifact, urls renderURLs, gallery bool) widgetView {
 	v := widgetView{
 		Monogram: tile.Monogram(a.Title),
 		Hue:      tile.Hue(a.ID),
@@ -1266,15 +1272,16 @@ func widgetPreview(a *store.Artifact, urls renderURLs, allowImage bool) widgetVi
 	if a.WidgetBlobID == "" {
 		return v
 	}
-	if urls.widgetProtected != nil && !urls.anonymous {
-		protected, err := urls.widgetProtected(a.ID)
-		v.Wrapped = protected || err != nil
+	v.URL, v.Wrapped = urls.widgetFrame(a.ID)
+	if !gallery || v.Wrapped {
+		return v
 	}
-	if allowImage && !v.Wrapped && urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
+	v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)
+	if urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
 		v.Image = true
-		v.URL = urls.widgetImage(a.ID)
+		v.URL = urls.widgetImage(a.ID) + "&preview=" + v.PreviewID
 	} else {
-		v.URL = urls.widget(a.ID)
+		v.URL += "&preview=1"
 	}
 	return v
 }

@@ -94,6 +94,10 @@ func (rd *Renderer) ServeWidgetImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	if id := r.URL.Query().Get("preview"); id != "" && id != GalleryPreviewID(rd.cfg.Tokens, a, viewer.ViewerID, viewer.Anonymous) {
+		w.WriteHeader(http.StatusNotAcceptable)
+		return
+	}
 	rc, err := rd.cfg.Blob.Get(r.Context(), a.WidgetBlobID)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)

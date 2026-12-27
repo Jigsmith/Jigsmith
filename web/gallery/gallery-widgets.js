@@ -1,4 +1,5 @@
 import { focusAndReveal } from './focus-reveal.js';
+import { capturePreview, fitsPreview, keepPreview, previewKey, takePreview } from './gallery-previews.js';
 
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
@@ -6,6 +7,19 @@ export function initializeGalleryWidgets(root) {
   const selector = '[data-gallery-widget]';
   const widgets = new Map();
   const framesOnly = document.documentElement.dataset.widgetFramesOnly !== undefined;
+  const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const forced = window.matchMedia?.('(forced-colors: active)');
+  const sizes = window.ResizeObserver && new ResizeObserver(checkSize);
+  let resized;
+  function checkSize() {
+    clearTimeout(resized);
+    resized = setTimeout(() => {
+      for (const widget of widgets.values()) {
+        const { well, node } = widget;
+        if (node?.tagName === 'CANVAS' && !fitsPreview(node, well)) refresh(widget);
+      }
+    }, 100);
+  }
   const visibility = typeof IntersectionObserver === 'function' && new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const widget = widgets.get(entry.target);
@@ -39,19 +53,32 @@ export function initializeGalleryWidgets(root) {
     // An initially distant card may never have mounted. Its original
     // credential can still expire before it first approaches the viewport.
     if (node?.parentNode === well) {
+      sizes?.unobserve(well);
+      const kept = keepPreview(widget);
       node.dispatchEvent(new Event('jigsmith:widget-dispose'));
       node.remove();
-      if (image) node.removeAttribute('src');
+      if (image && !kept) node.removeAttribute('src');
+      if (widget.key) widget.node = null;
     }
     well.classList.remove('has-frame', 'widget-failed');
     widget.reload = true;
   }
 
   function mount(widget) {
-    const { well, node, image } = widget;
+    const { well, node, image, key } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
-    if (widget.fallback || (widget.reload && !image)) {
+    if (widget.fallback || (widget.reload && (key || !image))) {
       refresh(widget);
+      return;
+    }
+    const picture = takePreview(widget);
+    if (picture) {
+      widget.node = picture;
+      widget.image = picture.tagName === 'IMG';
+      well.classList.add('has-frame');
+      well.append(picture);
+      showReader(well);
+      if (!widget.image) sizes?.observe(well);
       return;
     }
     if (widget.reload) {
@@ -61,6 +88,12 @@ export function initializeGalleryWidgets(root) {
     well.classList.add('has-frame');
     well.append(node);
     node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
+  }
+
+  function beforeRequest(event) {
+    const { ctx } = event.detail;
+    const widget = widgets.get(ctx.sourceElement);
+    if (widget?.key && !widget.fallback) ctx.request.headers['X-Jigsmith-Preview'] = 'true';
   }
 
   function visit(node, callback) {
@@ -119,14 +152,37 @@ export function initializeGalleryWidgets(root) {
   function readGlance(event) {
     const button = event.target.closest('[data-widget-description]');
     const widget = button && widgets.get(button.closest('.card').querySelector(selector));
-    if (widget) refresh(widget);
+    if (widget) {
+      widget.fallback = true;
+      refresh(widget);
+    }
   }
 
-  function connectReader({ well, node, image }) {
+  function showReader(well) {
+    const button = well.closest('.card')?.querySelector('[data-widget-description]');
+    if (button) button.hidden = false;
+  }
+
+  function connectReader(widget) {
+    const { well, node, image, key } = widget;
     const button = well.closest('.card')?.querySelector('[data-widget-description]');
     if (!button) return;
     if (image) {
       button.hidden = framesOnly;
+    } else if (node && key) {
+      button.hidden = true;
+      const capture = () => {
+        if (node.parentNode !== well || !node.classList.contains('widget-ready')) return;
+        capturePreview(node, well, canvas => {
+          node.dispatchEvent(new Event('jigsmith:widget-dispose'));
+          node.replaceWith(canvas);
+          widget.node = canvas;
+          sizes?.observe(well);
+          showReader(well);
+        });
+      };
+      if (node.classList.contains('widget-ready')) capture();
+      else node.addEventListener('__avresolved', capture, { once: true });
     } else if (node) {
       node.addEventListener('__avresolved', () => {
         if (node.parentNode !== well || !node.classList.contains('widget-ready')) return;
@@ -157,6 +213,7 @@ export function initializeGalleryWidgets(root) {
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
       well, node, image, reload: !node, refreshing: false,
+      key: framesOnly ? '' : previewKey(well),
       fallback: image && (framesOnly || failed),
     };
     widgets.set(well, widget);
@@ -197,8 +254,12 @@ export function initializeGalleryWidgets(root) {
   root.addEventListener('click', readGlance);
   root.addEventListener('error', imageError, true);
   root.addEventListener('htmx:after:process', process);
+  root.addEventListener('htmx:before:request', beforeRequest);
   root.addEventListener('htmx:before:swap', beforeSwap);
   root.addEventListener('htmx:finally:request', refreshFinished);
+  scheme?.addEventListener('change', checkSize);
+  forced?.addEventListener('change', checkSize);
+  window.addEventListener('resize', checkSize);
   visit(root, well => register(well, true));
   if (pending.size) {
     // The user may already have scrolled between parsing the grid and
@@ -220,10 +281,16 @@ export function initializeGalleryWidgets(root) {
   function disconnect() {
     root.removeEventListener('click', readGlance);
     root.removeEventListener('error', imageError, true);
+    root.removeEventListener('htmx:before:request', beforeRequest);
     root.removeEventListener('htmx:before:swap', beforeSwap);
     root.removeEventListener('htmx:finally:request', refreshFinished);
     root.removeEventListener('htmx:after:process', process);
     removals.disconnect();
+    sizes?.disconnect();
+    scheme?.removeEventListener('change', checkSize);
+    forced?.removeEventListener('change', checkSize);
+    window.removeEventListener('resize', checkSize);
+    clearTimeout(resized);
     widgets.forEach((_, well) => release(well));
     startNearby();
     if (visibility) visibility.disconnect();

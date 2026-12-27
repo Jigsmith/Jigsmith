@@ -50,6 +50,8 @@ func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T)
 	for _, path := range []string{"/search", "/partials/card-widget?artifact=" + id, "/artifacts/" + id + "/edit"} {
 		page := getPage(t, ro, path)
 		assert.Contains(t, page, "data-widget-wrapper", path)
+		assert.NotContains(t, page, "data-widget-key", path)
+		assert.NotContains(t, page, "preview=1", path)
 		assert.Contains(t, page, `sandbox="allow-scripts allow-same-origin"`, path)
 	}
 	w := doJSON(t, ro, http.MethodGet, "/artifacts/"+id+"/widget/open", nil)
@@ -72,6 +74,7 @@ func TestRecipientWidgetRefreshKeepsConnectionDataProtected(t *testing.T) {
 	page := in.get(t, "/shared", in.cookieTwo)
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "data-widget-wrapper")
+	assert.NotContains(t, page.Body.String(), "data-widget-key")
 	reload := in.get(t, "/artifacts/"+in.granted+"/widget/viewer/open", in.cookieTwo)
 	require.Equal(t, http.StatusOK, reload.Code, reload.Body.String())
 	assert.Empty(t, reload.Header().Get("Location"))
@@ -192,11 +195,20 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 }
 
 func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
+	for _, glance := range []struct{ name, html, ready string }{
+		{"image", "<p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
+		{"snapshot", "<!doctype html><p>Account balance</p><script>void 0</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
+	} {
+		t.Run(glance.name, func(t *testing.T) { testGalleryPreviewBecomesProtected(t, glance.html, glance.ready) })
+	}
+}
+
+func testGalleryPreviewBecomesProtected(t *testing.T, body, ready string) {
 	ro := newTestRouter(t)
 	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
 	ro.cfg.ConnectionPolicy = service
 	id := createOwnArtifact(t, ro)
-	require.Equal(t, 200, putWidgetReq(t, ro, id, "<p>Account balance</p>").Code)
+	require.Equal(t, 200, putWidgetReq(t, ro, id, body).Code)
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
@@ -216,9 +228,9 @@ func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
 		require.NoError(t, err)
 	}
 	run(chromedp.Navigate(app.URL + "/search"))
-	run(chromedp.Poll[chromedp.Void](`document.querySelector('.card-widget-image')?.naturalWidth > 0`))
+	run(chromedp.Poll[chromedp.Void](ready))
 	run(chromedp.Evaluate[chromedp.Void](`document.body.style.minHeight='4000px';scrollTo(0,2500)`))
-	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image')`))
+	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image, .card-widget-snapshot')`))
 
 	connection, err := service.Create(ctx, 1, connectors.CreateRequest{Name: "Account", Recipe: "bearer", Origin: "https://api.example.test", Secret: "private-key"}, connectors.UnlimitedLimits())
 	require.NoError(t, err)
