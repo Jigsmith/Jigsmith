@@ -78,6 +78,69 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
   await expect(image).toHaveCount(0);
 });
 
+test('read a static glance with its full accessible content inside the original sandbox', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>App</p>', 'Loan planner');
+  const subtitle = 'Payment, amortization & total interest';
+  const body = '<h2>Mortgage calculator</h2><p>Payment, amortization &amp; total interest</p>';
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  await page.goto('/search');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  await expect(card.getByRole('img', { name: 'Loan planner glance' })).toBeVisible();
+  await expect(card.locator('iframe')).toHaveCount(0);
+  const read = card.getByRole('button', { name: 'Read glance for Loan planner' });
+  await card.getByRole('link', { name: 'Loan planner' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(read).toBeFocused({ timeout: 3000 });
+  await page.keyboard.press('Enter');
+  const frame = card.locator('iframe.widget-ready');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(card.getByRole('group', { name: 'Loan planner glance' })).toBeFocused();
+  await expect(frame).not.toBeFocused();
+  await expect(frame).toHaveAttribute('tabindex', '-1');
+  await expect(frame.contentFrame().locator('body')).toMatchAriaSnapshot(`
+    - heading "Mortgage calculator" [level=2]
+    - paragraph: Payment, amortization & total interest
+  `);
+  await expect(card).not.toContainText(subtitle);
+  await expect(card.locator('img')).toHaveCount(0);
+  await expect(read).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect(card.getByRole('link', { name: 'Loan planner' })).toBeFocused();
+});
+
+test('reading a glance can retry and a delayed document leaves keyboard focus alone', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>App</p>', 'Savings');
+  const body = '<p>Balance $1,240</p>';
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  await page.goto('/search');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const read = card.getByRole('button', { name: 'Read glance for Savings' });
+  const link = card.getByRole('link', { name: 'Savings' });
+  const url = `**/artifacts/${id}/widget/open`;
+  await page.route(url, route => route.fulfill({ status: 500 }), { times: 1 });
+  await read.focus();
+  const failed = page.waitForResponse(url);
+  await card.evaluate(element => new Promise<void>(resolve => {
+    element.addEventListener('htmx:finally:request', () => resolve(), { once: true });
+    element.querySelector<HTMLButtonElement>('[data-widget-description]')!.click();
+  }));
+  expect((await failed).status()).toBe(500);
+  await expect(read).toBeFocused();
+  await expect(card.locator('.card-widget-default')).toBeVisible();
+  await expect(card.locator('img')).toHaveCount(0);
+
+  const delayed = Promise.withResolvers<Route>();
+  await page.route(url, route => delayed.resolve(route), { times: 1 });
+  await page.keyboard.press('Enter');
+  const request = await delayed.promise;
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await request.continue();
+  await expect(card.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Balance $1,240');
+  await expect(read).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
 async function sampleCanvas(card: Locator) {
   // Compare the painted pixels, excluding borders and rounded corners.
   const png = await card.screenshot();
@@ -112,6 +175,8 @@ const imageStyles = [
   'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}',
 ];
 const frameStyles = [
+  'body{background:white;color:white}html:has(meta[charset]) body{color:black}',
+  'body{background:white;color:white}html:has(script) .value{color:black}',
   'body{height:auto;background:#222;color:white}.value{position:absolute;top:40px}',
   'body{display:none}:scope>body{display:block}',
   'html{display:flex}body{background:#222;color:white}.value{position:absolute;top:40px}',
@@ -126,7 +191,7 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
       const cards = [];
       for (const script of ['', '<script>void 0</script>']) {
         const { id } = await artifacts.create('<p>Test</p>');
-        const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
+        const body = `<meta charset="utf-8"><style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
         const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
         expect(result.ok()).toBeTruthy();
         cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));

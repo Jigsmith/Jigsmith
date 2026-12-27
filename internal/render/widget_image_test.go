@@ -17,6 +17,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	assert.True(t, images.Eligible(key))
 	assert.True(t, strings.HasSuffix(key, id))
 	assert.False(t, images.Eligible("widget-image-v1-"+id))
+	assert.False(t, images.Eligible("widget-image-v2-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
@@ -36,6 +37,12 @@ func TestWidgetImage(t *testing.T) {
 	assert.Equal(t, `:where(html):first-child{--label:":root"}/* :root */`,
 		widgetImageSelectors(`:ROOT{--label:":root"}/* :root */`))
 
+	// Preserve the author's supported metadata in the generated tree.
+	withCharset, ok := widgetImage([]byte(`<meta charset="UTF-8">Balance`))
+	require.True(t, ok)
+	assert.Contains(t, string(withCharset), `<meta charset="UTF-8"`)
+	require.NoError(t, xml.Unmarshal(withCharset, new(struct{})))
+
 	for _, body := range []string{
 		"<style>body{background:#222;color:white}</style>Balance",
 		`<style>.tile{height:100%}</style><section class="tile">Balance</section>`,
@@ -47,6 +54,10 @@ func TestWidgetImage(t *testing.T) {
 
 	for _, body := range []string{
 		"", "  ", "<!-- empty -->", "<style>p{color:red}</style>",
+		`<meta charset="utf-8" name="description">Balance`,
+		`<meta charset="utf-16">Balance`,
+		`<style>html:has(script) .value{color:black}body{color:white}</style><span class="value">Balance</span>`,
+		`<style>html:has(meta[charset]) body{color:black}</style>Balance`,
 		"<script>void 0</script>", "<p onclick='void 0'>value</p>", "<img src='icon.png'>",
 		"<p style='background:URL(icon.png)'>image</p>", "<style>@import 'style.css'</style>text",
 		`<style>p::before{content:"]]>"}</style><p>Note</p>`,

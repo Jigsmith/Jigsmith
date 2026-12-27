@@ -30,12 +30,14 @@ func TestGalleryWidgetImage(t *testing.T) {
 	src[1] = html.UnescapeString(src[1])
 	assert.Contains(t, src[1], "&r=")
 	assert.NotContains(t, page, "Static &amp; local")
+	assert.Contains(t, page, `>Read glance for Calculator</button>`)
 	assert.NotContains(t, page, "card-widget-frame")
 	webkit := httptest.NewRequest("GET", "/search", nil)
 	webkit.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15")
 	response := httptest.NewRecorder()
 	ro.ServeHTTP(response, webkit)
 	assert.Contains(t, response.Body.String(), "card-widget-frame")
+	assert.NotContains(t, response.Body.String(), "data-widget-description")
 	assert.Contains(t, getPage(t, ro, "/partials/card-widget?artifact="+id), "card-widget-frame")
 
 	request := func(target, dest, referrer string) *httptest.ResponseRecorder {
@@ -106,6 +108,7 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	require.Equal(t, 200, renderGet(t, ro, credentials[0].url).Code)
 	page := in.get(t, "/shared", in.cookieTwo)
 	require.Contains(t, page.Body.String(), "card-widget-image")
+	require.Contains(t, page.Body.String(), "data-widget-description")
 
 	refresh := func(site string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/artifacts/"+in.granted+"/widget/viewer/open", nil)

@@ -63,7 +63,10 @@
      popover controls to their own handlers. */}}
 {{define "galleryCard"}}<div class="card" data-href="/artifacts/{{.ArtifactID}}">
   {{template "cardWidget" .Widget}}
-  <div class="card-meta"><a class="card-title" title="{{.Title}}" href="/artifacts/{{.ArtifactID}}">{{.Title}}</a>{{if .Starred}}<i class="ph ph-star card-star" role="img" aria-label="{{msg "templates.common.starred"}}"></i>{{end}}{{template "tagDots" .}}{{if not .ReadOnly}}{{template "capabilityCluster" .Capability}}{{end}}
+  <div class="card-meta">
+    {{- /* Keep the reading control focused while htmx replaces just the well. */ -}}
+    {{if .Widget.Image}}<button type="button" class="btn btn-sec card-read-glance" data-widget-description hidden>{{msg "templates.galleryGrid.readGlanceFor" "title" .Title}}</button>{{end -}}
+    <a class="card-title" title="{{.Title}}" href="/artifacts/{{.ArtifactID}}">{{.Title}}</a>{{if .Starred}}<i class="ph ph-star card-star" role="img" aria-label="{{msg "templates.common.starred"}}"></i>{{end}}{{template "tagDots" .}}{{if not .ReadOnly}}{{template "capabilityCluster" .Capability}}{{end}}
     {{if .Actions.Items}}{{template "actionMenu" .Actions}}{{end}}
   </div>{{if .OwnerName}}<div class="card-by"><span class="card-owner-initial" aria-hidden="true">{{.OwnerInitial}}</span><span class="card-owner-name">{{.OwnerName}}</span></div>{{end}}
 </div>{{end}}

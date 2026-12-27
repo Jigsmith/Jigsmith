@@ -57,7 +57,7 @@ This keeps rules for SVG icons from styling the outer image.
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
-Glances with nested rules, `:scope`, root-relative units, conditional color
+Glances with nested rules, `:scope`, `:has()`, root-relative units, conditional color
 schemes or negative or computed stacking levels use frames. Selectors, classes
 and IDs must be lowercase for images because HTML fragments can match names
 case-insensitively. The renderer keeps ambiguous colors, unitless lengths
@@ -75,6 +75,14 @@ blob key. This hint survives a restart. For older glances the gallery learns
 eligibility from the regular frame render and remembers up to 4,096 blob IDs
 in memory. After a restart or eviction those older glances use a frame once
 more. Listing cards never reads blobs to determine eligibility.
+
+An image names the glance but cannot expose the document's text and headings
+to a screen reader. Each image card has a **Read glance** button immediately
+after the preview. It becomes visible on keyboard focus. Activate it to
+replace the image with the full, sandboxed document. Focus stays on the
+gallery side of the preview. The next Tab moves to the card title. A reader
+who moves on while the document loads keeps their place. No guest text or
+markup is copied into the app.
 
 The gallery shows the monogram while each preview waits in an inert template.
 It starts visible previews as soon as the grid has been parsed and checks

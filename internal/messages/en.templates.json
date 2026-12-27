@@ -2747,6 +2747,10 @@
     "message": "Search",
     "description": "In the library (gallery). Hint in the empty search box."
   },
+  "templates.galleryGrid.readGlanceFor": {
+    "message": "Read glance for {title}",
+    "description": "Button revealed on keyboard focus. It loads the original preview document for screen readers. {title} is the name of the tool on this gallery card."
+  },
   "templates.galleryGrid.removeFilter": {
     "message": "Remove {label} filter",
     "description": "In the library (gallery). Accessible label of an active filter chip. {label} is a tag, collection or owner name."

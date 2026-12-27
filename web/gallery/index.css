@@ -52,6 +52,11 @@ main{padding:var(--page-top) var(--page-gutter)}
 /* Cards have no border, only a shadow, and forced colors drops shadows: draw the edge (and the focus ring) as an outline, which does not move layout. */
 @media (forced-colors:active){.card{outline:1px solid CanvasText;outline-offset:-1px}.card:has(:focus-visible){outline:2px solid Highlight}}
 .card .card-widget{margin:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;border-bottom-color:var(--color-hairline)}
+/* Like a skip link, reveal the reading control on keyboard focus.
+ * It occupies the metadata row so the whole preview stays visible. */
+.card-read-glance{position:absolute;inset-inline:4px;z-index:2;display:block;min-height:44px;padding:4px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.card-read-glance[hidden]{display:none}
+.card-read-glance:not(:focus){clip-path:inset(50%);pointer-events:none}
 
 /* One title line keeps metadata compact. Fade the trailing edge rather than
  * adding an ellipsis; the full title remains available in the link tooltip. */

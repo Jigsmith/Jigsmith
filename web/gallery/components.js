@@ -226,12 +226,12 @@
       // Frames can answer before DOMContentLoaded or htmx processing.
       // Initialize first so the answer also stops any future deadline.
       watch(frames[i]);
-      frames[i].dispatchEvent(new CustomEvent('__avresolved'));
       // A 'ready' also CLEARS the failed state, not just suppresses the
       // deadline: a tile that was marked failed and then answers for itself
       // (a reload, an htmx re-render into the same well) has earned its frame
       // back.
       setFailed(frames[i], d.status !== 'ready');
+      frames[i].dispatchEvent(new CustomEvent('__avresolved'));
       return;
     }
   });

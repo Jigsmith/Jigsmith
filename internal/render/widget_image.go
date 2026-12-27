@@ -26,7 +26,7 @@ func WidgetBlobID(id string, body []byte) string {
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v2-"
+const widgetImagePrefix = "widget-image-v3-"
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
@@ -181,7 +181,13 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 
 	switch n.Data {
 	case "meta":
-		return len(n.Attr) == 1 && n.Attr[0].Key == "charset" && strings.EqualFold(n.Attr[0].Val, "utf-8")
+		// Preserve supported document metadata. Other meta elements
+		// need the original HTML renderer.
+		if len(n.Attr) != 1 || n.Attr[0].Namespace != "" || n.Attr[0].Key != "charset" || !strings.EqualFold(n.Attr[0].Val, "utf-8") {
+			return false
+		}
+		out.WriteString(`<meta charset="` + n.Attr[0].Val + `"/>`)
+		return true
 	case "body":
 		drawn := false
 		for c := n.FirstChild; c != nil; c = c.NextSibling {

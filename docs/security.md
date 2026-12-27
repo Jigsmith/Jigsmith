@@ -1067,6 +1067,11 @@ network, base URL, framing or forms, permits inline styles, denies device
 permissions and uses `no-store`. It contains no saved state, bridges or
 credentials. The eligibility hint never authorizes a request.
 
+The **Read glance** button requests the regular frame through the same
+owner or recipient refresh route. It exposes the document's accessibility
+tree under its original sandbox and keeps keyboard focus in the gallery.
+The app does not extract text from the guest or read its DOM.
+
 **Live widget renders take a narrowed preamble** (av-fafu). A gallery card's widget
 is served from the same render surface under the *artifact's* CSP, so its
 network reach is identical — but it gets the storage adapter with writes

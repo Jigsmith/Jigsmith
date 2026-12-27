@@ -99,6 +99,37 @@ export function initializeGalleryWidgets(root) {
     refresh(widget);
   }
 
+  // An image does not expose its document's accessibility tree. Request
+  // the original, policy-checked frame without copying any guest content
+  // into the app. The button stays outside the swap so a failure can retry.
+  function readGlance(event) {
+    const button = event.target.closest('[data-widget-description]');
+    const widget = button && widgets.get(button.closest('.card').querySelector(selector));
+    if (widget) refresh(widget);
+  }
+
+  function connectReader({ well, node, image }) {
+    const button = well.closest('.card')?.querySelector('[data-widget-description]');
+    if (!button) return;
+    if (image) {
+      button.hidden = framesOnly;
+    } else if (node) {
+      node.addEventListener('__avresolved', () => {
+        if (node.parentNode !== well || !node.classList.contains('widget-ready')) return;
+        // Stay in the gallery, even if the glance has since gained a
+        // script. Never move focus into the guest or pull it back from
+        // a reader who has already moved on.
+        if (document.activeElement === button) {
+          well.tabIndex = -1;
+          well.setAttribute('role', 'group');
+          well.setAttribute('aria-label', node.title);
+          well.focus({ preventScroll: true });
+        }
+        button.remove();
+      }, { once: true });
+    }
+  }
+
   function register(well, initial = false) {
     if (widgets.has(well)) return;
     const template = well.querySelector('template[data-widget-preview]');
@@ -115,6 +146,7 @@ export function initializeGalleryWidgets(root) {
       fallback: image && (framesOnly || failed),
     };
     widgets.set(well, widget);
+    connectReader(widget);
     if (failed) unmount(widget);
     if (!visibility) {
       if (template && node) node.loading = 'lazy';
@@ -148,6 +180,7 @@ export function initializeGalleryWidgets(root) {
   removals.observe(root, { childList: true, subtree: true });
   if (root.parentNode) removals.observe(root.parentNode, { childList: true });
   const process = event => visit(event.target, register);
+  root.addEventListener('click', readGlance);
   root.addEventListener('error', imageError, true);
   root.addEventListener('htmx:after:process', process);
   root.addEventListener('htmx:before:swap', beforeSwap);
@@ -171,6 +204,7 @@ export function initializeGalleryWidgets(root) {
   return disconnect;
 
   function disconnect() {
+    root.removeEventListener('click', readGlance);
     root.removeEventListener('error', imageError, true);
     root.removeEventListener('htmx:before:swap', beforeSwap);
     root.removeEventListener('htmx:finally:request', refreshFinished);
