@@ -21,7 +21,7 @@ import (
 func TestGalleryWidgetImage(t *testing.T) {
 	ro := newTestRouter(t)
 	id := createTestArtifact(t, ro, "Calculator")
-	const body = "<p>Static &amp; local</p>"
+	const body = "<div>Static &amp; local</div>"
 	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, body).Code)
 	require.NoError(t, ro.cfg.Store.SetState(context.Background(), 1, id, 1, "key", "PRIVATE-STATE"))
 	page := getPage(t, ro, "/search")
@@ -98,7 +98,7 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	ro := in.ro
 	// Simulate a glance saved before blob keys carried an image hint.
 	legacy := "legacy-glance"
-	require.NoError(t, ro.putBlob(t.Context(), legacy, strings.NewReader("<p>Shared</p>")))
+	require.NoError(t, ro.putBlob(t.Context(), legacy, strings.NewReader("<!doctype html><p>Shared</p>")))
 	_, err := ro.cfg.Store.CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{WidgetBlobID: &legacy})
 	require.NoError(t, err)
 	// A first, ordinary frame render learns the static classification.

@@ -15,7 +15,11 @@ import (
 // at the dimensions set by widgetBaseCSS. A different layout, an ambiguous
 // cascade or document-relative sizing needs the real document instead.
 func widgetImageScheme(doc *html.Node) (string, bool) {
-	styles := imageStyles{viewportHeight: viewportHeightSelectors(doc)}
+	styles := imageStyles{
+		viewportHeight: viewportHeightSelectors(doc),
+		margins:        make(map[string]bool),
+		inlineMargins:  make(map[*html.Node]bool),
+	}
 	for n := range doc.Descendants() {
 		for _, attr := range n.Attr {
 			if rootLength.MatchString(attr.Val) {
@@ -29,13 +33,16 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 					return "", false
 				}
 			}
-			if attr.Key == "style" && !styles.accepts(attr.Val, n.Data, false) {
+			if attr.Key == "style" && !styles.accepts(attr.Val, n, false) {
 				return "", false
 			}
 		}
-		if n.Type == html.TextNode && n.Parent.Data == "style" && !styles.accepts(n.Data, "", len(n.Parent.Attr) == 0) {
+		if n.Type == html.TextNode && n.Parent.Data == "style" && !styles.accepts(n.Data, nil, len(n.Parent.Attr) == 0) {
 			return "", false
 		}
+	}
+	if !styles.preservesMargins(doc) {
+		return "", false
 	}
 	if styles.scheme == "" {
 		return "light", true
@@ -46,6 +53,8 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 type imageStyles struct {
 	scheme         string
 	viewportHeight map[string]bool
+	margins        map[string]bool
+	inlineMargins  map[*html.Node]bool
 }
 
 var (
@@ -54,7 +63,65 @@ var (
 	solidBackground  = regexp.MustCompile(`^(#[0-9A-Fa-f]{3,8}|[A-Za-z]+)$`)
 	simpleClassName  = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 	hashlessColor    = regexp.MustCompile(`(?i)^[0-9a-f]{3}([0-9a-f]{3})?$`)
+	simpleMargin     = regexp.MustCompile(`^(0|auto|-?([0-9]*\.)?[0-9]+(px|em|%))$`)
 )
+
+// HTML quirks mode can discard a paragraph's default top margin. In the
+// image that same margin can push the next value entirely below the card.
+// Require a standards doctype or an explicit margin for every affected
+// element. Only rely on unconditional rules with simple selectors.
+func (s *imageStyles) preservesMargins(doc *html.Node) bool {
+	for n := range doc.Descendants() {
+		if n.Type == html.DoctypeNode && n.Data == "html" && len(n.Attr) == 0 {
+			return true
+		}
+		if n.Type != html.ElementNode {
+			continue
+		}
+		switch n.Data {
+		case "p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "ol", "ul", "dl":
+			if !s.hasMargin(n) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *imageStyles) hasMargin(n *html.Node) bool {
+	if s.inlineMargins[n] || s.margins["*"] || s.margins[n.Data] {
+		return true
+	}
+	for _, attr := range n.Attr {
+		if attr.Key == "id" && simpleClassName.MatchString(attr.Val) && s.margins["#"+attr.Val] {
+			return true
+		}
+		if attr.Key == "class" {
+			for name := range strings.FieldsFuncSeq(attr.Val, htmlSpace) {
+				if simpleClassName.MatchString(name) && s.margins["."+name] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Non-breaking spaces belong to class names, not the separator set.
+func htmlSpace(r rune) bool { return strings.ContainsRune(" \t\r\n\f", r) }
+
+func explicitMargin(value string) bool {
+	fields := strings.FieldsFunc(value, htmlSpace)
+	if len(fields) == 0 || len(fields) > 4 {
+		return false
+	}
+	for _, field := range fields {
+		if !simpleMargin.MatchString(field) {
+			return false
+		}
+	}
+	return true
+}
 
 // A fragment can resolve a percentage height through an auto-height parent
 // in HTML quirks mode. XHTML stops at that parent. Only trust the host's
@@ -66,7 +133,7 @@ func viewportHeightSelectors(doc *html.Node) map[string]bool {
 			if attr.Key != "class" {
 				continue
 			}
-			for name := range strings.FieldsSeq(attr.Val) {
+			for name := range strings.FieldsFuncSeq(attr.Val, htmlSpace) {
 				if simpleClassName.MatchString(name) {
 					selector := "." + name
 					direct, seen := selectors[selector]
@@ -108,15 +175,18 @@ func (s *imageStyles) needsHTMLLayout(selector, property string, values []css.To
 
 // CSS parsing is a compatibility check. The response CSP and browser image
 // mode enforce isolation even if the browser interprets CSS differently.
-func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) bool {
+func (s *imageStyles) accepts(source string, inline *html.Node, unconditional bool) bool {
 	if !localStyle(source) || rootLength.MatchString(source) || strings.Contains(strings.ToLower(source), ":scope") {
 		return false
 	}
-	selector := inlineElement
-	inRule := inlineElement != ""
+	selector := ""
+	inRule := inline != nil
+	if inRule {
+		selector = inline.Data
+	}
 	canvas := selector == "html" || selector == "body"
 	depth := 0
-	p := css.NewParser(parse.NewInputString(source), inlineElement != "")
+	p := css.NewParser(parse.NewInputString(source), inRule)
 	for {
 		grammar, _, data := p.Next()
 		switch grammar {
@@ -153,6 +223,19 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 			property := string(data)
 			if s.needsHTMLLayout(selector, property, p.Values()) {
 				return false
+			}
+			// The cascade can return to the browser's default margins
+			// even after an explicit reset.
+			if (property == "all" || strings.HasPrefix(property, "margin")) &&
+				strings.HasPrefix(strings.ToLower(cssText(p.Values())), "revert") {
+				return false
+			}
+			if property == "margin" && explicitMargin(cssText(p.Values())) {
+				if inline != nil {
+					s.inlineMargins[inline] = true
+				} else if unconditional && depth == 0 {
+					s.margins[selector] = true
+				}
 			}
 			// A negative stack level on any descendant can put its text
 			// behind the body background in SVG. Expressions can resolve

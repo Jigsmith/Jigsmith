@@ -13,16 +13,18 @@ import (
 func TestWidgetBlobImageHint(t *testing.T) {
 	const id = "dafe021b-1745-4d98-853b-11c3f75c64c1"
 	var images WidgetImages
-	key := WidgetBlobID(id, []byte("<p>Balance</p>"))
+	key := WidgetBlobID(id, []byte("<!doctype html><p>Balance</p>"))
 	assert.True(t, images.Eligible(key))
 	assert.True(t, strings.HasSuffix(key, id))
 	assert.False(t, images.Eligible("widget-image-v1-"+id))
 	assert.False(t, images.Eligible("widget-image-v2-"+id))
 	assert.False(t, images.Eligible("widget-image-v3-"+id))
 	assert.False(t, images.Eligible("widget-image-v4-"+id))
+	assert.False(t, images.Eligible("widget-image-v5-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
-	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
+	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><p class='Value'>Balance</p>")))
+	assert.Equal(t, id, WidgetBlobID(id, []byte("<p>Balance</p>")))
 }
 
 func TestWidgetImage(t *testing.T) {
@@ -59,6 +61,11 @@ func TestWidgetImage(t *testing.T) {
 		"<style>body{background:#222;color:white}</style>Balance",
 		`<style>.tile{height:100%}</style><section class="tile">Balance</section>`,
 		"<style>body{display:flex}.value{position:relative;z-index:2}</style><span class='value'>Balance</span>",
+		"<!doctype html><p>Spent</p><div>$1,240</div>",
+		"<style>p{margin:0}</style><p>Spent</p><div>$1,240</div>",
+		"<style>*{margin:0}</style><h2>Spent</h2><p>$1,240</p>",
+		`<style>#label{margin:0}.amount{margin:5px 0 0}</style><h2 id="label">Spent</h2><p class="amount">$1,240</p>`,
+		`<p style="margin:0">Spent</p><div>$1,240</div>`,
 	} {
 		_, ok := widgetImage([]byte(body))
 		assert.True(t, ok, "%s", body)
@@ -69,6 +76,17 @@ func TestWidgetImage(t *testing.T) {
 		"<body>&#xFEFF;</body>", "<body> \u2003\uFEFF\n\u00a0</body>",
 		`<meta charset="utf-8" name="description">Balance`,
 		`<meta charset="utf-16">Balance`,
+		`<p>Spent</p><div>$1,240</div>`,
+		`<h2>Spent</h2><div>$1,240</div>`,
+		`<p style="margin:0">Spent</p><p>$1,240</p>`,
+		`<style>@media(print){p{margin:0}}</style><p>Spent</p>`,
+		`<style media="print">p{margin:0}</style><p>Spent</p>`,
+		`<style>p{margin:bogus}</style><p>Spent</p>`,
+		`<style>.label{margin:0}</style><p>Spent</p>`,
+		`<style>.label{margin:0}</style><p class="other&nbsp;label">Spent</p>`,
+		`<style>p{margin:0;margin-top:revert}</style><p>Spent</p>`,
+		`<style>p{margin:0}#value{all:revert}</style><p id="value">Spent</p>`,
+		`<style>section p{margin:0}</style><p>Spent</p>`,
 		`<style>html:has(script) .value{color:black}body{color:white}</style><span class="value">Balance</span>`,
 		`<style>html:has(meta[charset]) body{color:black}</style>Balance`,
 		"<script>void 0</script>", "<p onclick='void 0'>value</p>", "<img src='icon.png'>",

@@ -69,6 +69,10 @@ and percentage heights inside a frame. It accepts percentage heights on
 the document canvas and classes used only on direct children of the body.
 It also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
+Include `<!doctype html>` to use standard browser margins. In a fragment,
+the browser can drop a paragraph's top margin and fit an extra line of text.
+Paragraphs, headings, lists and preformatted blocks keep their frame unless
+each has an explicit margin such as `p{margin:0}` or `style="margin:0"`.
 WebKit keeps static glances in frames because its SVG image rendering can
 put light-mode text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.

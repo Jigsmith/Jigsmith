@@ -52,7 +52,7 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
     const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
     expect(result.ok(), await result.text()).toBeTruthy();
   };
-  await save('<style>body{background:#123456;color:white}</style><p>42</p>');
+  await save('<!doctype html><style>body{background:#123456;color:white}</style><p>42</p>');
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
   const image = well.locator('img');
   const frame = well.locator('iframe');
@@ -84,7 +84,7 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
 test('read a static glance with its full accessible content inside the original sandbox', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>App</p>', 'Loan planner');
   const subtitle = 'Payment, amortization & total interest';
-  const body = '<h2>Mortgage calculator</h2><p>Payment, amortization &amp; total interest</p>';
+  const body = '<!doctype html><h2>Mortgage calculator</h2><p>Payment, amortization &amp; total interest</p>';
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   await page.goto('/search');
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
@@ -126,7 +126,7 @@ test('read a static glance with its full accessible content inside the original 
 
 test('reading a glance can retry and a delayed document leaves keyboard focus alone', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>App</p>', 'Savings');
-  const body = '<p>Balance $1,240</p>';
+  const body = '<!doctype html><p>Balance $1,240</p>';
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   await page.goto('/search');
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
@@ -243,6 +243,43 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
   });
 }
 
+test('a fragment keeps the balance below a paragraph with browser margins', async ({ page, api, artifacts }) => {
+  const cases = [];
+  for (const [prefix, font, reset, image] of [
+    ['', '42px/48px', '', false],
+    ['', '42px/48px', 'margin:0', true],
+    ['<!doctype html>', '26px/30px', '', true],
+  ] as const) {
+    // Only the balance contrasts enough to count as ink. The label can
+    // remain perfectly visible even when the second line is clipped.
+    const markup = `${prefix}<style>
+      body{background:#222;color:white;font:${font} monospace;padding-left:24px}
+      p{color:#888;${reset}}div{font:24px/28px monospace}
+    </style><p>Spent</p><div>$1,240</div>`;
+    const wells = [];
+    for (const script of ['', '<script>void 0</script>']) {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: markup + script } })).ok()).toBeTruthy();
+      wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    cases.push({ preview: wells[0], reference: wells[1], image });
+  }
+  await page.goto('/search');
+  for (const { preview, reference, image } of cases) {
+    await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
+    await expect(preview.locator('img, iframe.widget-ready')).toHaveCount(1);
+    if (await preview.locator('img').count()) {
+      await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    }
+    const native = await sampleCanvas(reference);
+    const painted = await sampleCanvas(preview);
+    expect(native.ink).toBeGreaterThan(150);
+    expect.soft(Math.abs(painted.ink / native.ink - 1)).toBeLessThan(0.10);
+    expect.soft(await preview.locator('img').count()).toBe(image ? 1 : 0);
+  }
+});
+
+
 test('a percentage height across an auto-height parent keeps the visible balance', async ({ page, api, artifacts }) => {
   const wells = [];
   for (const script of ['', '<script>void 0</script>']) {
@@ -295,7 +332,7 @@ test('root-relative text keeps the frame font metrics and fits the card', async 
 
 test('initial and swapped image failures retry once during a filtered search', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Preview</p>', 'Garden ledger');
-  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Seedlings</p>' } })).ok()).toBeTruthy();
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<!doctype html><p>Seedlings</p>' } })).ok()).toBeTruthy();
   await page.route(`**/w/${id}/image?*`, route => route.fulfill({ status: 404 }));
   // Give the image error time to arrive before htmx starts.
   await page.route('**/htmx/htmx.min.js', async route => {
@@ -319,7 +356,7 @@ test('a scroll before controller startup loads the new viewport before page load
   await page.setViewportSize({ width: 375, height: 667 });
   for (let i = 0; i < 8; i++) {
     const { id } = await artifacts.create('<p>Sample</p>', 'Early scroll ' + i);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Ready</p>' } })).ok()).toBeTruthy();
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<!doctype html><p>Ready</p>' } })).ok()).toBeTruthy();
   }
   const scripts = Promise.withResolvers<Route>();
   const firstImage = Promise.withResolvers<Route>();
@@ -356,7 +393,7 @@ test('the gallery waits to load distant images and live frames on a phone', asyn
   const widget = (id: string) => page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
   for (const id of [near, distantImage, distantFrame]) {
     const body = id === distantFrame
-      ? '<p></p><script>document.querySelector("p").textContent = self.origin</script>' : '<p>Ready</p>';
+      ? '<p></p><script>document.querySelector("p").textContent = self.origin</script>' : '<!doctype html><p>Ready</p>';
     expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   }
   const requests: string[] = [];
@@ -402,7 +439,7 @@ test('the gallery waits to load distant images and live frames on a phone', asyn
 test('a removed glance can return on the same card without a page reload', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
   const path = `/api/artifacts/${id}/widget`;
-  expect((await api.put(path, { data: { body: '<p>42</p>' } })).ok()).toBeTruthy();
+  expect((await api.put(path, { data: { body: '<!doctype html><p>42</p>' } })).ok()).toBeTruthy();
   await page.goto('/search');
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
   const well = card.locator('.card-widget');
@@ -428,7 +465,7 @@ test('a removed glance can return on the same card without a page reload', async
 test('a removed glance returns a keyboard reader to the card title', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
   const path = `/api/artifacts/${id}/widget`;
-  expect((await api.put(path, { data: { body: '<p>42</p>' } })).ok()).toBeTruthy();
+  expect((await api.put(path, { data: { body: '<!doctype html><p>42</p>' } })).ok()).toBeTruthy();
   await page.goto('/search');
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
   const read = card.getByRole('button', { name: 'Read glance for Balance' });
@@ -441,7 +478,7 @@ test('a removed glance returns a keyboard reader to the card title', async ({ pa
   // A recreated static glance must still expose its content to the reader.
   const well = card.locator('.card-widget');
   await scrollAway(well);
-  expect((await api.put(path, { data: { body: '<p>43</p>' } })).ok()).toBeTruthy();
+  expect((await api.put(path, { data: { body: '<!doctype html><p>43</p>' } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('43');
 });

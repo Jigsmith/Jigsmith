@@ -31,7 +31,7 @@ func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T)
 	assert.NotContains(t, widgetFrameDocument(messages.EnglishUS, "https://render.example/w/app-1?t=secret"), "<script")
 	ro := newTestRouter(t)
 	id := createOwnArtifact(t, ro)
-	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<p>Account balance</p>").Code)
+	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<!doctype html><p>Account balance</p>").Code)
 	imageToken := ro.tokens.Mint(rendertoken.WidgetImageScope(id), defaultOwnerID)
 	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
 	ro.cfg.ConnectionPolicy = service
@@ -196,7 +196,7 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 
 func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
 	for _, glance := range []struct{ name, html, ready string }{
-		{"image", "<p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
+		{"image", "<!doctype html><p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
 		{"snapshot", "<!doctype html><p>Account balance</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
 	} {
 		t.Run(glance.name, func(t *testing.T) { testGalleryPreviewBecomesProtected(t, glance.html, glance.ready) })
