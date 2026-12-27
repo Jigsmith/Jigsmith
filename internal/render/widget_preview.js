@@ -4,6 +4,19 @@
 // sandbox in place.
 function galleryPreview(appOrigin, id) {
   if (parent !== top || parent === window) return;
+  // A closed shadow tree cannot be discovered from its host after creation.
+  // Remember only that one was attached. Its fallback text may be obsolete.
+  let usedShadow = false;
+  if (Element.prototype.attachShadow) {
+    Element.prototype.attachShadow = new Proxy(Element.prototype.attachShadow, {
+      apply(attach, host, args) {
+        const root = Reflect.apply(attach, host, args);
+        usedShadow = true;
+        return root;
+      },
+    });
+  }
+
   // A healthy document may still be showing a loading indicator. Only
   // the author knows when the value or its empty state has finished drawing.
   document.addEventListener('jigsmith:glance-ready', () => {
@@ -73,6 +86,9 @@ function galleryPreview(appOrigin, id) {
       // stylesheet. Resolve them on the original element before removing it.
       if (el instanceof SVGElement) {
         for (const { name, value } of el.attributes) {
+          // Text positions such as x="18rem" are attributes, not always
+          // CSS properties. The image has a different root font size.
+          if (/[0-9.]r(em|ex|cap|ch|ic|lh)\b/i.test(value)) return;
           if (name === 'style' || !/var\(/i.test(value)) continue;
           if (!styles.getPropertyValue(name)) return;
           properties.add(name);
@@ -88,21 +104,26 @@ function galleryPreview(appOrigin, id) {
   }
 
   async function paint() {
-    // Keep the native document for layouts that require a browsing context,
-    // external resources, custom elements or a live drawing surface.
+    // Only snapshot text, simple containers and SVG shapes. Controls,
+    // external resources and drawing surfaces need their original document.
     const width = innerWidth, height = innerHeight;
     const scale = Math.min(devicePixelRatio, 2);
-    if (!window.createImageBitmap || !width || !height || scrollX || scrollY ||
+    if (!window.createImageBitmap || usedShadow || !width || !height || scrollX || scrollY ||
         width * height * scale * scale > 1024 * 1024 ||
         document.compatMode !== 'CSS1Compat' || document.adoptedStyleSheets.length ||
-        document.getAnimations().length ||
+        document.fonts?.size || document.getAnimations().length ||
         // Metadata can determine the canvas and ink even while the root's
         // computed color-scheme still reports normal.
-        document.querySelector('meta[name="color-scheme" i], dialog, [popover], canvas, video, audio, img, image, ' +
-          'use, iframe, object, embed, input, select, textarea, link, [is], animate, animateMotion, animateTransform, set, foreignObject') ||
+        document.querySelector('meta[name="color-scheme" i], [popover], [is]') ||
         matchMedia('(forced-colors: active)').matches) return;
     const elements = document.querySelectorAll('*');
-    if (elements.length > 512 || Array.from(elements).some(el => el.localName.includes('-') || el.shadowRoot)) return;
+    if (elements.length > 512) return;
+    const supported = new Set(('html head title meta style script noscript body div span p b strong i em small br ' +
+      'main section header footer article aside h1 h2 h3 h4 h5 h6 ul ol li dl dt dd time code pre sup sub label ' +
+      'svg g path rect circle ellipse line polyline polygon text tspan').split(' '));
+    for (const el of elements) {
+      if (!supported.has(el.localName) || el.shadowRoot) return;
+    }
 
     // HTML propagates its background to the document canvas. In the
     // picture it paints only its own box, so both boxes must fill the card.

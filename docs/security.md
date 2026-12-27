@@ -1068,9 +1068,14 @@ permissions and uses `no-store`. It contains no saved state, bridges or
 credentials. The eligibility hint never authorizes a request.
 
 **Gallery pictures for the current visit.** A small, unprotected gallery
-document can include a presentation helper. It runs inside the same opaque
-frame after the ordinary render and state checks. It uses the existing
-image policy to draw a local SVG to a canvas. No server runs guest code.
+document containing the literal completion event name can include a
+presentation helper. It runs inside the same opaque frame after the
+ordinary render and state checks. The renderer skips declarative shadow
+markup. The helper tracks whether the document calls `attachShadow`
+successfully, including for closed roots. It retains only a boolean and
+leaves the frame in place in that case. It uses the existing image policy
+to draw eligible layouts to a canvas through a local SVG. No server runs
+guest code.
 The gallery sends an empty `MessageChannel` port to that exact frame after
 its health report and the author's `jigsmith:glance-ready` event. They can
 arrive in either order. The latter is only a presentation hint and cannot

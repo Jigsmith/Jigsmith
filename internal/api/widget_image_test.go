@@ -150,7 +150,7 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 
 func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
 	in := newGrantedInstance(t)
-	const body = `<main class="jigsmith-ui-v1"><p>Shared</p></main>`
+	const body = `<!doctype html><main class="jigsmith-ui-v1"><p>Shared</p></main><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`
 	version, err := in.ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, body, true,
 		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
 	require.NoError(t, err)
@@ -200,11 +200,32 @@ func TestGalleryRefreshAfterWidgetOrAccessIsRemoved(t *testing.T) {
 	refresh("/widget/open", in.cookieOne, http.StatusNotFound)
 }
 
+func TestGalleryPreviewOmitsCaptureFromUnmarkedAndShadowDocuments(t *testing.T) {
+	in := newGrantedInstance(t)
+	const ready = `<script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`
+	for _, body := range []string{
+		`<p>Live</p><script>void 0</script>`,
+		`<div><template shadowRootMode="closed">New</template>Old</div>` + ready,
+		`<div>Old</div><script>document.querySelector('div').setHTMLUnsafe('New')</script>` + ready,
+	} {
+		_, err := in.ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, "<!doctype html>"+body, true,
+			store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+		require.NoError(t, err)
+		page := in.get(t, "/shared", in.cookieTwo)
+		credentials := renderCredentialsIn(page.Body.String())
+		require.Len(t, credentials, 1)
+		doc := renderGet(t, in.ro, credentials[0].url+"&preview=1")
+		require.Equal(t, http.StatusOK, doc.Code)
+		assert.Contains(t, doc.Body.String(), body)
+		assert.NotContains(t, doc.Body.String(), "function galleryPreview(")
+	}
+}
+
 func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	in := newGrantedInstance(t)
 	ro := in.ro
 	id := in.granted
-	const script = `<!doctype html><p>Shared preview</p><script>void 0</script>`
+	const script = `<!doctype html><p>Shared preview</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`
 	_, err := ro.storeVersionContent(t.Context(), in.ownerOne, id, script, true,
 		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
 	require.NoError(t, err)

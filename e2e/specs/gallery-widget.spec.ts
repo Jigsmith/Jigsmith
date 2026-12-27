@@ -841,3 +841,53 @@ test('a metadata color scheme keeps the native background and text contrast', { 
     }
   }
 });
+
+test('root-relative SVG text and pixel coordinates show the same balance', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const wells = [];
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const coordinates of ['x="18rem" y="6rem"', 'x="180" y="60"']) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = observedGlance(`<style>html{font-size:10px}body{background:#222}</style>
+      <svg width="100%" height="120">
+        <text ${coordinates} fill="white" font-size="28">$420</text>
+      </svg>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.goto('/search');
+  const [relative, pixels] = wells;
+  const frame = relative.locator('iframe.widget-ready');
+  await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+  await expect(pixels.locator('canvas')).toBeVisible();
+  const native = await sampleCanvas(relative);
+  const picture = await sampleCanvas(pixels);
+  expect(native.ink).toBeGreaterThan(150);
+  expect(picture.ink).toBeGreaterThan(150);
+  expect(Math.abs(picture.ink / native.ink - 1)).toBeLessThan(0.20);
+  await expect(frame).toHaveCount(1);
+});
+
+test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const cards = [];
+  const value = '<div style="height:132px;padding:24px;background:#168044;color:white">New $420</div>';
+  for (const source of [
+    `<script>
+       const host = document.querySelector('section');
+       const root = host.attachShadow({mode:'closed'});
+       root.innerHTML = '${value}';
+     </script>`,
+    `<template shadowrootmode="closed">${value}</template>`,
+  ]) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = observedGlance(`<section><div style="height:132px;background:#b53030">Old $12</div>${source}</section>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.goto('/search');
+  await expect(cards[0].locator('iframe').contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+  for (const card of cards) {
+    await expect(card.locator('iframe.widget-ready')).toHaveCount(1);
+    expect((await sampleCanvas(card)).background).toBe(22);
+    await expect(card.locator('canvas')).toHaveCount(0);
+  }
+});

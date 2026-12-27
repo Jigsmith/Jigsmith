@@ -90,9 +90,10 @@ into an image and sends the finished pixels to the gallery. The gallery
 replaces the frame with a canvas. Timers and scripts stop with the frame.
 The gallery never needs to infer whether the glance used saved data.
 
-To opt in, use `<!doctype html>` and dispatch the event once at the end of
-the script that draws the final result or empty state. For an asynchronous
-glance, wait until the data has arrived and the card has drawn it.
+To opt in, use `<!doctype html>` and include the literal event name in the
+glance source. Dispatch the event once at the end of the script that draws
+the final result or empty state. For an asynchronous glance, wait until the
+data has arrived and the card has drawn it.
 
 ```js
 document.dispatchEvent(new Event('jigsmith:glance-ready'));
@@ -108,9 +109,10 @@ the Run Log, Reading List and Marathon Plan samples. The helper resolves
 colors and text sizes in the actual frame before drawing, including in
 WebKit. Connection-protected glances, materialized themes, external images,
 canvas drawings, animations, generated content, negative stacking levels,
-scrolled containers and color schemes set by a meta tag keep the original
-frame. If a layout is unsupported, capture fails or the browser cannot
-transfer the picture, the working frame stays visible.
+scrolled containers, shadow trees, SVG attributes with root-relative
+lengths and color schemes set by a meta tag keep the original frame. If a
+layout is unsupported, capture fails or the browser cannot transfer the
+picture, the working frame stays visible.
 
 A visit lasts for the current gallery document. Scrolling, filtering and
 switching between gallery spaces can reuse pictures. A new document or a

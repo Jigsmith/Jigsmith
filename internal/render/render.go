@@ -793,7 +793,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// Only small, unmodified glances with a successful state read may
 	// supply a picture. Keep materialized portable themes in their frame.
 	if widget && !doc.publicShare && !protected && stateErr == nil && body == withIcon &&
-		len(body) <= maxWidgetImageBytes && r.URL.Query().Get("preview") == "1" {
+		r.URL.Query().Get("preview") == "1" && supportsGalleryCapture(body) {
 		preview.glanceID = GalleryPreviewID(rd.cfg.Tokens, a, viewer.ViewerID, viewer.Anonymous)
 	}
 	if ownerView && !widget && !versionView && !doc.publicShare {
