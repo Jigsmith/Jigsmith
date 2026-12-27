@@ -400,7 +400,10 @@ test('a removed glance can return on the same card without a page reload', async
   const path = `/api/artifacts/${id}/widget`;
   expect((await api.put(path, { data: { body: '<p>42</p>' } })).ok()).toBeTruthy();
   await page.goto('/search');
-  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const well = card.locator('.card-widget');
+  const read = card.getByRole('button', { name: 'Read glance for Balance' });
+  await expect(read).toHaveCount(1);
   await well.locator('img').evaluate((image: HTMLImageElement) => image.decode());
   await scrollAway(well);
   expect((await api.delete(path)).status()).toBe(204);
@@ -409,12 +412,44 @@ test('a removed glance can return on the same card without a page reload', async
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await refreshed).status()).toBe(204);
   await expect(well.locator('.card-widget-default')).toBeVisible();
+  await expect(read).toHaveCount(0);
   await scrollAway(well);
   expect((await api.put(path, { data: { body: '<p>Updated</p><script>void 0</script>' } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   const frame = well.locator('iframe.widget-ready');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame.contentFrame().locator('p')).toHaveText('Updated');
+});
+
+test('a removed glance returns a keyboard reader to the card title', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
+  const path = `/api/artifacts/${id}/widget`;
+  expect((await api.put(path, { data: { body: '<p>42</p>' } })).ok()).toBeTruthy();
+  await page.goto('/search');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const read = card.getByRole('button', { name: 'Read glance for Balance' });
+  await read.focus();
+  expect((await api.delete(path)).status()).toBe(204);
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('link', { name: 'Balance' })).toBeFocused();
+  await expect(read).toHaveCount(0);
+  await expect(card.locator('.card-widget-default')).toBeVisible();
+  // A recreated static glance must still expose its content to the reader.
+  const well = card.locator('.card-widget');
+  await scrollAway(well);
+  expect((await api.put(path, { data: { body: '<p>43</p>' } })).ok()).toBeTruthy();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('43');
+});
+
+test('a glance containing only encoded whitespace shows its monogram', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
+  const body = '<body>&#xFEFF;</body>';
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  await page.goto('/search');
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  await expect(well).toHaveClass(/widget-failed/);
+  await expect(well.locator('.card-widget-default')).toBeVisible();
 });
 
 test('a frame can recover after a failed or canceled credential refresh', async ({ page, api, artifacts }) => {

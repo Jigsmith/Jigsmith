@@ -184,10 +184,12 @@ requests a fresh card well. The server selects the sandbox and any required
 trusted wrapper together, so a change in connection access also changes the
 wrapper. The render origin still checks the credential and current policy.
 If the artifact still exists but its glance has been removed, the server
-returns 204 and the monogram stays visible. Returning to the card checks
-for a new glance. The gallery also retries on return after cancellation,
-network failure or HTTP error. An expired session triggers the normal page
-reload. Reconnecting a gallery requests fresh previews as cards come into view.
+returns 204 and the monogram stays visible. The gallery removes the reading
+button and returns focus to the card title if the button had focus. Returning
+to the card checks for a new glance. The gallery also retries on return after
+cancellation, network failure or HTTP error. An expired session triggers the
+normal page reload. Reconnecting a gallery requests fresh previews as cards
+come into view.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`

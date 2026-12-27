@@ -2749,7 +2749,7 @@
   },
   "templates.galleryGrid.readGlanceFor": {
     "message": "Read glance for {title}",
-    "description": "Button revealed on keyboard focus. It loads the original preview document for screen readers. {title} is the name of the tool on this gallery card."
+    "description": "Button revealed on keyboard focus. It loads the original preview document for screen readers. {title} is the artifact title on this gallery card."
   },
   "templates.galleryGrid.removeFilter": {
     "message": "Remove {label} filter",

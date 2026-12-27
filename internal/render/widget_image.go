@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/html"
@@ -26,7 +27,7 @@ func WidgetBlobID(id string, body []byte) string {
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v4-"
+const widgetImagePrefix = "widget-image-v5-"
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
@@ -157,6 +158,12 @@ func widgetImage(body []byte) ([]byte, bool) {
 	return out.Bytes(), true
 }
 
+// Match widgetHealthScript's textContent.trim() check after HTML entities
+// have been decoded. JavaScript trims U+FEFF and preserves U+0085.
+func widgetTextContent(r rune) bool {
+	return r == '\u0085' || (r != '\uFEFF' && !unicode.IsSpace(r))
+}
+
 func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	switch n.Type {
 	case html.CommentNode, html.DoctypeNode:
@@ -196,7 +203,7 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	case "body":
 		drawn := false
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if c.Type == html.ElementNode || (c.Type == html.TextNode && strings.TrimSpace(c.Data) != "") {
+			if c.Type == html.ElementNode || (c.Type == html.TextNode && strings.ContainsFunc(c.Data, widgetTextContent)) {
 				drawn = true
 				break
 			}

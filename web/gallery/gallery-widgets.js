@@ -90,8 +90,20 @@ export function initializeGalleryWidgets(root) {
   }
 
   function refreshFinished(event) {
-    const widget = widgets.get(event.detail.ctx.sourceElement);
-    if (widget) widget.refreshing = false;
+    const { sourceElement, response } = event.detail.ctx;
+    const widget = widgets.get(sourceElement);
+    if (!widget) return;
+    widget.refreshing = false;
+    if (response?.status !== 204) return;
+
+    // The server confirmed removal. Keep observing the monogram and
+    // request a readable frame if the glance returns on the same card.
+    widget.fallback = true;
+    const card = widget.well.closest('.card');
+    const button = card?.querySelector('[data-widget-description]');
+    if (!button) return;
+    if (document.activeElement === button) focusAndReveal(card.querySelector('.card-title'));
+    button.remove();
   }
 
   function imageError(event) {

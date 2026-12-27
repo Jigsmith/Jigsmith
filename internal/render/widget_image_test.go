@@ -19,6 +19,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	assert.False(t, images.Eligible("widget-image-v1-"+id))
 	assert.False(t, images.Eligible("widget-image-v2-"+id))
 	assert.False(t, images.Eligible("widget-image-v3-"+id))
+	assert.False(t, images.Eligible("widget-image-v4-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
@@ -54,6 +55,7 @@ func TestWidgetImage(t *testing.T) {
 	assert.Equal(t, string(plain), string(withBOM))
 
 	for _, body := range []string{
+		"<body>\u0085</body>", "<body>\uFEFF Balance</body>",
 		"<style>body{background:#222;color:white}</style>Balance",
 		`<style>.tile{height:100%}</style><section class="tile">Balance</section>`,
 		"<style>body{display:flex}.value{position:relative;z-index:2}</style><span class='value'>Balance</span>",
@@ -64,6 +66,7 @@ func TestWidgetImage(t *testing.T) {
 
 	for _, body := range []string{
 		"", "  ", "\uFEFF", "<!-- empty -->", "<style>p{color:red}</style>",
+		"<body>&#xFEFF;</body>", "<body> \u2003\uFEFF\n\u00a0</body>",
 		`<meta charset="utf-8" name="description">Balance`,
 		`<meta charset="utf-16">Balance`,
 		`<style>html:has(script) .value{color:black}body{color:white}</style><span class="value">Balance</span>`,
