@@ -181,8 +181,8 @@ export function initializeGalleryWidgets(root) {
           showReader(well);
         });
       };
-      if (node.classList.contains('widget-ready')) capture();
-      else node.addEventListener('__avresolved', capture, { once: true });
+      if (node.dataset.widgetPicture !== undefined && node.classList.contains('widget-ready')) capture();
+      else node.addEventListener('jigsmith:widget-picture', capture, { once: true });
     } else if (node) {
       node.addEventListener('__avresolved', () => {
         if (node.parentNode !== well || !node.classList.contains('widget-ready')) return;

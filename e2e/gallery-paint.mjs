@@ -9,6 +9,7 @@ const samples = {
   static: ['mortgage-calculator'],
   mixed: ['mortgage-calculator', 'run-tracker'],
   live: ['run-tracker'],
+  legacy: ['run-tracker'],
   saved: ['mortgage-calculator', 'run-tracker', 'marathon-plan', 'reading-list'],
 }[mode];
 assert(Array.isArray(samples));
@@ -21,6 +22,12 @@ const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800
 const library = await Promise.all(samples.map(async name => {
   const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
   const body = await read('widget.html');
+  if (mode === 'legacy') {
+    // Same card as live, with the author's opt-in removed on both builds.
+    const original = body.replace("document.dispatchEvent(new Event('jigsmith:glance-ready'));\n", '');
+    assert.notEqual(original, body);
+    return { body: original, state: {} };
+  }
   if (mode !== 'saved' || name === 'mortgage-calculator') return { body, state: {} };
   // Expand the same relative sample dates for both builds.
   const raw = await read('state.json');
@@ -48,7 +55,7 @@ async function fixture(name, port) {
   });
   assert(login.ok());
   for (let i = 0; i < 24; i++) {
-    const title = ({ live: 'Run Log ', static: 'Mortgage Calculator ', mixed: 'Sample ', saved: 'Sample ' })[mode] + (i + 1);
+    const title = ({ live: 'Run Log ', legacy: 'Run Log ', static: 'Mortgage Calculator ' }[mode] || 'Sample ') + (i + 1);
     const created = await api.post('/api/artifacts', { data: { title, body: '<p>Sample</p>' } });
     assert.equal(created.status(), 201, await created.text());
     const result = await created.json();
@@ -112,7 +119,8 @@ async function fixture(name, port) {
 async function measureReturn(page, name) {
   await page.waitForLoadState('load');
   const initial = await page.evaluateHandle(() => document);
-  if (name === 'candidate') {
+  const canReuse = name === 'candidate' && mode !== 'legacy';
+  if (canReuse) {
     await page.locator('[data-gallery-refresh]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
       .filter(w => w.getBoundingClientRect().top < innerHeight)
@@ -142,7 +150,7 @@ async function measureReturn(page, name) {
     .filter(w => w.getBoundingClientRect().top < innerHeight)
     .map(w => w.closest('.card').dataset.href.split('/')[2]));
   result.renders = renders.filter(id => visible.includes(id)).length;
-  assert.equal(result.renders, name === 'candidate' ? 0 : result.visible, 'unexpected render requests on return');
+  assert.equal(result.renders, canReuse ? 0 : result.visible, 'unexpected render requests on return');
   return result;
 }
 
@@ -167,11 +175,11 @@ try {
       assert(!result.error, result.error);
       visibleCount ??= result.visible;
       assert.equal(result.visible, visibleCount, 'viewport changed across samples');
-      const expected = name === 'baseline' || mode === 'live' ? 0 : Math.ceil(result.visible / samples.length);
+      const expected = name === 'baseline' || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
       if (revisit) {
         // An in-document space switch has no new navigation or FCP.
-        assert.equal(result.snapshots, name === 'candidate' ? result.visible - result.images : 0);
+        assert.equal(result.snapshots, result.visible - result.images - result.renders);
       } else {
         const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
         result.fcp = await fcp.jsonValue();

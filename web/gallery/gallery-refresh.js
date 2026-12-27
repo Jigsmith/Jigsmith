@@ -8,7 +8,6 @@ export function initializeGalleryRefresh(root, form, events, search) {
   const main = control.closest('main');
   const button = control.querySelector('button');
   const status = control.querySelector('[role=status]');
-  const error = root.querySelector('[data-gallery-search-error]');
   const threshold = 80;
   let start, active;
   control.hidden = false;
@@ -33,15 +32,6 @@ export function initializeGalleryRefresh(root, form, events, search) {
   events.on(button, 'click', refresh);
   events.on(form, 'htmx:before:request', event => {
     if (active === true) active = event.detail.ctx;
-  });
-  events.on(form, 'htmx:before:swap', event => {
-    const { ctx } = event.detail;
-    // Keep the last successful results through a temporary server failure.
-    // htmx has already handled any session-expiry redirect at this point.
-    if (active === ctx && ctx.response.status >= 500) {
-      event.preventDefault();
-      error.hidden = false;
-    }
   });
   events.on(form, 'htmx:finally:request', event => {
     if (active !== event.detail.ctx) return;

@@ -1072,7 +1072,9 @@ document can include a presentation helper. It runs inside the same opaque
 frame after the ordinary render and state checks. It uses the existing
 image policy to draw a local SVG to a canvas. No server runs guest code.
 The gallery sends an empty `MessageChannel` port to that exact frame after
-its ready report. The helper accepts the request from its app-origin parent
+its health report and the author's `jigsmith:glance-ready` event. They can
+arrive in either order. The latter is only a presentation hint and cannot
+clear a failed health check. The helper accepts the request from its app-origin parent
 only. The host accepts a single bounded `ImageBitmap` with the expected
 comparison key, card dimensions and current mount. It draws the pixels into
 a non-interactive canvas and removes the frame. The reply remains untrusted.

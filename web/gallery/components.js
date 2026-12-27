@@ -143,6 +143,7 @@
       // The gallery can reattach an image with a fresh source on return.
       preview.classList.remove('widget-ready');
       delete preview.dataset.widgetWatched;
+      delete preview.dataset.widgetPicture;
     }
     if (image) preview.addEventListener('load', loaded);
     preview.addEventListener('__avresolved', stopDeadline);
@@ -223,6 +224,16 @@
         catch (_) { source = null; }
       }
       if (!source || source !== e.source) continue;
+      // The author's signal and the health check may arrive in either
+      // order. A picture request can never clear a failed health check.
+      if (d.status === 'picture') {
+        if (frames[i].dataset.widgetPicture !== undefined) return;
+        frames[i].dataset.widgetPicture = '';
+        if (frames[i].classList.contains('widget-ready')) {
+          frames[i].dispatchEvent(new CustomEvent('jigsmith:widget-picture'));
+        }
+        return;
+      }
       // Frames can answer before DOMContentLoaded or htmx processing.
       // Initialize first so the answer also stops any future deadline.
       watch(frames[i]);
@@ -232,6 +243,9 @@
       // back.
       setFailed(frames[i], d.status !== 'ready');
       frames[i].dispatchEvent(new CustomEvent('__avresolved'));
+      if (d.status === 'ready' && frames[i].dataset.widgetPicture !== undefined) {
+        frames[i].dispatchEvent(new CustomEvent('jigsmith:widget-picture'));
+      }
       return;
     }
   });

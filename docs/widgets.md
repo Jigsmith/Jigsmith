@@ -69,8 +69,8 @@ and percentage heights inside a frame. It accepts percentage heights on
 the document canvas and classes used only on direct children of the body.
 It also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
-WebKit also keeps frames because its SVG image rendering can put light-mode
-text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
+WebKit keeps static glances in frames because its SVG image rendering can
+put light-mode text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
 
 The editor, public embeds and version previews are unchanged. A newly saved
@@ -84,18 +84,32 @@ more. Listing cards never reads blobs to determine eligibility.
 
 The gallery can also keep a picture of a scripted glance. The first time
 the card comes into view, the browser runs it in the normal read-only
-sandbox with the viewer's current data. After the glance reports that it
-has drawn, a helper inside the sandbox copies the layout and resolved styles
+sandbox with the viewer's current data. After the ordinary health check and
+the author's completion signal, a helper copies the layout and resolved styles
 into an image and sends the finished pixels to the gallery. The gallery
 replaces the frame with a canvas. Timers and scripts stop with the frame.
 The gallery never needs to infer whether the glance used saved data.
 
+To opt in, use `<!doctype html>` and dispatch the event once at the end of
+the script that draws the final result or empty state. For an asynchronous
+glance, wait until the data has arrived and the card has drawn it.
+
+```js
+document.dispatchEvent(new Event('jigsmith:glance-ready'));
+```
+
+Without this event, a scripted glance stays in its original sandbox. This
+keeps a loading message from becoming the picture for the entire visit.
+Omit the event if the glance needs to continue updating. The event grants
+no permission and has no effect in the editor or on a public embed.
+
 This works for small, self-contained, standards-mode documents, including
-the Run Log, Reading List and Marathon Plan samples. Connection-protected
-glances, materialized themes, external images, canvas drawings, animations,
-generated content and unsupported layouts keep the original frame. If
-capture fails or the browser cannot transfer the picture, the working
-frame stays visible.
+the Run Log, Reading List and Marathon Plan samples. The helper resolves
+colors and text sizes in the actual frame before drawing, including in
+WebKit. Connection-protected glances, materialized themes, external images,
+canvas drawings, animations, generated content, negative stacking levels
+and unsupported layouts keep the original frame. If capture fails or the
+browser cannot transfer the picture, the working frame stays visible.
 
 A visit lasts for the current gallery document. Scrolling, filtering and
 switching between gallery spaces can reuse pictures. A new document or a
@@ -320,7 +334,8 @@ Each sample contains `artifact.html` and may include `widget.html` and
   used 26 MB of JavaScript heap. See the current frame counts above.
 - The [gallery tests](../e2e/README.md#gallery-paint-comparison) compare
   light and dark rendering, lazy loading and keyboard focus in Chromium
-  and Firefox. WebKit keeps the original sandboxed frames.
+  and Firefox. WebKit uses frames for static glances and supports pictures
+  of compatible scripted glances.
 - `tabindex="-1"` may leave nested content in the tab order. Screen readers
   may repeat the card title for the frame. Check focus before hiding a
   frame from assistive technology.

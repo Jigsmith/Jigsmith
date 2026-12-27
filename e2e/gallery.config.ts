@@ -7,5 +7,7 @@ export default defineConfig({
   projects: [
     ...(base.projects ?? []),
     { name: 'firefox', use: devices['Desktop Firefox'] },
+    // WebKit keeps the static SVG fallback, but can transfer resolved bitmaps.
+    { name: 'webkit', use: devices['Desktop Safari'], grep: /@picture/ },
   ],
 });

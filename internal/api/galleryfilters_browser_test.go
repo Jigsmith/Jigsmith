@@ -90,6 +90,15 @@ func TestGalleryFilterBrowser(t *testing.T) {
 			if phone {
 				check(`document.activeElement.matches('.gallery-filter-trigger')`)
 			}
+			// Refresh must resubmit the same filters on both layouts.
+			require.NoError(t, chromedp.Do(ctx,
+				chromedp.Evaluate[chromedp.Void](`document.querySelector('.card').dataset.beforeRefresh = 'true'`),
+				chromedp.Click(chromedp.CSS(`[data-gallery-refresh] button`)),
+			))
+			poll(`document.querySelector('.card:not([data-before-refresh])') && !document.querySelector('[data-gallery-refresh] [aria-busy]')`)
+			check(`new URL(location.href).searchParams.get('tag') === 'Work' &&
+				new URL(location.href).searchParams.get('collection') === 'collection-1-0' &&
+				document.querySelectorAll('.card').length === 1 && !!document.querySelector('.gallery-filter-clear')`)
 			if phone {
 				// Filters remain in Library; Search is its own unfiltered destination.
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-filter-clear`))))

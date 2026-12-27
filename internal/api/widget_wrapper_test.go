@@ -197,7 +197,7 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
 	for _, glance := range []struct{ name, html, ready string }{
 		{"image", "<p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
-		{"snapshot", "<!doctype html><p>Account balance</p><script>void 0</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
+		{"snapshot", "<!doctype html><p>Account balance</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
 	} {
 		t.Run(glance.name, func(t *testing.T) { testGalleryPreviewBecomesProtected(t, glance.html, glance.ready) })
 	}

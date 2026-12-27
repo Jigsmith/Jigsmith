@@ -496,7 +496,7 @@ test('a frame can recover after a failed or canceled credential refresh', async 
   await expect(page).toHaveURL(/\/auth\/login\?/);
 });
 
-test('a scripted glance keeps its first saved values until an explicit refresh', async ({ page, api, artifacts }) => {
+test('a scripted glance keeps its first saved values until an explicit refresh', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Account</p>', 'Account');
   const state = async (value: string) => {
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'balance', value } })).status()).toBe(204);
@@ -506,6 +506,7 @@ test('a scripted glance keeps its first saved values until an explicit refresh',
     const balance = localStorage.getItem('balance');
     document.querySelector('h2').textContent = 'Balance ' + balance;
     document.body.style.background = balance === '12' ? '#b53030' : '#168044';
+    document.dispatchEvent(new Event('jigsmith:glance-ready'));
   </script>`;
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
 
@@ -557,9 +558,13 @@ test('a scripted glance keeps its first saved values until an explicit refresh',
   await expect(picture).toHaveCount(0);
 });
 
-test('returning to a gallery reuses previews and a failed refresh can retry', async ({ page, api, artifacts }) => {
+function finishedGlance(markup: string) {
+  return `<!doctype html>${markup}<script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`;
+}
+
+test('returning to a gallery reuses previews and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Plan</p>', 'Plan');
-  const body = '<!doctype html><p>Next run</p><script>void 0</script>';
+  const body = finishedGlance('<p>Next run</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   expect((await api.put(`/api/artifacts/${id}/starred`, { data: { starred: true } })).ok()).toBeTruthy();
   const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
@@ -579,10 +584,11 @@ test('returning to a gallery reuses previews and a failed refresh can retry', as
   expect(await picture.evaluate((current, first) => current === first, original)).toBe(true);
   expect(renders).toBe(1);
 
-  for (const failure of ['network', 'server']) {
+  for (const failure of ['network', 'server', 'retry']) {
     await page.route('**/partials/gallery-grid*', route => failure === 'network' ? route.abort() :
       route.fulfill({ status: 503, contentType: 'text/html', body: '<p>Unavailable</p>' }), { times: 1 });
-    await refresh.click();
+    if (failure === 'retry') await page.locator('[data-gallery-search-error] button').click();
+    else await refresh.click();
     await expect(page.locator('[data-gallery-search-error]')).toBeVisible();
     await expect(refresh).not.toHaveAttribute('aria-busy');
     await expect(picture).toBeVisible();
@@ -594,13 +600,13 @@ test('returning to a gallery reuses previews and a failed refresh can retry', as
   await expect(page.locator('[data-gallery-search-error]')).toBeHidden();
 });
 
-test('a resize or scheme change updates the bitmap and an unavailable capture leaves the frame intact', async ({ page, api, artifacts }) => {
+test('a resize or scheme change updates the bitmap and an unavailable capture leaves the frame intact', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Progress</p>', 'Progress');
-  const body = `<!doctype html><style>
+  const body = finishedGlance(`<style>
     :root { color-scheme: light dark; --accent: #abcdef }
     @media (prefers-color-scheme: dark) { :root { --accent: #345678 } }
     body { background: var(--accent) }
-  </style><p>Progress</p><script>void 0</script>`;
+  </style><p>Progress</p>`);
   const url = `/api/artifacts/${id}/widget`;
   expect((await api.put(url, { data: { body } })).ok()).toBeTruthy();
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
@@ -612,18 +618,20 @@ test('a resize or scheme change updates the bitmap and an unavailable capture le
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect.poll(pixel).toBe(0x34);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) => canvas.width === canvas.clientWidth)).toBe(true);
+  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) =>
+    Math.abs(canvas.width - canvas.clientWidth * Math.min(devicePixelRatio, 2)))).toBeLessThanOrEqual(2);
   expect(await pixel()).toBe(0x34);
   await scrollAway(well);
-  expect((await api.put(url, { data: { body: '<!doctype html><canvas></canvas><p>Custom drawing</p>' } })).ok()).toBeTruthy();
+  const drawing = finishedGlance('<canvas></canvas><p>Custom drawing</p>');
+  expect((await api.put(url, { data: { body: drawing } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Custom drawing');
   await expect(picture).toHaveCount(0);
 });
 
-test('pulling from the top refreshes once and leaves ordinary scrolling alone', async ({ page, api, artifacts, browserName }) => {
+test('pulling from the top refreshes once and leaves ordinary scrolling alone', { tag: '@picture' }, async ({ page, api, artifacts, browserName }) => {
   const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
-  const body = '<!doctype html><p>Counter</p><script>void 0</script>';
+  const body = finishedGlance('<p>Counter</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/search?q=Counter');
@@ -685,3 +693,68 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   expect(await picture.evaluate((current, first) => current === first, old)).toBe(false);
   expect(pulls).toBe(1);
 });
+
+test('a loading screen stays live until the author finishes drawing', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const cards = [];
+  for (const signal of [false, true]) {
+    const { id } = await artifacts.create('<p>Account</p>', signal ? 'One picture' : 'Still live');
+    const body = `<!doctype html><style>body{background:#999}</style><p>Loading…</p><script>
+      setTimeout(() => {
+        document.querySelector('p').textContent = 'Balance $420';
+        document.body.style.background = '#168044';
+        ${signal ? "document.dispatchEvent(new Event('jigsmith:glance-ready'));" : ''}
+      }, 800);
+    </script>`;
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  const [live, finished] = cards;
+  await page.goto('/search');
+  for (const refresh of [false, true]) {
+    if (refresh) {
+      const previous = await finished.elementHandle();
+      await page.getByRole('button', { name: 'Refresh gallery' }).click();
+      await page.waitForFunction(well => !well.isConnected, previous);
+    }
+    const picture = finished.locator('canvas');
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate((c: HTMLCanvasElement) =>
+      [...c.getContext('2d')!.getImageData(5, 5, 1, 1).data])).toEqual([22, 128, 68, 255]);
+    await expect(live.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Balance $420');
+    await expect(live.locator('canvas')).toHaveCount(0);
+  }
+});
+
+test('a bitmap keeps SVG chart colors and a negative stacking level keeps the native balance', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const glance = async (html: string) => {
+      const { id } = await artifacts.create('<p>Example</p>');
+      const body = `<!doctype html>${html}<script>
+        addEventListener('message', e => {
+          if (e.data === 'jigsmith:glance') document.body.dataset.requested = 'true';
+        });
+        document.dispatchEvent(new Event('jigsmith:glance-ready'));
+      </script>`;
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+      return page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    };
+    const balance = await glance(`<style>
+      body{background:#222;color:white;font:bold 40px system-ui;padding:24px}
+      span{position:relative;z-index:-1}
+    </style><span>$420</span>`);
+    const chart = await glance(`<style>:root{--accent:#f00}</style>
+      <svg width="120" height="100">
+        <path stroke="var(--accent)" stroke-width="10" d="M0 25H120"/>
+        <path stroke="red" stroke-width="10" d="M0 75H120"/>
+      </svg>`);
+    await page.goto('/search');
+    await expect(balance.locator('iframe').contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+    const pixels = await chart.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!;
+      const scale = canvas.height / canvas.clientHeight;
+      return [25, 75].map(y => [...ctx.getImageData(30 * scale, y * scale, 1, 1).data]);
+    });
+    expect(pixels).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
+    await expect(balance.locator('iframe.widget-ready')).toHaveCount(1);
+    expect((await sampleCanvas(balance)).ink).toBeGreaterThan(300);
+  });

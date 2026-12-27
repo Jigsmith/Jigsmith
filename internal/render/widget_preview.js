@@ -1,9 +1,16 @@
 // Runs in the opaque glance document, never on the app origin. The gallery
-// asks once, after the ordinary ready report. Only a finished bitmap crosses
-// the channel. Failure leaves the original sandbox in place.
+// asks once, after the health check and the author's completion signal.
+// Only a finished bitmap crosses the channel. Failure leaves the original
+// sandbox in place.
 function galleryPreview(appOrigin, id) {
   if (parent !== top || parent === window) return;
-  addEventListener('message', function receive(event) {
+  // A healthy document may still be showing a loading indicator. Only
+  // the author knows when the value or its empty state has finished drawing.
+  document.addEventListener('jigsmith:glance-ready', () => {
+    addEventListener('message', receive);
+    parent.postMessage({ __avWidget: true, status: 'picture' }, appOrigin);
+  }, { once: true });
+  function receive(event) {
     if (event.source !== parent || event.origin !== appOrigin ||
         event.data !== 'jigsmith:glance' || !event.ports.length) return;
     removeEventListener('message', receive);
@@ -14,7 +21,7 @@ function galleryPreview(appOrigin, id) {
       if (bitmap) port.postMessage({ id, bitmap }, [bitmap]);
       else port.postMessage(null);
     }).catch(() => port.postMessage(null));
-  });
+  }
 
   // Only ask for properties the author or the base stylesheet actually
   // sets. Copy their resolved values in this viewport. Replaying selectors
@@ -52,14 +59,25 @@ function galleryPreview(appOrigin, id) {
     let i = 0;
     for (const [el, properties] of byElement) {
       const styles = getComputedStyle(el);
+      // The image has a different root stacking context. A negative layer
+      // can end up behind a background that the document propagated.
+      if (Number(styles.zIndex) < 0) return;
       const copy = copies[i++];
       // Unitless line heights are inherited as ratios. Sizes in vw/vh can
       // also resolve differently when drawing a high-DPI image in Firefox.
       properties.add('line-height');
       properties.add('font-size');
+      // SVG presentation attributes can refer to custom properties from a
+      // stylesheet. Resolve them on the original element before removing it.
+      if (el instanceof SVGElement) {
+        for (const { name, value } of el.attributes) {
+          if (name === 'style' || !/var\(/i.test(value)) continue;
+          if (!styles.getPropertyValue(name)) return;
+          properties.add(name);
+        }
+      }
       copy.removeAttribute('style');
       for (const property of properties) {
-        if (property.startsWith('--')) continue;
         copy.style.setProperty(property, styles.getPropertyValue(property));
       }
     }

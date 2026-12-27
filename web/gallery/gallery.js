@@ -95,7 +95,14 @@ export function initializeGallery(root) {
   for (const name of ['htmx:before:response', 'htmx:after:request', 'htmx:before:swap']) {
     events.on(root, name, (event) => {
       const { ctx } = event.detail;
-      if (requests.has(ctx) && requests.get(ctx) !== revision) event.preventDefault();
+      if (requests.has(ctx) && requests.get(ctx) !== revision) {
+        event.preventDefault();
+      } else if (name === 'htmx:before:swap' && ctx.sourceElement === form && ctx.response?.status >= 500) {
+        // Keep the last successful page through temporary failures, including
+        // repeated Try again submissions. htmx handles HX-Refresh first.
+        event.preventDefault();
+        if (searchError) searchError.hidden = false;
+      }
     });
   }
   events.on(root, 'htmx:error', (event) => {

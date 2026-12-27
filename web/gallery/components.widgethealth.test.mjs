@@ -212,3 +212,25 @@ test('a slow image shows the monogram until load and drops its watcher on dispos
   await page.swap([card]);
   assert.equal(page.pendingObservations(), 0);
 });
+
+test("picture requests require both a healthy document and a completion signal from that frame", async (t) => {
+  const page = loadWidgetHealth(t);
+  for (const first of ["picture", "ready"]) {
+    const card = page.addCard();
+    await page.swap([card]);
+    let captures = 0;
+    card.frame.addEventListener("jigsmith:widget-picture", () => captures++);
+    const send = status => page.postFromFrame({ __avWidget: true, status }, card.frame.contentWindow);
+    await send(first);
+    assert.equal(captures, 0);
+    await send(first === "picture" ? "ready" : "picture");
+    assert.equal(captures, 1);
+    await send("picture");
+    assert.equal(captures, 1, "repeated completion signals are ignored");
+  }
+  const failed = page.addCard();
+  await page.swap([failed]);
+  await page.postFromFrame({ __avWidget: true, status: "error" }, failed.frame.contentWindow);
+  await page.postFromFrame({ __avWidget: true, status: "picture" }, failed.frame.contentWindow);
+  assert.ok(failed.failed());
+});

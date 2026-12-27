@@ -144,14 +144,14 @@ Chromium and Firefox after `make build` with
 
 ```sh
 cd e2e
-npx --no-install playwright install chromium firefox
+npx --no-install playwright install chromium firefox webkit
 npm test -- --config gallery.config.ts
 cd ..
 ```
 
-The default suite uses Chromium. The gallery suite also runs in Firefox.
-Chromium sends native touch input for the pull gesture. Firefox exercises
-the gesture handlers using DOM events.
+The default suite uses Chromium. The gallery suite also runs in Firefox
+and runs the `@picture` tests in WebKit. Chromium sends native touch input
+for the pull gesture. Firefox and WebKit exercise the handlers using DOM events.
 
 Build the baseline and candidate separately with `make build`. Run
 `node e2e/server.mjs` in the candidate checkout and
@@ -164,6 +164,7 @@ BASELINE_PORT=18180 node e2e/gallery-paint.mjs static
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs saved
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs legacy
 ```
 
 The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
@@ -181,8 +182,10 @@ This waits for the initial pictures, switches to Activity and times activation
 of the original space through the fresh server listing and visible previews.
 It checks that the document stayed in place and counts render requests for
 the visible cards. The baseline reloads them all. The candidate should reuse
-every visible picture. There is no new page-level first contentful paint on
-this path.
+every visible picture for the opt-in samples. The `legacy` workload removes
+the completion signal from Run Log on both builds and checks that both still
+render every visible frame. There is no new page-level first contentful
+paint on this path.
 
 ```sh
 BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=return GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs mixed
