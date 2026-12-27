@@ -138,6 +138,19 @@ those bypasses retain native sandbox/CSP behavior, as documented in security.md.
 
 ### Gallery paint comparison
 
+The gallery tests compare images to live frames in light and dark themes
+and check that distant previews wait for scrolling. Run them in both
+Chromium and Firefox after `make build` with
+
+```sh
+cd e2e
+npx --no-install playwright install chromium firefox
+npm test -- --config gallery.config.ts
+cd ..
+```
+
+The default suite still uses Chromium. WebKit keeps the frame renderer.
+
 Build the baseline and candidate separately with `make build`. Run
 `node e2e/server.mjs` in the candidate checkout and
 `JIGSMITH_E2E_APP_PORT=18180 JIGSMITH_E2E_RENDER_PORT=18181 node e2e/server.mjs`

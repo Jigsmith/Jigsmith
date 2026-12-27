@@ -283,8 +283,9 @@ Each sample contains `artifact.html` and may include `widget.html` and
   accepted an 8 MB glance (av-wrbu).
 - Before the gallery limited active frames, 60 cards loaded in 626 ms and
   used 26 MB of JavaScript heap. See the current frame counts above.
-- Chromium checks cover opening a card, `hsl()` colors, lazy loading and
-  keyboard focus. Safari and Firefox still need checks.
+- The [gallery tests](../e2e/README.md#gallery-paint-comparison) compare
+  light and dark rendering, lazy loading and keyboard focus in Chromium
+  and Firefox. WebKit keeps the original sandboxed frames.
 - `tabindex="-1"` may leave nested content in the tab order. Screen readers
   may repeat the card title for the frame. Check focus before hiding a
   frame from assistive technology.

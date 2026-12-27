@@ -33,7 +33,7 @@ func TestWidgetImage(t *testing.T) {
 	assert.Contains(t, string(image), `viewBox="0 0 32 32"`)
 	assert.Contains(t, string(image), "Payment, amortization &amp; total interest")
 	assert.Contains(t, string(image), widgetBaseCSS)
-	assert.Contains(t, string(image), "<![CDATA[@scope (foreignObject)")
+	assert.Contains(t, string(image), "<![CDATA[@scope (:root > :last-child)")
 	assert.Equal(t, `:where(html):first-child{--label:":root"}/* :root */`,
 		widgetImageSelectors(`:ROOT{--label:":root"}/* :root */`))
 

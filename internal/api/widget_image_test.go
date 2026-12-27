@@ -27,6 +27,7 @@ func TestGalleryWidgetImage(t *testing.T) {
 	page := getPage(t, ro, "/search")
 	src := regexp.MustCompile(`class="card-widget-image" src="([^"]+)"`).FindStringSubmatch(page)
 	require.Len(t, src, 2)
+	assert.Regexp(t, `<img class="card-widget-image"[^>]* loading="lazy"`, page)
 	src[1] = html.UnescapeString(src[1])
 	assert.Contains(t, src[1], "&r=")
 	assert.NotContains(t, page, "Static &amp; local")
@@ -109,6 +110,19 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	page := in.get(t, "/shared", in.cookieTwo)
 	require.Contains(t, page.Body.String(), "card-widget-image")
 	require.Contains(t, page.Body.String(), "data-widget-description")
+	credentials = renderCredentialsIn(page.Body.String())
+	require.Len(t, credentials, 1)
+	image := credentials[0]
+	require.Equal(t, rendertoken.WidgetImageScope(in.granted), image.scope())
+	initialClaims, err := ro.tokens.Verify(image.token, image.scope())
+	require.NoError(t, err)
+	assert.Equal(t, in.ownerOne, initialClaims.OwnerID)
+	assert.Equal(t, in.ownerTwo, initialClaims.ViewerID)
+	result := image.fetch(t, ro)
+	require.Equal(t, http.StatusOK, result.Code)
+	assert.Contains(t, result.Body.String(), "<p>Shared</p>")
+	assert.NotContains(t, result.Body.String(), recipientState)
+	assert.NotContains(t, result.Body.String(), ownerOneState)
 
 	refresh := func(site string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/artifacts/"+in.granted+"/widget/viewer/open", nil)

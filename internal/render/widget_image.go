@@ -168,7 +168,9 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 			// icons must never hide or resize the enclosing SVG image.
 			// Keep a stylesheet in one XML text section. Escaping each
 			// newline and quote separately slows the image decoder.
-			out.WriteString("<![CDATA[@scope (foreignObject) {")
+			// The outer SVG's last child is always the foreignObject.
+			// Firefox can miss its mixed-case tag name in an XHTML style.
+			out.WriteString("<![CDATA[@scope (:root > :last-child) {")
 			out.WriteString(widgetImageSelectors(text))
 			out.WriteString("}]]>")
 			return true
