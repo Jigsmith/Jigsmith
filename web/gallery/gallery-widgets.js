@@ -24,6 +24,7 @@ export function initializeGalleryWidgets(root) {
     for (const entry of entries) {
       const widget = widgets.get(entry.target);
       if (!widget || !entry.target.isConnected) continue;
+      widget.visible = entry.isIntersecting;
       if (entry.isIntersecting) mount(widget);
       else unmount(widget);
     }
@@ -64,6 +65,19 @@ export function initializeGalleryWidgets(root) {
     widget.reload = true;
   }
 
+  function restore(widget, node) {
+    const picture = takePreview(widget, node);
+    if (!picture) return false;
+    const { well } = widget;
+    widget.node = picture;
+    widget.image = picture.tagName === 'IMG';
+    well.classList.add('has-frame');
+    well.append(picture);
+    showReader(well);
+    if (!widget.image) sizes?.observe(well);
+    return true;
+  }
+
   function mount(widget) {
     const { well, node, image, key } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
@@ -71,16 +85,7 @@ export function initializeGalleryWidgets(root) {
       refresh(widget);
       return;
     }
-    const picture = takePreview(widget);
-    if (picture) {
-      widget.node = picture;
-      widget.image = picture.tagName === 'IMG';
-      well.classList.add('has-frame');
-      well.append(picture);
-      showReader(well);
-      if (!widget.image) sizes?.observe(well);
-      return;
-    }
+    if (restore(widget, node)) return;
     if (widget.reload) {
       // Images can renew through their destination-checked redirect.
       node.src = well.dataset.widgetReload + '?r=' + performance.now();
@@ -93,7 +98,10 @@ export function initializeGalleryWidgets(root) {
   function beforeRequest(event) {
     const { ctx } = event.detail;
     const widget = widgets.get(ctx.sourceElement);
-    if (widget?.key && !widget.fallback) ctx.request.headers['X-Jigsmith-Preview'] = 'true';
+    if (widget?.key && !widget.fallback) {
+      ctx.request.headers['X-Jigsmith-Preview'] = 'true';
+      widget.previewRequest = ctx;
+    }
   }
 
   function visit(node, callback) {
@@ -116,18 +124,40 @@ export function initializeGalleryWidgets(root) {
   }
 
   function beforeSwap(event) {
-    const { ctx } = event.detail;
+    const { ctx, tasks } = event.detail;
+    const widget = widgets.get(ctx.sourceElement);
+    if (!widget) return;
     // htmx handles HX-Refresh before this point. Keep the monogram and
     // observer instead of swapping a transient error into the card.
-    if (widgets.has(ctx.sourceElement) && ctx.response.status >= 400) event.preventDefault();
+    if (ctx.response.status >= 400 || (widget.previewRequest === ctx && widget.fallback)) {
+      event.preventDefault();
+      return;
+    }
+    // The response already contains a freshly authorized card. If the
+    // key still matches, avoid a second observer cycle and a DOM swap.
+    if (ctx !== widget.previewRequest || ctx.response.status !== 200 || !widget.visible ||
+        !widget.well.isConnected || event.defaultPrevented || ctx.request.signal?.aborted) return;
+    const next = tasks?.[0]?.fragment?.firstElementChild;
+    if (!next?.matches(selector) || previewKey(next) !== widget.key) return;
+    const node = next.querySelector('template[data-widget-preview]')?.content.firstElementChild;
+    if (node && restore(widget, node)) event.preventDefault();
   }
 
   function refreshFinished(event) {
-    const { sourceElement, response } = event.detail.ctx;
-    const widget = widgets.get(sourceElement);
+    const { ctx } = event.detail;
+    const widget = widgets.get(ctx.sourceElement);
     if (!widget) return;
     widget.refreshing = false;
-    if (response?.status !== 204) return;
+    if (widget.previewRequest === ctx) {
+      widget.previewRequest = null;
+      if (widget.fallback) {
+        // A reader took priority during the access check. Let htmx finish
+        // retiring that request before asking for the full document.
+        queueMicrotask(() => refresh(widget));
+        return;
+      }
+    }
+    if (ctx.response?.status !== 204) return;
 
     // The server confirmed removal. Keep observing the monogram and
     // request a readable frame if the glance returns on the same card.
@@ -154,6 +184,7 @@ export function initializeGalleryWidgets(root) {
     const widget = button && widgets.get(button.closest('.card').querySelector(selector));
     if (widget) {
       widget.fallback = true;
+      widget.previewRequest?.request.abort?.();
       refresh(widget);
     }
   }
@@ -220,6 +251,7 @@ export function initializeGalleryWidgets(root) {
     connectReader(widget);
     if (failed) unmount(widget);
     if (!visibility) {
+      widget.visible = true;
       if (template && node) node.loading = 'lazy';
       mount(widget);
     } else if (initial && template && !framesOnly && document.readyState !== 'complete') {

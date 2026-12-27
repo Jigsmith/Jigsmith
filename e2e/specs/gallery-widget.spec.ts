@@ -526,11 +526,13 @@ test('a scripted glance keeps its first saved values until an explicit refresh',
   await expect(picture).toHaveCSS('pointer-events', 'none');
   expect(await color()).toEqual([181, 48, 48, 255]);
   await state('34');
+  const container = await well.elementHandle();
   await scrollAway(well);
   const recheck = page.waitForResponse(res => res.url().endsWith(`/artifacts/${id}/widget/open`));
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await recheck).status()).toBe(200);
   expect(await color()).toEqual([181, 48, 48, 255]);
+  expect(await well.evaluate((current, first) => current === first, container)).toBe(true);
   const query = page.locator('[data-gallery-query]');
   await query.fill('no match');
   await expect(card).toHaveCount(0);
@@ -561,6 +563,44 @@ test('a scripted glance keeps its first saved values until an explicit refresh',
 function finishedGlance(markup: string) {
   return `<!doctype html>${markup}<script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`;
 }
+
+// A native frame can also be visible before the gallery tries to capture it.
+// Wait for the actual picture request in tests of the fallback behavior.
+function observedGlance(markup: string) {
+  return finishedGlance(`${markup}<script>
+    addEventListener('message', e => {
+      if (e.data === 'jigsmith:glance') document.body.dataset.requested = 'true';
+    });
+  </script>`);
+}
+
+test('Read glance takes precedence over a delayed preview check', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
+  const body = finishedGlance('<h2>Balance $420</h2>');
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const well = card.locator('.card-widget');
+  await page.goto('/search');
+  await expect(well.locator('canvas')).toBeVisible();
+  await scrollAway(well);
+  const url = `/artifacts/${id}/widget/open`;
+  const delayed = Promise.withResolvers<Route>();
+  await page.route('**' + url, route => delayed.resolve(route), { times: 1 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const check = await delayed.promise;
+  expect(check.request().headers()['x-jigsmith-preview']).toBe('true');
+  const read = card.getByRole('button', { name: 'Read glance for Balance' });
+  const documentRequest = page.waitForRequest(r => r.url().endsWith(url));
+  await read.focus();
+  await page.keyboard.press('Enter');
+  await check.continue();
+  expect((await documentRequest).headers()['x-jigsmith-preview']).toBeUndefined();
+  const frame = well.locator('iframe.widget-ready');
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Balance $420' })).toBeVisible();
+  await expect(well).toBeFocused();
+  await expect(read).toHaveCount(0);
+  await expect(well.locator('canvas')).toHaveCount(0);
+});
 
 test('returning to a gallery reuses previews and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Plan</p>', 'Plan');
@@ -729,12 +769,7 @@ test('a bitmap keeps SVG chart colors and a negative stacking level keeps the na
   async ({ page, api, artifacts }) => {
     const glance = async (html: string) => {
       const { id } = await artifacts.create('<p>Example</p>');
-      const body = `<!doctype html>${html}<script>
-        addEventListener('message', e => {
-          if (e.data === 'jigsmith:glance') document.body.dataset.requested = 'true';
-        });
-        document.dispatchEvent(new Event('jigsmith:glance-ready'));
-      </script>`;
+      const body = observedGlance(html);
       expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
       return page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
     };
@@ -758,3 +793,51 @@ test('a bitmap keeps SVG chart colors and a negative stacking level keeps the na
     await expect(balance.locator('iframe.widget-ready')).toHaveCount(1);
     expect((await sampleCanvas(balance)).ink).toBeGreaterThan(300);
   });
+
+test('a scrolled balance keeps the current value in view', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Balance</p>');
+  const body = observedGlance(`<style>
+    section{overflow:hidden;height:132px}
+    div{height:132px;background:#b53030;color:white;font:bold 30px system-ui;padding:24px}
+    div+div{background:#168044}
+  </style><section><div>Old $12</div><div>Now $420</div></section>
+  <script>document.querySelector('section').scrollTop = 132</script>`);
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  await page.goto('/search');
+  const frame = well.locator('iframe.widget-ready').contentFrame();
+  await expect(frame.locator('body')).toHaveAttribute('data-requested', 'true');
+  await expect(frame.locator('section')).toHaveJSProperty('scrollTop', 132);
+  expect((await sampleCanvas(well)).background).toBe(22);
+  await expect(well.locator('canvas')).toHaveCount(0);
+});
+
+test('a metadata color scheme keeps the native background and text contrast', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const pairs = [];
+  for (const scheme of ['dark', 'light']) {
+    const markup = `<meta name="Color-Scheme" content="${scheme}">
+      <style>body{font:bold 40px system-ui;padding:24px}</style><span>$420</span>`;
+    const cards = [];
+    for (const body of [observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    pairs.push(cards);
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/search');
+    for (const [preview, reference] of pairs) {
+      const frame = preview.locator('iframe.widget-ready');
+      await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+      await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
+      const actual = await sampleCanvas(preview);
+      const native = await sampleCanvas(reference);
+      expect(actual.ink).toBeGreaterThan(300);
+      expect(Math.abs(actual.background - native.background)).toBeLessThan(5);
+      expect(Math.abs(actual.ink - native.ink)).toBeLessThan(250);
+      await expect(frame).toHaveCount(1);
+    }
+  }
+});

@@ -187,8 +187,13 @@ the completion signal from Run Log on both builds and checks that both still
 render every visible frame. There is no new page-level first contentful
 paint on this path.
 
+Use `GALLERY_NAVIGATION=scroll` to scroll all the cards out of view and
+time the scroll back to the top. The benchmark checks for a new access
+request for each visible card, including reused pictures.
+
 ```sh
 BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=return GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs mixed
+BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=scroll GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs saved
 ```
 
 The benchmark uses the mortgage calculator for static cards and Run Log for live cards, half

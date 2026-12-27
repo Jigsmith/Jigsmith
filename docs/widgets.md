@@ -107,9 +107,10 @@ This works for small, self-contained, standards-mode documents, including
 the Run Log, Reading List and Marathon Plan samples. The helper resolves
 colors and text sizes in the actual frame before drawing, including in
 WebKit. Connection-protected glances, materialized themes, external images,
-canvas drawings, animations, generated content, negative stacking levels
-and unsupported layouts keep the original frame. If capture fails or the
-browser cannot transfer the picture, the working frame stays visible.
+canvas drawings, animations, generated content, negative stacking levels,
+scrolled containers and color schemes set by a meta tag keep the original
+frame. If a layout is unsupported, capture fails or the browser cannot
+transfer the picture, the working frame stays visible.
 
 A visit lasts for the current gallery document. Scrolling, filtering and
 switching between gallery spaces can reuse pictures. A new document or a

@@ -44,10 +44,9 @@ function viewport(well) {
     matchMedia('(prefers-color-scheme: dark)').matches, matchMedia('(forced-colors: active)').matches].join('/');
 }
 
-// Called only for fresh, server-selected markup. Re-entering the viewport
-// first gets a new well through the owner/recipient access check.
-export function takePreview(widget) {
-  const { key, node, well } = widget;
+// The node comes from a fresh listing or owner/recipient access check.
+export function takePreview(widget, node = widget.node) {
+  const { key, well } = widget;
   const cached = pictures.get(key);
   if (!cached || key !== previewKey(well)) return;
   forget(key);

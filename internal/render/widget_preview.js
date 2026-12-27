@@ -58,6 +58,8 @@ function galleryPreview(appOrigin, id) {
     const copies = [html, ...html.querySelectorAll('body, body *')];
     let i = 0;
     for (const [el, properties] of byElement) {
+      // Cloning a scroll container would show its first value again.
+      if (el.scrollLeft || el.scrollTop) return;
       const styles = getComputedStyle(el);
       // The image has a different root stacking context. A negative layer
       // can end up behind a background that the document propagated.
@@ -90,11 +92,14 @@ function galleryPreview(appOrigin, id) {
     // external resources, custom elements or a live drawing surface.
     const width = innerWidth, height = innerHeight;
     const scale = Math.min(devicePixelRatio, 2);
-    if (!window.createImageBitmap || !width || !height ||
+    if (!window.createImageBitmap || !width || !height || scrollX || scrollY ||
         width * height * scale * scale > 1024 * 1024 ||
         document.compatMode !== 'CSS1Compat' || document.adoptedStyleSheets.length ||
         document.getAnimations().length ||
-        document.querySelector('canvas, video, audio, img, image, use, iframe, object, embed, input, select, textarea, link, [is], animate, set, foreignObject') ||
+        // Metadata can determine the canvas and ink even while the root's
+        // computed color-scheme still reports normal.
+        document.querySelector('meta[name="color-scheme" i], dialog, [popover], canvas, video, audio, img, image, ' +
+          'use, iframe, object, embed, input, select, textarea, link, [is], animate, animateMotion, animateTransform, set, foreignObject') ||
         matchMedia('(forced-colors: active)').matches) return;
     const elements = document.querySelectorAll('*');
     if (elements.length > 512 || Array.from(elements).some(el => el.localName.includes('-') || el.shadowRoot)) return;

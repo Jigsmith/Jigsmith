@@ -16,8 +16,9 @@ assert(Array.isArray(samples));
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
 const navigation = process.env.GALLERY_NAVIGATION || 'independent';
-assert(['independent', 'repeat', 'return'].includes(navigation));
-const revisit = navigation === 'return';
+assert(['independent', 'repeat', 'return', 'scroll'].includes(navigation));
+const scrollBack = navigation === 'scroll';
+const revisit = navigation === 'return' || scrollBack;
 const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800) };
 const library = await Promise.all(samples.map(async name => {
   const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
@@ -113,9 +114,8 @@ async function fixture(name, port) {
   });
 }
 
-// Switch through a space with no cards. Time from activating the original
-// space through its fresh server response and all visible previews. Count
-// render-origin requests for the visible cards, excluding nearby preloads.
+// Fully unmount the cards, then time a return through a fresh listing or
+// individual viewport checks. Count only requests for the visible cards.
 async function measureReturn(page, name) {
   await page.waitForLoadState('load');
   const initial = await page.evaluateHandle(() => document);
@@ -126,31 +126,55 @@ async function measureReturn(page, name) {
       .filter(w => w.getBoundingClientRect().top < innerHeight)
       .every(w => w.querySelector('canvas, img')));
   }
-  await page.locator('.gallery-spaces [href="/activity"]').click();
-  await page.locator('.activity-feed').waitFor({ state: 'attached' });
-  // Ensure the intermediate space has had a chance to paint on both builds.
+  if (scrollBack) {
+    await page.evaluate(() => {
+      document.body.style.minHeight = (document.body.scrollHeight + innerHeight + 900) + 'px';
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await page.waitForFunction(() => scrollY > 0 && !document.querySelector('[data-gallery-widget] :is(img, canvas, iframe)'));
+  } else {
+    await page.locator('.gallery-spaces [href="/activity"]').click();
+    await page.locator('.activity-feed').waitFor({ state: 'attached' });
+  }
+  // Let the intermediate view paint on both builds.
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const renders = [];
-  const metadata = page.waitForResponse(response =>
-    new URL(response.url()).pathname === gallery && response.request().headers()['hx-request'] === 'true');
+  const renders = [], checks = [];
+  let listing;
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname;
+    if (path === gallery && response.request().headers()['hx-request'] === 'true') {
+      listing = response;
+    } else if (path.endsWith('/widget/open')) {
+      checks.push({ id: path.split('/')[2], response });
+    }
+  });
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/w/')) renders.push(path.split('/')[2]);
   });
   const result = await page.evaluate(path => {
     const start = performance.now();
-    document.querySelector('.gallery-spaces [href="' + path + '"]').click();
+    if (path) document.querySelector('.gallery-spaces [href="' + path + '"]').click();
+    else window.scrollTo(0, 0);
     return window.measureGallery(start);
-  }, gallery);
+  }, scrollBack ? null : gallery);
   assert(!result.error, result.error);
-  assert.equal((await metadata).status(), 200, 'expected a fresh gallery listing');
-  assert(await page.evaluate(first => document === first, initial), 'space switch left the gallery document');
+  assert(await page.evaluate(first => document === first, initial), 'return left the gallery document');
   await initial.dispose();
   const visible = await page.evaluate(() => [...document.querySelectorAll('[data-gallery-widget]')]
     .filter(w => w.getBoundingClientRect().top < innerHeight)
     .map(w => w.closest('.card').dataset.href.split('/')[2]));
   result.renders = renders.filter(id => visible.includes(id)).length;
   assert.equal(result.renders, canReuse ? 0 : result.visible, 'unexpected render requests on return');
+  if (scrollBack) {
+    const checked = checks.filter(({ id }) => visible.includes(id));
+    assert.deepEqual(checked.map(c => c.id).sort(), visible.sort(), 'expected one access check per card');
+    if (canReuse) for (const { response } of checked) {
+      assert.equal(response.status(), 200);
+      assert.equal(response.request().headers()['x-jigsmith-preview'], 'true');
+    }
+    result.checks = checked.length;
+  } else assert.equal(listing?.status(), 200, 'expected a fresh gallery listing');
   return result;
 }
 
@@ -178,7 +202,7 @@ try {
       const expected = name === 'baseline' || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
       if (revisit) {
-        // An in-document space switch has no new navigation or FCP.
+        // An in-document return has no new navigation or FCP.
         assert.equal(result.snapshots, result.visible - result.images - result.renders);
       } else {
         const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
