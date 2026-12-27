@@ -18,6 +18,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	assert.True(t, strings.HasSuffix(key, id))
 	assert.False(t, images.Eligible("widget-image-v1-"+id))
 	assert.False(t, images.Eligible("widget-image-v2-"+id))
+	assert.False(t, images.Eligible("widget-image-v3-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
@@ -43,6 +44,15 @@ func TestWidgetImage(t *testing.T) {
 	assert.Contains(t, string(withCharset), `<meta charset="UTF-8"`)
 	require.NoError(t, xml.Unmarshal(withCharset, new(struct{})))
 
+	// A UTF-8 byte-order mark is consumed before HTML parsing. Passing it
+	// through would place the style in the body ahead of its first child.
+	const firstChild = "<style>span{display:none}span:first-child{display:block}</style><span>Balance</span>"
+	plain, ok := widgetImage([]byte(firstChild))
+	require.True(t, ok)
+	withBOM, ok := widgetImage([]byte("\uFEFF" + firstChild))
+	require.True(t, ok)
+	assert.Equal(t, string(plain), string(withBOM))
+
 	for _, body := range []string{
 		"<style>body{background:#222;color:white}</style>Balance",
 		`<style>.tile{height:100%}</style><section class="tile">Balance</section>`,
@@ -53,7 +63,7 @@ func TestWidgetImage(t *testing.T) {
 	}
 
 	for _, body := range []string{
-		"", "  ", "<!-- empty -->", "<style>p{color:red}</style>",
+		"", "  ", "\uFEFF", "<!-- empty -->", "<style>p{color:red}</style>",
 		`<meta charset="utf-8" name="description">Balance`,
 		`<meta charset="utf-16">Balance`,
 		`<style>html:has(script) .value{color:black}body{color:white}</style><span class="value">Balance</span>`,

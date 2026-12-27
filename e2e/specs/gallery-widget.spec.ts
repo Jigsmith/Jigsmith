@@ -91,10 +91,23 @@ test('read a static glance with its full accessible content inside the original 
   await card.getByRole('link', { name: 'Loan planner' }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(read).toBeFocused({ timeout: 3000 });
+  // The user can reach the button while its preview is above the viewport.
+  const well = card.locator('.card-widget');
+  const clearance = () => well.evaluate(el => el.getBoundingClientRect().top -
+    document.querySelector('.app-header')!.getBoundingClientRect().bottom);
+  await well.evaluate(el => {
+    document.getElementById('gallery-shell')!.style.minHeight = '3000px';
+    const header = document.querySelector('.app-header')!.getBoundingClientRect();
+    window.scrollBy(0, el.getBoundingClientRect().bottom - header.bottom - 8);
+  });
+  await expect(read).toBeInViewport();
+  expect(await clearance()).toBeLessThan(0);
   await page.keyboard.press('Enter');
   const frame = card.locator('iframe.widget-ready');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(card.getByRole('group', { name: 'Loan planner glance' })).toBeFocused();
+  await expect.poll(clearance).toBeGreaterThanOrEqual(0);
+  await expect(well).toBeInViewport({ ratio: 1 });
   await expect(frame).not.toBeFocused();
   await expect(frame).toHaveAttribute('tabindex', '-1');
   await expect(frame.contentFrame().locator('body')).toMatchAriaSnapshot(`
@@ -187,11 +200,11 @@ const frameStyles = [
 for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]] as const) {
   test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, api, artifacts }) => {
     test.setTimeout(90_000);
-    async function addPair(style: string) {
+    async function addPair(style: string, prefix = '') {
       const cards = [];
       for (const script of ['', '<script>void 0</script>']) {
         const { id } = await artifacts.create('<p>Test</p>');
-        const body = `<meta charset="utf-8"><style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
+        const body = `${prefix}<meta charset="utf-8"><style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
         const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
         expect(result.ok()).toBeTruthy();
         cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
@@ -200,6 +213,9 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
     }
     const pairs = [];
     for (const style of styles) pairs.push(await addPair(style));
+    if (renderer === 'image') {
+      pairs.push(await addPair('span{display:none}span:first-child{display:block}', '\uFEFF'));
+    }
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 1280, height: 1350 });

@@ -26,7 +26,7 @@ func WidgetBlobID(id string, body []byte) string {
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v3-"
+const widgetImagePrefix = "widget-image-v4-"
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
@@ -125,6 +125,9 @@ func widgetImage(body []byte) ([]byte, bool) {
 	if len(body) > maxWidgetImageBytes || portableui.SupportsThemes(string(body)) {
 		return nil, false
 	}
+	// A browser consumes the leading UTF-8 signature before HTML parsing.
+	// Treating it as body text can move head elements ahead of the content.
+	body = bytes.TrimPrefix(body, []byte("\uFEFF"))
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, false

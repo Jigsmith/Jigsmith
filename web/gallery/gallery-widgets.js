@@ -1,3 +1,5 @@
+import { focusAndReveal } from './focus-reveal.js';
+
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
 export function initializeGalleryWidgets(root) {
@@ -123,7 +125,7 @@ export function initializeGalleryWidgets(root) {
           well.tabIndex = -1;
           well.setAttribute('role', 'group');
           well.setAttribute('aria-label', node.title);
-          well.focus({ preventScroll: true });
+          focusAndReveal(well);
         }
         button.remove();
       }, { once: true });
