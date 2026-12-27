@@ -154,9 +154,19 @@ export function initializeGalleryWidgets(root) {
   root.addEventListener('htmx:finally:request', refreshFinished);
   visit(root, well => register(well, true));
   if (pending.size) {
-    window.addEventListener('load', loaded);
-    window.addEventListener('scroll', startNearby, { passive: true });
-    window.addEventListener('resize', startNearby);
+    // The user may already have scrolled between parsing the grid and
+    // downloading this controller. Check once after registration so a
+    // slow first preview cannot keep the new viewport waiting for load.
+    const moved = Array.from(pending).some(well => {
+      const box = well.getBoundingClientRect();
+      return box.bottom > 0 && box.top < window.innerHeight;
+    });
+    if (moved) startNearby();
+    else {
+      window.addEventListener('load', loaded);
+      window.addEventListener('scroll', startNearby, { passive: true });
+      window.addEventListener('resize', startNearby);
+    }
   }
   return disconnect;
 

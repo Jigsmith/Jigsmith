@@ -1,6 +1,22 @@
 import type { Locator, Route } from '@playwright/test';
 import { test, expect } from '../fixtures';
 
+// Zero preview nodes can also mean a previous request failed. Wait for
+// the actual exit and let the gallery's observer process that same frame.
+async function scrollAway(well: Locator) {
+  await well.evaluate(element => new Promise<void>(resolve => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) return;
+      observer.disconnect();
+      requestAnimationFrame(() => resolve());
+    }, { rootMargin: '400px 0px' });
+    observer.observe(element);
+    document.body.style.minHeight = '3000px';
+    window.scrollTo(0, 2000);
+  }));
+  await expect(well.locator('img, iframe')).toHaveCount(0);
+}
+
 test('gallery keeps the themed panel until each widget document is ready', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<h1>Running tracker</h1>', 'Running tracker');
   const saved = await api.put(`/api/artifacts/${id}/widget`, {
@@ -18,12 +34,7 @@ test('gallery keeps the themed panel until each widget document is ready', async
     if (initial) {
       await page.goto('/search', { waitUntil: 'domcontentloaded' });
     } else {
-      // Push the card past the gallery's unloading margin, then scroll back.
-      await page.evaluate(() => {
-        document.body.style.minHeight = '3000px';
-        window.scrollTo(0, 2000);
-      });
-      await expect(frame).toHaveCount(0);
+      await scrollAway(well);
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     const route = await pending.promise;
@@ -54,18 +65,11 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
   await page.goto('/search');
   await loaded();
   await expect(image).toHaveAttribute('src', /\/image\?t=/);
-  const leave = async () => {
-    await page.evaluate(() => {
-      document.body.style.minHeight = '3000px';
-      window.scrollTo(0, 2000);
-    });
-    await expect(image).toHaveCount(0);
-  };
-  await leave();
+  await scrollAway(well);
   await page.evaluate(() => window.scrollTo(0, 0));
   await loaded();
   await expect(image).toHaveAttribute('src', /\/widget\/open\?r=/);
-  await leave();
+  await scrollAway(well);
   await save('<p></p><script>document.querySelector("p").textContent = self.origin</script>');
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
@@ -154,6 +158,33 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
   });
 }
 
+test('a percentage height across an auto-height parent keeps the visible balance', async ({ page, api, artifacts }) => {
+  const wells = [];
+  for (const script of ['', '<script>void 0</script>']) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = '<section><div style="height:100%;position:relative;overflow:hidden">' +
+      '<span style="position:absolute;top:40px;left:20px;font:bold 22px system-ui">Balance $1,240</span></div></section>';
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: body + script } })).ok()).toBeTruthy();
+    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.goto('/search');
+  const geometry = [];
+  for (const well of wells) {
+    const frame = well.locator('iframe.widget-ready');
+    await expect(frame).toHaveCount(1);
+    const text = frame.contentFrame().locator('span');
+    await expect(text).toBeInViewport();
+    geometry.push(await text.evaluate(node => ({
+      top: node.getBoundingClientRect().top,
+      height: node.parentElement!.clientHeight,
+    })));
+    expect((await sampleCanvas(well)).ink).toBeGreaterThan(150);
+  }
+  expect(geometry[0]).toEqual(geometry[1]);
+  expect(geometry[0].top).toBe(40);
+  expect(geometry[0].height).toBeGreaterThan(60);
+});
+
 test('root-relative text keeps the frame font metrics and fits the card', async ({ page, api, artifacts }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const cards = [];
@@ -197,6 +228,38 @@ test('initial and swapped image failures retry once during a filtered search', a
   await page.locator('[data-gallery-query]').fill('ledger');
   await expect(frame).toHaveCount(1);
   expect(retries).toBe(2);
+});
+
+test('a scroll before controller startup loads the new viewport before page load', async ({ page, api, artifacts }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  for (let i = 0; i < 8; i++) {
+    const { id } = await artifacts.create('<p>Sample</p>', 'Early scroll ' + i);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Ready</p>' } })).ok()).toBeTruthy();
+  }
+  const scripts = Promise.withResolvers<Route>();
+  const firstImage = Promise.withResolvers<Route>();
+  const [first] = await (await api.get('/api/artifacts')).json();
+  await page.route('**/gallery/controllers.js*', route => scripts.resolve(route), { times: 1 });
+  await page.route(`**/w/${first.id}/image?*`, route => firstImage.resolve(route));
+  await page.goto('/search', { waitUntil: 'commit' });
+  const [controller, image] = await Promise.all([scripts.promise, firstImage.promise]);
+  const cards = page.locator('[data-gallery-widget]');
+  const index = await cards.evaluateAll(wells => wells.findIndex(w => w.getBoundingClientRect().top >= innerHeight));
+  expect(index).toBeGreaterThan(0);
+  const target = cards.nth(index);
+  await target.evaluate(async well => {
+    // Keep the delayed image inside the observation margin. Its response
+    // must still be holding up the load event after this short scroll.
+    window.scrollBy(0, well.getBoundingClientRect().top - innerHeight + 60);
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await expect(target).toBeInViewport();
+  await expect(target.locator('.card-widget-default')).toBeVisible();
+  await controller.continue();
+  await target.locator('img').evaluate((img: HTMLImageElement) => img.decode(), undefined, { timeout: 8000 });
+  expect(await page.evaluate(() => document.readyState)).not.toBe('complete');
+  await image.continue();
+  await page.waitForLoadState('load');
 });
 
 test('the gallery waits to load distant images and live frames on a phone', async ({ page, api, artifacts }) => {
@@ -258,19 +321,14 @@ test('a removed glance can return on the same card without a page reload', async
   await page.goto('/search');
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
   await well.locator('img').evaluate((image: HTMLImageElement) => image.decode());
-  await page.evaluate(() => { document.body.style.minHeight = '3000px'; });
-  const leave = async () => {
-    await page.evaluate(() => window.scrollTo(0, 2000));
-    await expect(well.locator('img, iframe')).toHaveCount(0);
-  };
-  await leave();
+  await scrollAway(well);
   expect((await api.delete(path)).status()).toBe(204);
   const refreshed = page.waitForResponse(res =>
     res.url().endsWith(`/artifacts/${id}/widget/open`) && res.request().headers()['hx-request'] === 'true');
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await refreshed).status()).toBe(204);
   await expect(well.locator('.card-widget-default')).toBeVisible();
-  await leave();
+  await scrollAway(well);
   expect((await api.put(path, { data: { body: '<p>Updated</p><script>void 0</script>' } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   const frame = well.locator('iframe.widget-ready');
@@ -286,14 +344,9 @@ test('a frame can recover after a failed or canceled credential refresh', async 
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
   const frame = well.locator('iframe.widget-ready');
   await expect(frame).toHaveCount(1);
-  await page.evaluate(() => { document.body.style.minHeight = '3000px'; });
-  const leave = async () => {
-    await page.evaluate(() => window.scrollTo(0, 2000));
-    await expect(well.locator('iframe')).toHaveCount(0);
-  };
   const refresh = `**/artifacts/${id}/widget/open`;
   for (const failure of ['network', 'cancel', 'server']) {
-    await leave();
+    await scrollAway(well);
     if (failure === 'network') await page.route(refresh, route => route.abort(), { times: 1 });
     if (failure === 'server') {
       await page.route(refresh, route => route.fulfill({
@@ -308,13 +361,13 @@ test('a frame can recover after a failed or canceled credential refresh', async 
     await expect(well.locator('.card-widget-default')).toBeVisible();
     await expect(page.locator('.frag-error')).toHaveCount(0);
   }
-  await leave();
+  await scrollAway(well);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame.contentFrame().locator('p')).toHaveText('Ready');
 
   // Session expiry must still reload the app through htmx's HX-Refresh.
-  await leave();
+  await scrollAway(well);
   await page.route(refresh, route => route.fulfill({ status: 401, headers: { 'HX-Refresh': 'true' } }), { times: 1 });
   const reloaded = page.waitForEvent('framenavigated', frame => frame === page.mainFrame());
   await page.evaluate(() => window.scrollTo(0, 0));

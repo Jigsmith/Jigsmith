@@ -26,7 +26,7 @@ func WidgetBlobID(id string, body []byte) string {
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v1-"
+const widgetImagePrefix = "widget-image-v2-"
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {

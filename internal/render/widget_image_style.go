@@ -15,7 +15,7 @@ import (
 // at the dimensions set by widgetBaseCSS. A different layout, an ambiguous
 // cascade or document-relative sizing needs the real document instead.
 func widgetImageScheme(doc *html.Node) (string, bool) {
-	var styles imageStyles
+	styles := imageStyles{viewportHeight: viewportHeightSelectors(doc)}
 	for n := range doc.Descendants() {
 		for _, attr := range n.Attr {
 			if rootLength.MatchString(attr.Val) {
@@ -44,14 +44,67 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 }
 
 type imageStyles struct {
-	scheme string
+	scheme         string
+	viewportHeight map[string]bool
 }
 
 var (
 	rootLength       = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
 	nonnegativeStack = regexp.MustCompile(`^(auto|[+]?[0-9]+)$`)
 	solidBackground  = regexp.MustCompile(`^(#[0-9A-Fa-f]{3,8}|[A-Za-z]+)$`)
+	simpleClassName  = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+	hashlessColor    = regexp.MustCompile(`(?i)^[0-9a-f]{3}([0-9a-f]{3})?$`)
 )
+
+// A fragment can resolve a percentage height through an auto-height parent
+// in HTML quirks mode. XHTML stops at that parent. Only trust the host's
+// full-height canvas and classes used exclusively on direct body children.
+func viewportHeightSelectors(doc *html.Node) map[string]bool {
+	selectors := map[string]bool{"html": true, ":root": true, "body": true, "html,body": true, "body,html": true}
+	for n := range doc.Descendants() {
+		for _, attr := range n.Attr {
+			if attr.Key != "class" {
+				continue
+			}
+			for name := range strings.FieldsSeq(attr.Val) {
+				if simpleClassName.MatchString(name) {
+					selector := "." + name
+					direct, seen := selectors[selector]
+					selectors[selector] = n.Parent.Data == "body" && (!seen || direct)
+				}
+			}
+		}
+	}
+	return selectors
+}
+
+// A successful image decode cannot tell the gallery whether quirks-only
+// colors or lengths were dropped. Keep ambiguous values in the document.
+func (s *imageStyles) needsHTMLLayout(selector, property string, values []css.Token) bool {
+	switch property {
+	case "background", "background-color", "color":
+		return len(values) > 0 && hashlessColor.Match(values[0].Data)
+	case "height", "min-height", "max-height", "block-size", "min-block-size", "max-block-size":
+		if !s.viewportHeight[selector] {
+			for _, value := range values {
+				if value.TokenType == css.PercentageToken || value.TokenType == css.FunctionToken {
+					return true
+				}
+			}
+		}
+	case "width", "min-width", "max-width", "top", "right", "bottom", "left", "font-size",
+		"margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+		"padding", "padding-top", "padding-right", "padding-bottom", "padding-left":
+	default:
+		return false
+	}
+	for _, value := range values {
+		if value.TokenType == css.NumberToken && string(value.Data) != "0" {
+			return true
+		}
+	}
+	return false
+}
 
 // CSS parsing is a compatibility check. The response CSP and browser image
 // mode enforce isolation even if the browser interprets CSS differently.
@@ -96,6 +149,9 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 				return false
 			}
 			property := string(data)
+			if s.needsHTMLLayout(selector, property, p.Values()) {
+				return false
+			}
 			// A negative stack level on any descendant can put its text
 			// behind the body background in SVG. Expressions can resolve
 			// to a negative level too. Leave these layouts in a frame.

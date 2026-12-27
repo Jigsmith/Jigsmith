@@ -187,6 +187,7 @@
     visible.forEach(function(template) {
       // The visibility check already excludes offscreen frames.
       template.content.firstElementChild.loading = 'eager';
+      template.parentNode.classList.add('has-frame');
       template.replaceWith(template.content);
     });
   }, { once: true });

@@ -16,7 +16,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	key := WidgetBlobID(id, []byte("<p>Balance</p>"))
 	assert.True(t, images.Eligible(key))
 	assert.True(t, strings.HasSuffix(key, id))
-	assert.False(t, images.Eligible("widget-image-v0-"+id))
+	assert.False(t, images.Eligible("widget-image-v1-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<p class='Value'>Balance</p>")))
@@ -38,6 +38,7 @@ func TestWidgetImage(t *testing.T) {
 
 	for _, body := range []string{
 		"<style>body{background:#222;color:white}</style>Balance",
+		`<style>.tile{height:100%}</style><section class="tile">Balance</section>`,
 		"<style>body{display:flex}.value{position:relative;z-index:2}</style><span class='value'>Balance</span>",
 	} {
 		_, ok := widgetImage([]byte(body))
@@ -54,6 +55,15 @@ func TestWidgetImage(t *testing.T) {
 		`<style>span{display:none}.Value{display:block}</style><span class="value">42</span>`,
 		`<style>span{display:none}#balance{display:block}</style><span id="Balance">42</span>`,
 		`<style>span{display:none}body SPAN{display:block}</style><span>42</span>`,
+		`<section><div style="height:100%;position:relative;overflow:hidden"><span style="position:absolute;top:40px">Balance $1,240</span></div></section>`,
+		`<style>.tile{height:100%}</style><section><div class="tile">Nested</div></section>`,
+		`<style>.tile{height:100%}</style><div class="tile"><div class="tile">Nested</div></div>`,
+		`<style>.tile{height:100%}</style><section><div class="tile">Nested</div></section><div class="tile">Direct</div>`,
+		`<style>.tile{height:calc(100% - 1px)}</style><section><div class="tile">Nested</div></section>`,
+		`<style>.tile{--h:100%;block-size:var(--h)}</style><section><div class="tile">Nested</div></section>`,
+		`<style>body{background:#222;color:fff}</style>Balance`,
+		`<style>span{font-size:40}</style><span>Balance</span>`,
+		`<span style="top:10;position:absolute">Balance</span>`,
 		"<style>body{height:auto;background:#222;color:white}</style>Balance",
 		"<style>html{display:flex}body{background:#222;color:white}</style>Balance",
 		"<style>:root{display:grid}</style>Balance",

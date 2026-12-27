@@ -7,7 +7,7 @@ import { loadPageScript } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WIDGETS_JS = path.join(here, "../../internal/api/assets/gallery/gallery-widgets.js");
 
-async function loadWidgets({ intersection = true, framesOnly = false, deferred = false } = {}) {
+async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false } = {}) {
   let visibility;
   let removals;
   class IntersectionObserver {
@@ -33,6 +33,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
     clearTimeout(callback) { timers.delete(callback); },
   });
   page.window.htmx = { process() {} };
+  page.window.innerHeight = 800;
   page.document.documentElement = { dataset: framesOnly ? { widgetFramesOnly: "" } : {} };
   const root = page.byId("gallery");
   root.isConnected = true;
@@ -45,8 +46,9 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
     const well = page.byId(`well-${widgets.length}`);
     const frame = page.byId(`frame-${widgets.length}`);
     well.isConnected = true;
+    well.getBoundingClientRect = () => scrolled ? { top: 740, bottom: 872 } : { top: 1500, bottom: 1632 };
     well.dataset.widgetReload = `/artifacts/widget-${widgets.length}/widget/open`;
-    well.classList.add("has-frame");
+    if (!deferred) well.classList.add("has-frame");
     well.matches = (selector) => selector === "[data-gallery-widget]";
     let template = deferred ? {
       content: { firstElementChild: frame },
@@ -221,6 +223,15 @@ test("incompatible browsers request a frame only as the card approaches", async 
   assert.deepEqual(image.events, []);
   page.intersect(image, true);
   assert.deepEqual(image.events, ["refresh"]);
+});
+
+test("scrolling before controller connection cannot leave the new viewport deferred", async () => {
+  const page = await loadWidgets({ deferred: true, scrolled: true });
+  assert.ok(page.visibility.observed.has(page.first.well));
+  assert.equal(page.first.well.classList.contains("has-frame"), false);
+  page.intersect(page.first, true);
+  assert.equal(page.first.well.classList.contains("has-frame"), true);
+  assert.deepEqual(page.first.events, ["mount"]);
 });
 
 test("scrolling before load immediately starts observing nearby cards", async () => {

@@ -60,8 +60,10 @@ The renderer checks CSS for differences between a document and an image.
 Glances with nested rules, `:scope`, root-relative units, conditional color
 schemes or negative or computed stacking levels use frames. Selectors, classes
 and IDs must be lowercase for images because HTML fragments can match names
-case-insensitively. The renderer
-also keeps a frame if CSS can change the size or coverage of the HTML or
+case-insensitively. The renderer keeps ambiguous colors, unitless lengths
+and percentage heights inside a frame. It accepts percentage heights on
+the document canvas and classes used only on direct children of the body.
+It also keeps a frame if CSS can change the size or coverage of the HTML or
 body background, or if it cannot determine how the styles apply.
 WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
@@ -74,8 +76,9 @@ eligibility from the regular frame render and remembers up to 4,096 blob IDs
 in memory. After a restart or eviction those older glances use a frame once
 more. Listing cards never reads blobs to determine eligibility.
 
-The gallery keeps previews in inert templates until layout identifies the
-visible cards. It starts those previews as soon as the grid has been parsed.
+The gallery shows the monogram while each preview waits in an inert template.
+It starts visible previews as soon as the grid has been parsed and checks
+again when the controller connects in case the viewport has moved.
 The controller gives the first screen 300 ms after page load before
 preloading nearby cards. Scrolling or resizing starts that work immediately.
 Distant cards retain their monograms.
