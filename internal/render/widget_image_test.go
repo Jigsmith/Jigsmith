@@ -23,6 +23,7 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	assert.False(t, images.Eligible("widget-image-v5-"+id))
 	assert.False(t, images.Eligible("widget-image-v6-"+id))
 	assert.False(t, images.Eligible("widget-image-v7-"+id))
+	assert.False(t, images.Eligible("widget-image-v8-"+id))
 	assert.False(t, images.Eligible(id))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><p class='Value'>Balance</p>")))
@@ -109,6 +110,10 @@ func TestWidgetImage(t *testing.T) {
 		`<style>span{display:none}.Value{display:block}</style><span class="value">42</span>`,
 		`<style>span{display:none}#balance{display:block}</style><span id="Balance">42</span>`,
 		`<style>span{display:none}body SPAN{display:block}</style><span>42</span>`,
+		`<html lang="en-US"><style>[lang="en-us"] .value{color:white}</style><div class="value">42</div></html>`,
+		`<html dir="RTL"><style>[dir="rtl"] .value{color:white}</style><div class="value">42</div></html>`,
+		`<style>span:lang(en){color:white}</style><span>42</span>`,
+		`<style>span:dir(rtl){color:white}</style><span>42</span>`,
 		"<style>body{height:auto;background:#222;color:white}</style>Balance",
 		"<style>html{display:flex}body{background:#222;color:white}</style>Balance",
 		"<style>:root{display:grid}</style>Balance",

@@ -91,9 +91,10 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 			}
 			inRule = true
 			selector = cssText(p.Values())
-			// Relational selectors can depend on the frame preamble,
-			// including the scripts we intentionally omit from images.
-			if selector != strings.ToLower(selector) || strings.Contains(selector, ":has(") {
+			// :has() can depend on the frame preamble. HTML also matches
+			// attributes like lang and dir differently from XHTML.
+			if selector != strings.ToLower(selector) || strings.Contains(selector, "[") ||
+				strings.Contains(selector, ":has(") || strings.Contains(selector, ":lang(") || strings.Contains(selector, ":dir(") {
 				return false
 			}
 			canvas = mayStyleCanvas(p.Values())

@@ -1087,3 +1087,72 @@ test('a value drawn with a shadow stays readable', { tag: '@picture' }, async ({
     await expect(frame).toHaveCount(1);
   }
 });
+
+test('HTML attribute selectors keep the visible value in its original document', async ({ page, api, artifacts }) => {
+  const pairs = [];
+  for (const [name, value] of [['dir', 'RTL'], ['lang', 'en-US']]) {
+    const cards = [];
+    for (const script of ['', '<script>void 0</script>']) {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      const body = `<!doctype html><html ${name}="${value}"><style>
+        body{background:#222;color:#222;font:24px/40px monospace;padding:24px}
+        [${name}="${value.toLowerCase()}"] .value{color:white}
+      </style><div class="value">$1,240</div>${script}</html>`;
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    pairs.push({ preview: cards[0], reference: cards[1], image: false });
+  }
+  await page.goto('/search');
+  for (const pair of pairs) await expectVisibleBalance(pair);
+});
+
+test('truncating a long label keeps the balance visible underneath', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const pairs = [];
+  const longLabel = 'Pending transfers and deposits '.repeat(8);
+  for (const [label, competingDisplay] of [['Checking', false], [longLabel, false], [longLabel, true]] as const) {
+    const markup = `<style>
+      body{background:#222;color:white;padding:20px;font:24px/32px monospace}
+      ${competingDisplay ? 'div{display:block}' : ''}
+      .label{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+        overflow:hidden;font:16px/19px monospace;color:#888}
+    </style><div class="label">${label}</div><div>$1,240</div>`;
+    const cards = [];
+    for (const body of [observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    pairs.push({ cards, competingDisplay });
+  }
+  await page.goto('/search');
+  for (const { cards: [preview, reference], competingDisplay } of pairs) {
+    await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
+    if (competingDisplay) {
+      const frame = preview.locator('iframe.widget-ready');
+      await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+    } else {
+      await expect(preview.locator('canvas')).toBeVisible();
+    }
+    const native = await sampleCanvas(reference);
+    const painted = await sampleCanvas(preview);
+    expect(native.ink).toBeGreaterThan(150);
+    expect(Math.abs(painted.ink / native.ink - 1)).toBeLessThan(0.10);
+  }
+});
+
+test('Studio keeps its compact heading and centers the refresh button', async ({ page }) => {
+  await page.goto('/search');
+  await page.evaluate(() => document.documentElement.dataset.galleryTheme = 'studio');
+  const button = page.getByRole('button', { name: 'Refresh gallery' });
+  await expect(button).toBeVisible();
+  const heading = page.locator('.gallery-heading');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    const title = (await heading.boundingBox())!;
+    const icon = (await button.boundingBox())!;
+    const search = (await page.locator('.gallery-page-search').boundingBox())!;
+    expect(Math.abs(title.y + title.height / 2 - icon.y - icon.height / 2)).toBeLessThan(1);
+    expect(search.y - title.y - title.height).toBeCloseTo(12);
+  }
+});

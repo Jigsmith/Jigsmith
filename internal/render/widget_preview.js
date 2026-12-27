@@ -36,6 +36,11 @@ function galleryPreview(appOrigin, id) {
     }).catch(() => port.postMessage(null));
   }
 
+  function includeStyle(target, style) {
+    for (const name of style) target.properties.add(name);
+    if (style.display) target.displays.add(style.display);
+  }
+
   // Only ask for properties the author or the base stylesheet actually
   // sets. Copy their resolved values in this viewport. Replaying selectors
   // in a different document can change :root, inheritance and media queries.
@@ -50,8 +55,8 @@ function galleryPreview(appOrigin, id) {
       if (!(rule instanceof CSSStyleRule) || rule.cssRules?.length || rule.style.content ||
           /::(?!(before|after)\b)|:(first-letter|first-line)\b/i.test(rule.selectorText)) return false;
       for (const el of document.querySelectorAll(rule.selectorText)) {
-        const properties = byElement.get(el);
-        if (properties) for (const name of rule.style) properties.add(name);
+        const target = byElement.get(el);
+        if (target) includeStyle(target, rule.style);
       }
     }
     return true;
@@ -80,16 +85,29 @@ function galleryPreview(appOrigin, id) {
 
   function snapshot() {
     const byElement = new Map();
-    for (const el of document.querySelectorAll('html, body, body *')) byElement.set(el, new Set(el.style));
+    for (const el of document.querySelectorAll('html, body, body *')) {
+      const target = { properties: new Set(), displays: new Set() };
+      includeStyle(target, el.style);
+      byElement.set(el, target);
+    }
     for (const sheet of document.styleSheets) {
       if (sheet.disabled || (sheet.media.length && !matchMedia(sheet.media.mediaText).matches)) continue;
       if (!collectProperties(sheet.cssRules, byElement)) return;
     }
-    for (const [el, properties] of byElement) {
+    for (const [el, target] of byElement) {
+      const { properties, displays } = target;
       // Cloning a scroll container would show its first value again.
       if (el.scrollLeft || el.scrollTop) return;
       const styles = getComputedStyle(el);
       if ((el === document.documentElement || el === document.body) && !fillsCanvas(el, styles, properties)) return;
+      // A clamped -webkit-box can report display:flow-root. Replaying
+      // that value would push subsequent content off the card. Preserve
+      // both the line count and an unambiguous authored display.
+      const clamp = styles.getPropertyValue('-webkit-line-clamp');
+      if (clamp && clamp !== 'none') {
+        if (!/^[1-9][0-9]*$/.test(clamp) || displays.size !== 1 || !displays.has('-webkit-box')) return;
+        target.clamp = clamp;
+      }
       // A percentage translation needs the laid-out box to resolve its
       // matrix. Without a query container, cqw/cqh fall back to the
       // viewport and can change text sizes throughout the subtree.
@@ -117,7 +135,7 @@ function galleryPreview(appOrigin, id) {
       document.adoptedStyleSheets = [sheet];
       if (getComputedStyle(document.documentElement).display !== 'none') return;
       // fillsCanvas verified that the original root was a block.
-      byElement.get(document.documentElement).delete('display');
+      byElement.get(document.documentElement).properties.delete('display');
       return copyStyles(byElement);
     } finally {
       document.adoptedStyleSheets = [];
@@ -131,7 +149,7 @@ function galleryPreview(appOrigin, id) {
     const html = doc.importNode(document.documentElement, true);
     const copies = [html, ...html.querySelectorAll('body, body *')];
     let i = 0;
-    for (const [el, properties] of byElement) {
+    for (const [el, { properties, clamp }] of byElement) {
       const styles = getComputedStyle(el);
       const copy = copies[i++];
       // Unitless line heights are inherited as ratios. Sizes in vw/vh can
@@ -157,6 +175,11 @@ function galleryPreview(appOrigin, id) {
       copy.removeAttribute('style');
       for (const property of properties) {
         copy.style.setProperty(property, styles.getPropertyValue(property));
+      }
+      if (clamp) {
+        // WebKit serializes the property as "line-clamp: 2 -webkit-legacy",
+        // which its image parser does not apply. Keep the original syntax.
+        copy.setAttribute('style', copy.style.cssText + ';display:-webkit-box;-webkit-line-clamp:' + clamp);
       }
     }
     html.querySelectorAll('script, style, noscript, base, meta').forEach(node => node.remove());

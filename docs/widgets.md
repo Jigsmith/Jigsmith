@@ -64,9 +64,10 @@ heights. Converting them to XHTML can push a value off the bottom of a card.
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances also keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
-Glances with nested rules, `:scope`, `:has()`, root-relative units, conditional color
-schemes or negative or computed stacking levels use frames. The image
-renderer accepts only lowercase selectors, classes and IDs.
+Glances with nested rules, attribute selectors, `:scope`, `:has()`, `:lang()`,
+`:dir()`, root-relative units, conditional color schemes or negative or
+computed stacking levels use frames. The image renderer accepts only
+lowercase selectors, classes and IDs.
 An image can report a different screen resolution or input device. Only
 simple light or dark color scheme queries and minimum or maximum card
 heights in pixels are supported in `@media` rules or `media` attributes.
@@ -113,7 +114,9 @@ colors and text sizes in the actual frame before drawing, including in
 WebKit. After checking the visible layout, it reads sizing rules with layout
 temporarily disabled inside the guest. It restores layout in the same
 script task, before the next paint. This lets flex and grid layouts apply
-their sizing rules once when drawing the picture.
+their sizing rules once when drawing the picture. For truncated labels, the
+helper preserves the line limit and the original `display:-webkit-box`.
+Competing display rules on a clamped label keep the original frame.
 
 The helper accepts simple text, containers and SVG shapes. The
 document and body must fill the card with a solid or transparent background.
