@@ -57,6 +57,27 @@ function galleryPreview(appOrigin, id) {
     return true;
   }
 
+  // A document propagates the root or body background to the entire
+  // viewport. An image paints each element's own box. Only accept simple,
+  // full-size boxes with a uniform background. Clipping, masks, transforms
+  // or rounded corners can otherwise remove the backing behind a value.
+  function fillsCanvas(el, styles, properties) {
+    const box = el.getBoundingClientRect();
+    if (box.x || box.y || Math.abs(box.width - innerWidth) >= 1 || Math.abs(box.height - innerHeight) >= 1 ||
+        styles.backgroundImage !== 'none' || styles.backgroundClip !== 'border-box' ||
+        styles.boxSizing !== 'border-box' || styles.overflowX !== 'hidden' || styles.overflowY !== 'hidden' ||
+        !['static', 'relative'].includes(styles.position)) return false;
+    if (styles.display !== 'block' && (el !== document.body || !['flex', 'grid'].includes(styles.display))) return false;
+    const simple = new Set(['box-sizing', 'color', 'color-scheme', 'display', 'height', 'width', 'position',
+      'line-height', 'letter-spacing', 'white-space', 'white-space-collapse', 'text-wrap-mode', 'text-align',
+      'text-transform', '-webkit-font-smoothing']);
+    for (const property of properties) {
+      if (property.startsWith('--') || /^(background|font|margin|padding|overflow)-/.test(property)) continue;
+      if (!simple.has(property)) return false;
+    }
+    return true;
+  }
+
   function snapshot() {
     const byElement = new Map();
     for (const el of document.querySelectorAll('html, body, body *')) byElement.set(el, new Set(el.style));
@@ -74,6 +95,7 @@ function galleryPreview(appOrigin, id) {
       // Cloning a scroll container would show its first value again.
       if (el.scrollLeft || el.scrollTop) return;
       const styles = getComputedStyle(el);
+      if ((el === document.documentElement || el === document.body) && !fillsCanvas(el, styles, properties)) return;
       // The image has a different root stacking context. A negative layer
       // can end up behind a background that the document propagated.
       if (Number(styles.zIndex) < 0) return;
@@ -86,11 +108,15 @@ function galleryPreview(appOrigin, id) {
       // stylesheet. Resolve them on the original element before removing it.
       if (el instanceof SVGElement) {
         for (const { name, value } of el.attributes) {
-          // Text positions such as x="18rem" are attributes, not always
-          // CSS properties. The image has a different root font size.
-          if (/[0-9.]r(em|ex|cap|ch|ic|lh)\b/i.test(value)) return;
+          // SVG coordinates may be attributes with no computed CSS
+          // equivalent. Keep lengths tied to font metrics, viewport or
+          // container size in their original coordinate system.
+          if (/[0-9.](?:r?(?:em|ex|cap|ch|ic|lh)|(?:[sdl]?v|cq)(?:w|h|i|b|min|max))\b/i.test(value)) return;
           if (name === 'style' || !/var\(/i.test(value)) continue;
-          if (!styles.getPropertyValue(name)) return;
+          // Paint attributes have a computed CSS value. Geometry such
+          // as x on a text node can return a default unrelated to the
+          // displayed position, so never infer it from CSS.
+          if (!['color', 'fill', 'stroke'].includes(name) || !styles.getPropertyValue(name)) return;
           properties.add(name);
         }
       }
@@ -125,15 +151,10 @@ function galleryPreview(appOrigin, id) {
       if (!supported.has(el.localName) || el.shadowRoot) return;
     }
 
-    // HTML propagates its background to the document canvas. In the
-    // picture it paints only its own box, so both boxes must fill the card.
-    for (const el of [document.documentElement, document.body]) {
-      const box = el.getBoundingClientRect();
-      if (box.x || box.y || Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1) return;
-    }
     const html = snapshot();
     if (!html) return;
-    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    const scheme = getComputedStyle(document.documentElement).colorScheme.split(/\s+/);
+    if (scheme.some(word => !['normal', 'only', 'light', 'dark'].includes(word))) return;
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     const ink = scheme.includes('dark') && (dark || !scheme.includes('light')) ? 'dark' : 'light';
     html.style.colorScheme = ink;

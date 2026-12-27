@@ -107,12 +107,17 @@ no permission and has no effect in the editor or on a public embed.
 This works for small, self-contained, standards-mode documents, including
 the Run Log, Reading List and Marathon Plan samples. The helper resolves
 colors and text sizes in the actual frame before drawing, including in
-WebKit. Connection-protected glances, materialized themes, external images,
-canvas drawings, animations, generated content, negative stacking levels,
-scrolled containers, shadow trees, SVG attributes with root-relative
-lengths and color schemes set by a meta tag keep the original frame. If a
-layout is unsupported, capture fails or the browser cannot transfer the
-picture, the working frame stays visible.
+WebKit. The helper accepts simple text, containers and SVG shapes. The
+document and body must fill the card with a solid or transparent background.
+The gallery keeps the frame if either box uses clipping, a mask or a
+transform, or if a length in an SVG attribute depends on the font, viewport
+or container.
+
+Connection-protected glances, materialized themes, external images, canvas
+drawings, animations, generated content, negative stacking levels, scrolled
+containers, shadow trees and color schemes set by a meta tag also keep the
+original frame. If a layout is unsupported, capture fails or the browser
+cannot transfer the picture, the working frame stays visible.
 
 A visit lasts for the current gallery document. Scrolling, filtering and
 switching between gallery spaces can reuse pictures. A new document or a

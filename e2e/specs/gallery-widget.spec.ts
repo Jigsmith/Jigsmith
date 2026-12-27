@@ -157,10 +157,10 @@ test('reading a glance can retry and a delayed document leaves keyboard focus al
   await expect(link).toBeFocused();
 });
 
-async function sampleCanvas(card: Locator) {
+async function sampleCanvas(card: Locator, bottom?: number) {
   // Compare the painted pixels, excluding borders and rounded corners.
   const png = await card.screenshot();
-  return card.page().evaluate(async data => {
+  return card.page().evaluate(async ({ data, bottom }) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + data;
     await img.decode();
@@ -170,7 +170,8 @@ async function sampleCanvas(card: Locator) {
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(img, 0, 0);
     const width = img.width - 30;
-    const pixels = ctx.getImageData(15, 15, width, img.height - 30).data;
+    const end = bottom ? Math.round(bottom * devicePixelRatio) : img.height - 15;
+    const pixels = ctx.getImageData(15, 15, width, end - 15).data;
     const background = pixels[0];
     let coverage = 0, ink = 0;
     for (let i = 0; i < pixels.length; i += 4) {
@@ -179,7 +180,7 @@ async function sampleCanvas(card: Locator) {
       if (delta > 150) ink++;
     }
     return { background, coverage, ink };
-  }, png.toString('base64'));
+  }, { data: png.toString('base64'), bottom });
 }
 
 // Keep each group below the gallery's 24-card page size. The second
@@ -842,10 +843,10 @@ test('a metadata color scheme keeps the native background and text contrast', { 
   }
 });
 
-test('root-relative SVG text and pixel coordinates show the same balance', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('relative SVG text positions preserve the same balance as pixel coordinates', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const wells = [];
   await page.setViewportSize({ width: 1280, height: 800 });
-  for (const coordinates of ['x="18rem" y="6rem"', 'x="180" y="60"']) {
+  for (const coordinates of ['x="18rem" y="6rem"', 'x="180" y="50vh"', 'x="180" y="60"']) {
     const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<style>html{font-size:10px}body{background:#222}</style>
       <svg width="100%" height="120">
@@ -855,14 +856,45 @@ test('root-relative SVG text and pixel coordinates show the same balance', { tag
     wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
   }
   await page.goto('/search');
-  const [relative, pixels] = wells;
-  const frame = relative.locator('iframe.widget-ready');
-  await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+  const [root, viewport, pixels] = wells;
   await expect(pixels.locator('canvas')).toBeVisible();
-  const native = await sampleCanvas(relative);
   const picture = await sampleCanvas(pixels);
-  expect(native.ink).toBeGreaterThan(150);
   expect(picture.ink).toBeGreaterThan(150);
+  for (const relative of [root, viewport]) {
+    const frame = relative.locator('iframe.widget-ready');
+    await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+    const native = await sampleCanvas(relative);
+    expect(native.ink).toBeGreaterThan(150);
+    expect(Math.abs(picture.ink / native.ink - 1)).toBeLessThan(0.20);
+    await expect(frame).toHaveCount(1);
+  }
+});
+
+test('a clipped document background keeps the balance readable above its content box', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+  const wells = [];
+  for (const clip of ['content-box', 'border-box']) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = observedGlance(`<style>
+      body{background:#222;color:white;font:28px/32px system-ui;padding:42px;background-clip:${clip}}
+      span{position:absolute;top:8px;left:28px}
+    </style><span>$420</span>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/search');
+  const [clipped, ordinary] = wells;
+  await expect(ordinary.locator('canvas')).toBeVisible();
+  const frame = clipped.locator('iframe.widget-ready');
+  await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+  // Only sample the band above the padding. The dark rectangle below it
+  // could otherwise be mistaken for text against a white background.
+  const native = await sampleCanvas(clipped, 40);
+  const picture = await sampleCanvas(ordinary, 40);
+  for (const band of [native, picture]) {
+    expect(band.background).toBe(34);
+    expect(band.ink).toBeGreaterThan(120);
+  }
   expect(Math.abs(picture.ink / native.ink - 1)).toBeLessThan(0.20);
   await expect(frame).toHaveCount(1);
 });
