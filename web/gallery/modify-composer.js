@@ -80,6 +80,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let sending = false;
   let notice = '';
   let voiceNotice = '';
+  let unseenNotice = '';         // a notice the page already shows elsewhere
   let sendWindow = null;
   let sentListeners = [];
   let captionState = { listening: false, target: null, text: '', level: 0 };
@@ -255,9 +256,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       clearWords(submitted);
       draftId = nextDraftId();
       notice = '';   // the queue card over the bar says it is waiting
-    } else if (result?.announced) {
-      notice = '';
     } else {
+      // A refusal shown elsewhere on the page is still spoken here: nothing
+      // else that is announced changes while the person is on this surface.
+      unseenNotice = result?.announced ? result.message : '';
       notice = result?.message || (result?.kind === 'held'
         ? msg("modify.composer.heldUntilYouReviewItYour")
         : msg("modify.sendFailed"));
@@ -549,6 +551,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // may read the same sentence again on every keystroke.
     const line = sending ? msg("modify.sending") : (notice || hint(snapshot));
     if (status && status.textContent !== line) status.textContent = line;
+    status?.classList.toggle('sr-only', line !== '' && line === unseenNotice);
     renderCaption();
   }
 

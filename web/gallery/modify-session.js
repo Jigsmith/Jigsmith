@@ -797,9 +797,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     startupFailure = error?.message || startupFailure;
     keyRefused = error?.status === 412;
     // A retry that is refused for the key again moves the line, not adds one.
-    if (keyRefused) keyRefusal?.remove();
+    if (keyRefused) dropKeyRefusal();
     const line = transcript.addError(startupFailure);
-    if (keyRefused) keyRefusal = line?.node;
+    if (keyRefused) keyRefusal = line;
     return startupFailure;
   }
 
@@ -821,7 +821,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed) return;
     if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
     if (ui.workspace) ui.workspace.hidden = !needed;
-    if (!needed) keyRefusal?.remove();
+    if (!needed) dropKeyRefusal();
+  }
+
+  function dropKeyRefusal() {
+    if (keyRefusal) transcript.remove(keyRefusal);
+    keyRefusal = null;
   }
 
   // A key can be saved in another tab, or before Back restores this page.

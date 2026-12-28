@@ -427,6 +427,11 @@
 	line-height: var(--line-helper);
 }
 
+#modify-draft-status.sr-only {
+	padding: 0;
+	box-shadow: none;
+}
+
 #modify-draft-status:empty,
 #modify-voice-disclosure[hidden] {
 	display: none;
