@@ -48,7 +48,6 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
     const frame = page.byId(`frame-${widgets.length}`);
     well.isConnected = true;
     well.getBoundingClientRect = () => scrolled ? { top: 740, bottom: 872 } : { top: 1500, bottom: 1632 };
-    well.dataset.widgetReload = `/artifacts/widget-${widgets.length}/widget/open`;
     if (!deferred) well.classList.add("has-frame");
     well.matches = (selector) => selector === "[data-gallery-widget]";
     let template = deferred ? {
@@ -205,15 +204,16 @@ test("deferred widgets mount without IntersectionObserver", async () => {
   assert.equal(image.frame.parentNode, image.well);
 });
 
-test("detaching a preview image releases its source before the next request", async () => {
+test("a detached image releases its source and requests a fresh well on return", async () => {
   const page = await loadWidgets();
   const image = page.addWidget({ image: true });
   await page.process(image);
   page.intersect(image, false);
   assert.equal(image.frame.src, "");
   page.intersect(image, true);
-  assert.ok(image.frame.src.startsWith(image.well.dataset.widgetReload + "?r="));
-  assert.deepEqual(image.events, ["dispose", "mount"]);
+  assert.equal(image.frame.src, "");
+  assert.equal(image.frame.parentNode, null);
+  assert.deepEqual(image.events, ["dispose", "refresh"]);
 });
 
 test("incompatible browsers request a frame only as the card approaches", async () => {

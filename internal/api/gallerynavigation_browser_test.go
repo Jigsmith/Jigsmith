@@ -187,12 +187,12 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 			// current sandbox. Resolve the well again after the swap.
 			run(`window.sharedWidget = () => document.querySelector('.card-by').closest('.card').querySelector('[data-gallery-widget]')`)
 			poll(`sharedWidget()?.querySelector('iframe.widget-ready')`)
-			check(`sharedWidget().dataset.widgetReload.includes('/widget/viewer/open')`)
+			check(`sharedWidget().getAttribute('hx-get').includes('/widget/viewer/open')`)
 			run(`performance.clearResourceTimings(); sharedWidget().style.marginTop='2000px'`)
 			poll(`!sharedWidget().querySelector('iframe')`)
 			run(`sharedWidget().style.marginTop=''`)
 			poll(`sharedWidget()?.querySelector('iframe.widget-ready')`)
-			check(`performance.getEntriesByName(new URL(sharedWidget().dataset.widgetReload, location.href).href).some(e => e.initiatorType === 'fetch')`)
+			check(`performance.getEntriesByName(new URL(sharedWidget().getAttribute('hx-get'), location.href).href).some(e => e.initiatorType === 'fetch')`)
 			check(`sharedWidget().querySelector('iframe').getAttribute('sandbox') === 'allow-scripts'`)
 			check(`document===original.document && document.querySelector('header')===original.header && document.querySelector('[data-clerk-target="mount"] button')===original.button && clerkCalls.mount===1 && clerkCalls.unmount===0 && document.documentElement.scrollWidth<=innerWidth`)
 

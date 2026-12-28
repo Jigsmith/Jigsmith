@@ -58,10 +58,9 @@ export function initializeGalleryWidgets(root) {
       node.dispatchEvent(new Event('jigsmith:widget-dispose'));
       node.remove();
       if (node.tagName === 'IMG' && !kept) node.removeAttribute('src');
-      if (widget.key) widget.node = null;
     }
+    widget.node = null;
     well.classList.remove('has-frame', 'widget-failed');
-    widget.reload = true;
   }
 
   function restore(widget, node) {
@@ -75,17 +74,13 @@ export function initializeGalleryWidgets(root) {
   }
 
   function mount(widget) {
-    const { well, node, key } = widget;
+    const { well, node } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
-    if (widget.fallback || (widget.reload && (key || node?.tagName !== 'IMG'))) {
+    if (widget.fallback || !node) {
       refresh(widget);
       return;
     }
     if (restore(widget, node)) return;
-    if (widget.reload) {
-      // Images can renew through their destination-checked redirect.
-      node.src = well.dataset.widgetReload + '?r=' + performance.now();
-    }
     well.classList.add('has-frame');
     well.append(node);
     node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
@@ -239,7 +234,7 @@ export function initializeGalleryWidgets(root) {
     // from an inert template have not made a request yet.
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
-      well, node, reload: !node, refreshing: false,
+      well, node, refreshing: false,
       key: framesOnly ? '' : previewKey(well),
       fallback: image && (framesOnly || failed),
     };

@@ -53,23 +53,20 @@ func (ro *Router) widgetAvailable(w http.ResponseWriter, r *http.Request, a *sto
 }
 
 func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store.Artifact, urls renderURLs) {
-	image := r.Header.Get("Sec-Fetch-Dest") == "image"
+	// Images load only from the render origin. Re-entry always requests
+	// a fresh well so the app can choose the current sandbox.
+	if r.Header.Get("Sec-Fetch-Dest") == "image" {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	partial := r.Header.Get("HX-Request") == "true"
 	// Only a normal return to the viewport asks to reuse a preview. A
 	// reader or a decode error always gets the full accessible document.
 	var view widgetView
-	if image || (partial && r.Header.Get("X-Jigsmith-Preview") == "true") {
+	if partial && r.Header.Get("X-Jigsmith-Preview") == "true" {
 		view = newGalleryWidgetView(a, urls)
 	} else {
 		view = newWidgetView(a, urls)
-	}
-	if image {
-		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || !view.Image {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		http.Redirect(w, r, view.URL, http.StatusFound)
-		return
 	}
 	// A returning frame or failed image may need a different wrapper now.
 	// Return current markup and the reuse key together. An old key from

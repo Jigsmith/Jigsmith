@@ -124,28 +124,39 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	assert.NotContains(t, result.Body.String(), recipientState)
 	assert.NotContains(t, result.Body.String(), ownerOneState)
 
-	refresh := func(site string) *httptest.ResponseRecorder {
+	refresh := func(site, dest string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/artifacts/"+in.granted+"/widget/viewer/open", nil)
 		req.AddCookie(in.cookieTwo)
-		req.Header.Set("Sec-Fetch-Dest", "image")
+		req.Header.Set("Sec-Fetch-Dest", dest)
 		req.Header.Set("Sec-Fetch-Site", site)
+		if dest == "empty" {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("X-Jigsmith-Preview", "true")
+		}
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, req)
 		return w
 	}
-	assert.Equal(t, 403, refresh("cross-site").Code)
-	w := refresh("same-origin")
-	require.Equal(t, 302, w.Code)
+	for _, site := range []string{"same-origin", "cross-site"} {
+		denied := refresh(site, "image")
+		assert.Equal(t, http.StatusForbidden, denied.Code)
+		assert.Empty(t, denied.Header().Get("Location"))
+	}
+	assert.Equal(t, http.StatusForbidden, refresh("cross-site", "empty").Code)
+	w := refresh("same-origin", "empty")
+	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
-	location, err := w.Result().Location()
-	require.NoError(t, err)
-	assert.Equal(t, "/w/"+in.granted+"/image", location.Path)
-	claims, err := ro.tokens.Verify(location.Query().Get(rendertoken.Param), rendertoken.WidgetImageScope(in.granted))
+	assert.Contains(t, w.Body.String(), `hx-get="/artifacts/`+in.granted+`/widget/viewer/open"`)
+	assert.Contains(t, w.Body.String(), "data-widget-key")
+	renewed := renderCredentialsIn(w.Body.String())
+	require.Len(t, renewed, 1)
+	require.Equal(t, image.scope(), renewed[0].scope())
+	claims, err := ro.tokens.Verify(renewed[0].token, image.scope())
 	require.NoError(t, err)
 	assert.Equal(t, in.ownerOne, claims.OwnerID)
 	assert.Equal(t, in.ownerTwo, claims.ViewerID)
 	require.NoError(t, ro.cfg.Store.DeleteGrant(context.Background(), in.ownerOne, in.granted, in.ownerTwo))
-	assert.Equal(t, 404, refresh("same-origin").Code)
+	assert.Equal(t, http.StatusNotFound, refresh("same-origin", "empty").Code)
 }
 
 func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {

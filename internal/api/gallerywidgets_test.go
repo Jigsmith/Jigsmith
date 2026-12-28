@@ -28,7 +28,7 @@ func TestGalleryWidgetReloadMintsAFreshCredential(t *testing.T) {
 	assert.Equal(t, http.StatusOK, renderGet(t, ro, strings.TrimPrefix(location, "http://render.test")).Code)
 
 	gallery := getPage(t, ro, "/search")
-	assert.Contains(t, gallery, `data-gallery-widget data-widget-reload="/artifacts/`+id+`/widget/open"`)
+	assert.Contains(t, gallery, `data-gallery-widget hx-get="/artifacts/`+id+`/widget/open"`)
 	assert.NotContains(t, getPage(t, ro, "/partials/card-widget?artifact="+id), "data-gallery-widget",
 		"the edit and agent previews keep their existing lifecycle")
 }
