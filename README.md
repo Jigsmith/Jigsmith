@@ -7,6 +7,17 @@
   </picture>
 </p>
 
+<p align="center">
+  <b>A personal apps platform for building, using, and sharing small apps that solve problems specific to you.</b>
+</p>
+
+<p align="center">
+  <a href="https://jigsmith.io/demo"><b>Try the demo</b></a> (no account) ·
+  <a href="https://jigsmith.io">Website</a> ·
+  <a href="./docs/deployment.md">Self-host it</a> ·
+  <a href="./docs/agent.md#external-agents-mcp">Use it from your agent (MCP)</a>
+</p>
+
 Jigsmith is a personal gallery for your self-contained web tools. The little HTML micro-apps that can make your life a little better.
 
 Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs in a sandboxed iframe on an isolated origin with a per-artifact Content Security Policy. State written to `localStorage` syncs through the server, so simple 'serverless' tools share one data state across all your devices (`sessionStorage` stays ephemeral, as it should be).
@@ -36,7 +47,7 @@ A tap uses the same saved data as the full tool in the browser. The
 Copy this into a coding agent with terminal access:
 
 ```text
-Clone https://github.com/momja/Jigsmith.git (or reuse an existing checkout), read
+Clone https://github.com/Jigsmith/Jigsmith.git (or reuse an existing checkout), read
 README.md and docs/deployment.md, then ask me how and where I want to deploy:
 Docker Compose or running from source. Wait for my choice before
 installing dependencies or deploying. Then follow the relevant instructions,
@@ -198,3 +209,10 @@ web/          Build-time asset workspaces (see docs/build_assets.md)
 scripts/
   build-assets.sh  Builds web/* workspaces into internal/api/assets/
 ```
+
+## Support Jigsmith
+
+Jigsmith is built by one person in the open. If it's useful to you, a star on
+GitHub helps other people find it, and [issues](https://github.com/Jigsmith/Jigsmith/issues)
+with bugs or ideas are always welcome. You can also email
+[hello@jigsmith.io](mailto:hello@jigsmith.io).
