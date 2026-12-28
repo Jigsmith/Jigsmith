@@ -47,7 +47,7 @@ export function initializeGalleryRefresh(root, form, events, search) {
     start = event.touches[0];
   }, { passive: true });
 
-  events.on(main, 'touchmove', event => {
+  function move(event) {
     if (!start) return;
     const touch = event.touches[0];
     if (event.touches.length !== 1 || touch.identifier !== start.identifier ||
@@ -60,7 +60,23 @@ export function initializeGalleryRefresh(root, form, events, search) {
     control.style.setProperty('--pull-angle', 270 * Math.min(dy / threshold, 1) + 'deg');
     const label = ready ? status.dataset.release : status.dataset.pull;
     if (status.textContent !== label) status.textContent = label;
-  }, { passive: false });
+  }
+
+  // Only a pull from the top needs to cancel a native scroll. Arm the
+  // listener before the gesture starts and let the browser scroll freely
+  // everywhere else.
+  let stopMove;
+  function trackTop() {
+    if (window.scrollY <= 0) {
+      stopMove ??= events.on(main, 'touchmove', move, { passive: false });
+    } else if (stopMove) {
+      stopMove();
+      stopMove = null;
+      if (start) reset();
+    }
+  }
+  events.on(window, 'scroll', trackTop, { passive: true });
+  trackTop();
 
   events.on(main, 'touchcancel', reset);
   events.on(main, 'touchend', event => {
