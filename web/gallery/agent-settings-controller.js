@@ -15,6 +15,8 @@ import { msg } from './messages.js';
  * rather than the secret, a save that leaves the stand-in alone sends an empty
  * api_key (the server keeps the stored one), and switching provider clears the
  * stand-in because the stored key belongs to the provider it was entered for.
+ * The model belongs to its provider too, so each keeps its own until the page
+ * is left.
  */
 const MODEL_SUGGESTIONS = {
   'anthropic':   ['claude-sonnet-4-5', 'claude-opus-4-8', 'claude-haiku-4-5'],
@@ -33,7 +35,15 @@ const MASKED_KEY = '••••••••';
 export default class AgentSettingsController extends Controller {
   static targets = ['provider', 'model', 'suggestions', 'thinking', 'secret', 'replace', 'current', 'status', 'save', 'remove'];
 
-  connect() { this.load(); }
+  // What the model field held for each provider the person has moved away from.
+  initialize() { this.models = new Map(); }
+
+  // The field's provider is noted before loading: a failed load leaves the form
+  // usable, and what is typed there belongs to the provider on screen.
+  connect() {
+    this.modelProvider = this.providerTarget.value;
+    this.load();
+  }
 
   // One live region reports every outcome, so a refusal and a save cannot both
   // be on screen saying different things. It is rendered, and stays in the
@@ -97,10 +107,10 @@ export default class AgentSettingsController extends Controller {
     return this.providerTarget.querySelector(`option[value="${provider}"]`)?.textContent || provider;
   }
 
-  // Suggested models follow the selected provider. The field is only filled
-  // when a person picks a provider — a saved key with no model means "the
-  // provider's default", and turning that into an explicit model on load would
-  // quietly change what is saved.
+  // Suggested models follow the selected provider. The field changes only when
+  // a person picks a provider — a saved key with no model means "the provider's
+  // default", and turning that into an explicit model on load would quietly
+  // change what is saved.
   providerChanged(event) {
     const provider = this.providerTarget.value;
     const suggestions = MODEL_SUGGESTIONS[provider] || [];
@@ -109,10 +119,23 @@ export default class AgentSettingsController extends Controller {
       option.value = model;
       return option;
     }));
-    if (event && !this.modelTarget.value) this.modelTarget.value = suggestions[0] || '';
+    if (event) {
+      this.keepModel();
+      this.modelTarget.value = this.models.get(provider) ?? suggestions[0] ?? '';
+    }
+    this.modelProvider = provider;
     if (this.secretTarget.dataset.masked === 'true' && provider !== this.configuredProvider) {
       this.clearMaskedKey();
     }
+  }
+
+  // Set the field aside for the provider being left. A blank is a choice worth
+  // keeping only for the saved provider; anywhere else nothing was chosen, so
+  // coming back offers the suggestion again.
+  keepModel() {
+    const model = this.modelTarget.value;
+    if (model || this.modelProvider === this.configuredProvider) this.models.set(this.modelProvider, model);
+    else this.models.delete(this.modelProvider);
   }
 
   showMaskedKey() {
