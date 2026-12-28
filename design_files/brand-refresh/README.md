@@ -5,7 +5,7 @@ colors are in the [brand guide](../../docs/brand/BRANDING.md).
 
 | Path | What it is |
 |---|---|
-| `paintings/` | The original day and dusk paintings (1600x900) that set the composition and palette |
+| `paintings/` | The original day and dusk paintings that set the composition and palette |
 | `production/` | The lossless masters the app's images are made from. [How they were made, and how to export them](production/README.md) |
 | `tools/production.py` | Rebuilds and verifies the masters |
 | `tools/hero-export/` | Encodes the masters into `web/hero-art/images/` |
