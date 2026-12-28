@@ -367,10 +367,14 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	}
 	// Said on arrival, not after a refused send: without a key an unbuilt
 	// artifact would otherwise look like one still being built (Exh-z0gc).
+	// A lookup that fails says nothing about the key, so it claims nothing.
 	agentNeedsKey := false
-	if modify && !creds.ReadOnly {
-		available, _ := ro.artifactAgentAvailability(r)
-		agentNeedsKey = !available
+	if modify && !creds.ReadOnly && !ro.platformMode() {
+		key, err := ro.cfg.Store.GetAgentKey(r.Context(), viewerID)
+		if err != nil {
+			slog.WarnContext(r.Context(), "checking for an agent key", "error", err)
+		}
+		agentNeedsKey = err == nil && key == nil
 	}
 	// A live link names a running session, and the shell may only observe one
 	// the server has already checked: same owner (Manager.Get is owner-scoped)

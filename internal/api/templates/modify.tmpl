@@ -125,8 +125,9 @@
 </div>{{end}}
 
 {{/* The agent cannot run without an API key (Exh-z0gc). It stands for as long
-     as Modify is open, so there is nothing to dismiss. */}}
-{{define "modifyKeyNeeded"}}<div id="modify-key-needed" class="banner banner-info" role="status">
+     as that is so, so there is nothing to dismiss; modify-session.js hides it
+     once a key is there and shows it if a session is refused for want of one. */}}
+{{define "modifyKeyNeeded"}}<div id="modify-key-needed" class="banner banner-info" role="status"{{if not .AgentNeedsKey}} hidden{{end}}>
   <i class="ph ph-key" aria-hidden="true"></i>
   <div class="banner-body">
     <span>{{msg "templates.modify.keyNeeded"}}</span>

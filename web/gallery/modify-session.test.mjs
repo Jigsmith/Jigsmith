@@ -168,6 +168,7 @@ async function harness(options = {}) {
     'modify-return-draft': { hidden: true },
     'modify-queue': { hidden: true },
     'modify-workspace': { hidden: true },
+    'modify-key-needed': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
   });
   const history = page.window.history;
@@ -816,7 +817,32 @@ test('the agent page is offered only when the agent has no key to start with', a
   assert.equal(h.page.byId('modify-workspace').hidden, true, 'the conversation is this panel, not a second page');
   await h.session.submit(draft('Change the heading'));
   assert.equal(h.page.byId('modify-workspace').hidden, false, 'a missing key is set up on the agent page');
+  assert.equal(h.page.byId('modify-key-needed').hidden, false);
   h.dispose();
+});
+
+test('the missing-key notice goes once a session can be prepared', async () => {
+  const h = await harness();
+  h.page.byId('modify-key-needed').hidden = false;
+  h.page.byId('modify-workspace').hidden = false;
+  await h.session.prepare();
+  assert.equal(h.page.byId('modify-key-needed').hidden, true);
+  assert.equal(h.page.byId('modify-workspace').hidden, true);
+  h.dispose();
+});
+
+test('returning to the page asks about a key saved elsewhere, and sends nothing', async () => {
+  for (const comeBack of [
+    h => h.page.setVisibility('visible'),
+    h => h.page.dispatchOnWindow('pageshow', { persisted: true })
+  ]) {
+    const h = await harness();
+    h.page.byId('modify-key-needed').hidden = false;
+    await comeBack(h);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(h.api.calls.map(call => `${call.method} ${call.path}`), ['GET /api/agent/key']);
+    h.dispose();
+  }
 });
 
 test('closing the page releases the session and stops reconnecting', async () => {

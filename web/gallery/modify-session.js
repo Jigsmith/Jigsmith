@@ -341,6 +341,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reply: find('modify-reply'),
     stop: find('modify-stop'),
     workspace: find('modify-workspace'),
+    keyNeeded: find('modify-key-needed'),
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
@@ -791,8 +792,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     startupFailure = error?.message || startupFailure;
     transcript.addError(startupFailure);
     // A missing or refused key is set up in Settings (Exh-mwgn), not here.
-    if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
+    if (error?.status === 412) setKeyNeeded(true);
     return startupFailure;
+  }
+
+  // The notice and the conversation's Settings link say the same thing, and
+  // only for as long as it is true (Exh-z0gc).
+  function setKeyNeeded(needed) {
+    if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
+    if (ui.workspace) ui.workspace.hidden = !needed;
+  }
+
+  // A key can be saved in another tab, or before Back restores this page.
+  // Asking starts no session and sends nothing.
+  async function recheckKey() {
+    if (disposed || ui.keyNeeded?.hidden !== false) return;
+    try {
+      const response = await apiFetch('/api/agent/key');
+      if (response.ok && (await response.json()).configured) setKeyNeeded(false);
+    } catch {
+      // Still unknown, so the notice stays.
+    }
   }
 
   // A press and a send can both need the conversation at once; they
@@ -808,6 +828,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     try {
       const started = await preparation.claim();
       if (!started) return false;      // discarded while the startup was pending
+      setKeyNeeded(false);
       if (admissionRefusal()) {
         preparation.discard();
         return false;
@@ -1701,6 +1722,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (sessionId) return true;
     try {
       const started = await preparation.prepare();
+      if (started) setKeyNeeded(false);
       // The toggle shows what the prepared conversation will be held to while
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
@@ -2191,6 +2213,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaving = false;
     suspended = false;
     if (!event?.persisted) return;
+    recheckKey();
     // Browser Back restores this document and its live draft together.
     // Retire only the copy left by this particular review.
     finishConnectionReview(artifact, departingReview);
@@ -2227,6 +2250,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
+  listen(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') recheckKey();
+  });
   wireReply();
   wireQueue();
   renderControls();

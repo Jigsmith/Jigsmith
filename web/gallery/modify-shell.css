@@ -1002,6 +1002,11 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
  * In the page's notice stack with the other banners, so there is one place a
  * status appears and one live region to announce it.
  */
+#modify-key-needed .banner-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--modify-hit);
+}
 /* The missing-key notice belongs to Modify; the artifact in use stays clear,
    and the conversation, which it would cover, has its own link to Settings. */
 #modify-mode:is([data-intent="use"], [data-surface="conversation"]) #modify-key-needed {
