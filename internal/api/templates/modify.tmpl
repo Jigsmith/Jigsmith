@@ -81,6 +81,7 @@
        height the bar is measured by. The queued request has its own row over the
        bar, because the conversation shows it too. */}}
   <div id="modify-draft" class="modify-pill-above">
+    {{template "modifyKeyNotice" "modify-key"}}
     <p id="modify-draft-status" class="modify-draft-status" role="status"></p>
     <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>{{msg "templates.modify.voiceDisclosure"}}</p>
     <div id="modify-listening" class="modify-listening" role="status" aria-live="polite" hidden>
@@ -91,6 +92,12 @@
     </div>
   </div>
 </div>{{end}}
+
+{{/* The one report of a start refused for want of a usable API key, with the way
+     to Settings, where the key is set up (Exh-mwgn). Each place a request is
+     written has its own, so the link stays beside the words that did not send;
+     the session shows and hides both. The argument prefixes the ids. */}}
+{{define "modifyKeyNotice"}}<p id="{{.}}-notice" class="modify-key-notice" role="status" hidden><span id="{{.}}-message"></span> <a class="modify-key-link" href="/settings#agent">{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></p>{{end}}
 
 {{/* Layers over the live frame, inside #modify-stage: the edge glow (this
      package), the ink (B) and the pen's capture surface (B). All three are
@@ -215,6 +222,7 @@
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
     <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}}</span>{{template "helpTipButton" (helpTipButton "modify-private-help" (msg "templates.modify.privateAbout"))}}</p>
+    {{template "modifyKeyNotice" "modify-reply-key"}}
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
@@ -238,9 +246,6 @@
       </div>
       <button type="submit" class="btn" aria-label="{{msg "templates.modify.sendReply"}}" title="{{msg "templates.modify.sendReply"}}"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
     </form>
-    {{/* Shown only when the agent cannot start for want of an API key: the key
-         is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
-    <a id="modify-workspace" class="modify-workspace" href="/settings#agent" hidden>{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
   </div>
 </section>{{end}}
 

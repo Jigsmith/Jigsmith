@@ -126,6 +126,14 @@ test("a queued admission is consumed like an accepted one", async () => {
   assert.equal(f.status.hidden, true);
 });
 
+test("a refusal already announced is not repeated beside the way back to the brief", async () => {
+  const f = await fixture({ admission: { kind: "rejected", message: "No API key is set up.", announced: true } });
+  assert.equal(await f.start(), true);
+  assert.equal(f.message.textContent, "Your description is still here. Review it and send it when you are ready.");
+  assert.equal(f.status.hidden, false);
+  assert.equal(f.review.hidden, false);
+});
+
 // ----------------------------------------------------- what is not a brief
 
 test("no record sends nothing and consumes nothing", async () => {

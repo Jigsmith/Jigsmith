@@ -340,7 +340,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     returnRestore: find('modify-return-restore'),
     reply: find('modify-reply'),
     stop: find('modify-stop'),
-    workspace: find('modify-workspace'),
+    keyNotices: ['modify-key', 'modify-reply-key'].map(prefix =>
+      ({ box: find(prefix + '-notice'), message: find(prefix + '-message') })),
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
@@ -367,6 +368,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let switching = null;          // a pending attach or resume owns this token
   const preparedCandidates = new Map(); // saved conversation ID -> process this page started
   let startupFailure = msg("modify.session.couldNotStartAnAgentSession");
+  let keyRefused = false;        // the last start failed for want of a usable API key
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
@@ -383,6 +385,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   const preparation = createSessionPreparation({
     async start() {
+      // A retry asks again; a refusal that still holds is then announced again.
+      showKeyNotice('');
       const response = await apiFetch('/api/agent/sessions',
         { method: 'POST', body: JSON.stringify({ artifact_id: artifact }) });
       const started = await response.json().catch(() => ({}));
@@ -598,7 +602,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       setPhase('idle');
       holdQueuedSlot(startRefusal || startupFailure);
       publishRun();
-      return rejectedSwitch(startRefusal || startupFailure);
+      if (startRefusal || !keyRefused) return rejectedSwitch(startRefusal || startupFailure);
+      // `announced`: the person has been told, so the caller does not repeat it.
+      return { ...rejectedSwitch(startupFailure), announced: true };
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
@@ -789,10 +795,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function reportStartFailure(error) {
     startupFailure = error?.message || startupFailure;
-    transcript.addError(startupFailure);
-    // A missing or refused key is set up in Settings (Exh-mwgn), not here.
-    if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
+    // A missing or unreadable key is set up in Settings, so the refusal is said
+    // once, with the link, rather than as a line in the conversation.
+    keyRefused = error?.status === 412;
+    if (keyRefused) showKeyNotice(startupFailure);
+    else transcript.addError(startupFailure);
     return startupFailure;
+  }
+
+  function showKeyNotice(text) {
+    for (const { box, message } of ui.keyNotices) {
+      if (message) message.textContent = text;
+      if (box) box.hidden = !text;
+    }
   }
 
   // A press and a send can both need the conversation at once; they

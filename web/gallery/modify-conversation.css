@@ -296,8 +296,6 @@
 #modify-queue button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
 #modify-queue[data-held="true"]{background:var(--color-warn-tint);color:var(--color-warn-ink)}
 
-#modify-workspace{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-helper);color:var(--color-link);text-underline-offset:2px}
-
 @media(max-width:767px){
 	#modify-conversation #messages{padding:var(--space-5) var(--space-5) var(--space-6)}
 	#modify-conversation .modify-message-user{max-width:92%}

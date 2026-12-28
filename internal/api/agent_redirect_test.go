@@ -178,7 +178,7 @@ func TestTheHistoryShellIsAnOwnerOnlyReadOnAnInstanceWithNoAgent(t *testing.T) {
 	assert.Contains(t, read, `data-modify-history="true"`,
 		"an explicit conversation link gets the read-only history shell")
 	assert.Contains(t, read, `id="modify-conversation"`)
-	assert.Contains(t, read, `id="modify-workspace"`)
+	assert.Contains(t, read, `id="modify-reply-key-notice"`)
 	assert.Contains(t, read, `href="/settings#agent"`, "the missing-key advice points at Settings")
 	// No agent means no pill: the bar keeps its pencil, and the conversation
 	// carries no prompt box to send.

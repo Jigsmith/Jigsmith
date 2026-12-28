@@ -251,6 +251,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       clearWords(submitted);
       draftId = nextDraftId();
       notice = '';   // the queue card over the bar says it is waiting
+    } else if (result?.announced) {
+      notice = '';
     } else {
       notice = result?.message || (result?.kind === 'held'
         ? msg("modify.composer.heldUntilYouReviewItYour")

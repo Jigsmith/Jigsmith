@@ -147,7 +147,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	// The conversation: heading, workspace, reply, stop and the transcript's
 	// shared interaction integration (questions, connector approvals).
 	for _, hook := range []string{
-		`id="modify-conversation"`, `id="modify-conversation-heading"`, `id="modify-workspace"`,
+		`id="modify-conversation"`, `id="modify-conversation-heading"`, `id="modify-reply-key-notice"`,
 		`id="modify-reply"`, `id="modify-stop"`, `id="messages"`, `id="interaction-load-error"`,
 		`id="interaction-retry"`, `id="agent-message-template"`, `id="modify-user-message"`,
 		`id="modify-tool-message"`, `data-message-content`,

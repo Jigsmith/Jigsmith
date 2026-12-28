@@ -167,7 +167,8 @@ async function harness(options = {}) {
     'modify-notes': { hidden: true },
     'modify-return-draft': { hidden: true },
     'modify-queue': { hidden: true },
-    'modify-workspace': { hidden: true },
+    'modify-key-notice': { hidden: true },
+    'modify-reply-key-notice': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
   });
   const history = page.window.history;
@@ -811,11 +812,34 @@ test('the transcript draws the server’s Markdown and every tool step as one qu
   h.dispose();
 });
 
-test('the agent page is offered only when the agent has no key to start with', async () => {
-  const h = await harness({ responses: { create: () => json(412, { error: 'Add an API key to use the agent.' }) } });
-  assert.equal(h.page.byId('modify-workspace').hidden, true, 'the conversation is this panel, not a second page');
-  await h.session.submit(draft('Change the heading'));
-  assert.equal(h.page.byId('modify-workspace').hidden, false, 'a missing key is set up on the agent page');
+test('a missing key is reported once, beside both places a request is written', async () => {
+  let keyed = false;
+  const h = await harness({ responses: { create: () => keyed
+    ? json(201, { id: 'session-1' })
+    : json(412, { error: 'Add an API key to use the agent.' }) } });
+  const notices = ['modify-key', 'modify-reply-key'];
+  for (const prefix of notices) assert.equal(h.page.byId(prefix + '-notice').hidden, true);
+
+  const refused = await h.session.submit(draft('Change the heading'));
+  assert.equal(refused.announced, true, 'the caller is told not to say it again');
+  for (const prefix of notices) {
+    assert.equal(h.page.byId(prefix + '-notice').hidden, false);
+    assert.equal(h.page.byId(prefix + '-message').textContent, 'Add an API key to use the agent.');
+  }
+  assert.equal(h.page.byId('messages').children.length, 0, 'the conversation does not repeat it');
+
+  keyed = true;
+  assert.equal((await h.session.submit(draft('Change the heading'))).kind, 'accepted');
+  for (const prefix of notices) assert.equal(h.page.byId(prefix + '-notice').hidden, true);
+  h.dispose();
+});
+
+test('a start that fails for another reason is said in the conversation', async () => {
+  const h = await harness({ responses: { create: () => json(500, { error: 'The agent is unavailable.' }) } });
+  const refused = await h.session.submit(draft('Change the heading'));
+  assert.equal(refused.announced, undefined);
+  assert.equal(h.page.byId('modify-key-notice').hidden, true);
+  assert.equal(h.page.byId('messages').children.length, 1);
   h.dispose();
 });
 

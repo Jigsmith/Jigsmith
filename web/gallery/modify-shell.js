@@ -1335,7 +1335,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         : msg("modify.shell.stillSendingTheLastChangeTry"));
       return;
     }
-    setReplyStatus(result.message || msg("modify.sendFailed"));
+    setReplyStatus(result.announced ? '' : result.message || msg("modify.sendFailed"));
   }
 
   // Always present and only ever empty or not, so its words are announced.
