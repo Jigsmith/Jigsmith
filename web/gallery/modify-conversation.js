@@ -112,7 +112,7 @@ export function messageTextOf(message) {
 }
 
 const NO_TRANSCRIPT = {
-  renderEvent() {}, addNotice() {}, addError() {}, clear() {}, seed() {},
+  renderEvent() {}, addNotice() {}, addError() {}, remove() {}, clear() {}, seed() {},
   installRows: () => [], replaceRows: () => [], dropOpenAssistant() {}, assistantOpen: () => false,
   anchor: () => null, dispose() {}
 };
@@ -347,6 +347,8 @@ export function createTranscript({ messages }) {
     assistantOpen: () => assistant !== null,
     addNotice: text => append('notice', text),
     addError: text => append('error', text),
+    // Takes back a row addError or addNotice returned.
+    remove({ node }) { shells.delete(node); node.remove(); },
     clear,
     seed,
     anchor: () => anchor,

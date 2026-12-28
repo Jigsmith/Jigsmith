@@ -444,6 +444,48 @@ test("sendDraft answers with the admission decision", async () => {
   assert.equal((await f.composer.sendDraft()).kind, "skipped", "an empty field has nothing to admit");
 });
 
+test("a refusal shown elsewhere is spoken, not shown, on every retry", async () => {
+  const f = await fixture();
+  await f.cue("Build a session timer");
+  let during;
+  f.setSubmit(async () => {
+    during = [f.status.textContent, f.status.classList.contains("sr-only")];
+    return { kind: "rejected", message: "No API key is set up.", announced: true };
+  });
+  for (let press = 0; press < 2; press++) {
+    await f.composer.sendDraft();
+    // The line changes from "Sending…" each time, so each refusal is announced.
+    assert.deepEqual(during, ["Sending…", false]);
+    assert.equal(f.status.textContent, "No API key is set up.");
+    assert.equal(f.status.classList.contains("sr-only"), true);
+  }
+  assert.equal(f.request.value, "Build a session timer");
+
+  f.composer.forgetUnseenNotice();
+  assert.equal(f.status.textContent, "", "a key saved elsewhere ends the refusal without a send");
+
+  f.setSubmit(async () => ({ kind: "rejected", message: "Try again." }));
+  await f.composer.sendDraft();
+  assert.equal(f.status.classList.contains("sr-only"), false);
+  f.composer.forgetUnseenNotice();
+  assert.equal(f.status.textContent, "Try again.", "a notice on screen is not taken back");
+});
+
+test("a listener hears once that the draft left", async () => {
+  const f = await fixture();
+  let heard = 0;
+  f.composer.onceSent(() => heard++);
+  await f.cue("Build a session timer");
+  f.setSubmit(async () => ({ kind: "rejected" }));
+  await f.composer.sendDraft();
+  assert.equal(heard, 0);
+  f.setSubmit(async () => ({ kind: "accepted" }));
+  await f.composer.sendDraft();
+  await f.cue("And a break timer");
+  await f.composer.sendDraft();
+  assert.equal(heard, 1);
+});
+
 test("a held send is recoverable: the words stay", async () => {
   const f = await fixture();
   f.setMarks({ marks: [mark("m1", 1)] });

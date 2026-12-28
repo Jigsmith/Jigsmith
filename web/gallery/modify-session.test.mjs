@@ -202,7 +202,8 @@ async function harness(options = {}) {
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
-    onExternalChange: () => externalChanges.push(true)
+    onExternalChange: () => externalChanges.push(true),
+    onKeyFound: options.onKeyFound
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
@@ -839,7 +840,9 @@ test('returning after saving a key elsewhere takes the notice down, and sends no
     h => h.page.setVisibility('visible'),
     h => h.page.dispatchOnWindow('pageshow', { persisted: true })
   ]) {
-    const h = await harness({ responses: { key: () => json(200, { configured: true }) } });
+    let found = 0;
+    const h = await harness({ responses: { key: () => json(200, { configured: true }) },
+      onKeyFound: () => found++ });
     h.page.byId('modify-key-needed').hidden = false;
     h.page.byId('modify-workspace').hidden = false;
     await comeBack(h);
@@ -847,6 +850,7 @@ test('returning after saving a key elsewhere takes the notice down, and sends no
     assert.deepEqual(h.api.calls.map(call => `${call.method} ${call.path}`), ['GET /api/agent/key']);
     assert.equal(h.page.byId('modify-key-needed').hidden, true);
     assert.equal(h.page.byId('modify-workspace').hidden, true);
+    assert.equal(found, 1, 'whatever else still says the key is missing hears of it');
     h.dispose();
   }
 });
@@ -883,6 +887,40 @@ test('continuing a saved conversation keeps the missing-key notice true', async 
     assert.equal(h.page.byId('modify-workspace').hidden, hidden);
     h.dispose();
   }
+});
+
+test('a missing key is said once however often a send is refused', async () => {
+  let keyed = false;
+  const h = await harness({ responses: { create: () => keyed
+    ? json(201, { id: 'session-1' })
+    : json(412, { error: 'Add an API key to use the agent.' }) } });
+  const lines = () => h.page.byId('messages').children.map(node => node.textContent);
+
+  for (const text of ['Change the heading', 'Change the heading']) {
+    assert.equal((await h.session.submit(draft(text))).announced, true);
+  }
+  assert.deepEqual(lines(), ['Add an API key to use the agent.']);
+
+  keyed = true;
+  assert.equal((await h.session.submit(draft('Change the heading'))).kind, 'accepted');
+  assert.ok(!lines().includes('Add an API key to use the agent.'), 'no longer true, so no longer said');
+  h.dispose();
+});
+
+test('a change held by a missing key does not repeat the reason in its row', async () => {
+  const create = deferred();
+  const h = await harness({ responses: { create: () => create.promise } });
+  const first = h.session.submit(draft('Change the heading'));
+  assert.equal((await h.session.submit(draft('And the footer'))).kind, 'queued');
+  create.resolve(json(412, { error: 'Add an API key to use the agent.' }));
+  await first;
+  const status = () => h.page.byId('modify-queue-status').textContent;
+  assert.ok(status() && !status().includes('API key'), 'held, in words of its own');
+
+  await h.page.byId('modify-queue-send').click();
+  await h.settle();
+  assert.ok(status() && !status().includes('API key'), 'and again after a second refusal');
+  h.dispose();
 });
 
 test('closing the page releases the session and stops reconnecting', async () => {

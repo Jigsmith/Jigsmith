@@ -329,7 +329,7 @@ function browserTimeZone() {
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
-  privacy, readDiagnostics }) {
+  onKeyFound, privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -368,6 +368,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let switching = null;          // a pending attach or resume owns this token
   const preparedCandidates = new Map(); // saved conversation ID -> process this page started
   let startupFailure = msg("modify.session.couldNotStartAnAgentSession");
+  let keyRefused = false;        // the last start failed for want of a usable API key
+  let keyRefusal = null;         // the conversation's one line saying so
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
@@ -504,7 +506,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const result = await admit(entry);
     if (disposed || leaving) return result;
     if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    else if (!slot) fillSlot(entry, { held: true, reason: result.announced ? '' : result.message });
     publishRun();
     return result;
   }
@@ -596,9 +598,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!opened || startRefusal) {
       admitted = null;
       setPhase('idle');
-      holdQueuedSlot(startRefusal || startupFailure);
+      // `announced`: the conversation and the key notices have said it, so
+      // neither the queue row nor the caller repeats it.
+      const announced = !startRefusal && keyRefused;
+      holdQueuedSlot(announced ? '' : startRefusal || startupFailure);
       publishRun();
-      return rejectedSwitch(startRefusal || startupFailure);
+      const refused = rejectedSwitch(startRefusal || startupFailure);
+      return announced ? { ...refused, announced } : refused;
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
@@ -789,8 +795,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function reportStartFailure(error) {
     startupFailure = error?.message || startupFailure;
-    transcript.addError(startupFailure);
-    // A missing or refused key is set up in Settings (Exh-mwgn), not here.
+    keyRefused = error?.status === 412;
+    // A retry that is refused for the key again moves the line, not adds one.
+    if (keyRefused) dropKeyRefusal();
+    const line = transcript.addError(startupFailure);
+    if (keyRefused) keyRefusal = line;
     return startupFailure;
   }
 
@@ -812,6 +821,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed) return;
     if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
     if (ui.workspace) ui.workspace.hidden = !needed;
+    if (!needed) {
+      dropKeyRefusal();
+      onKeyFound?.();
+    }
+  }
+
+  function dropKeyRefusal() {
+    if (keyRefusal) transcript.remove(keyRefusal);
+    keyRefusal = null;
   }
 
   // A key can be saved in another tab, or before Back restores this page.

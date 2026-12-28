@@ -80,7 +80,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let sending = false;
   let notice = '';
   let voiceNotice = '';
+  let unseenNotice = '';         // a notice the page already shows elsewhere
   let sendWindow = null;
+  let sentListeners = [];
   let captionState = { listening: false, target: null, text: '', level: 0 };
   let chipSignature = '';
   let chipElements = [];
@@ -236,6 +238,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     if (disposed) return { kind: 'rejected', message: msg("modify.sendFailed") };
     sending = false;
+    if (result?.kind === 'accepted' || result?.kind === 'queued') {
+      for (const listener of sentListeners.splice(0)) listener();
+    }
     // A queued request keeps holding its marks until it leaves the queue (the
     // session gives them up then); a refused or held one hands them back.
     if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
@@ -252,6 +257,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       draftId = nextDraftId();
       notice = '';   // the queue card over the bar says it is waiting
     } else {
+      // A refusal shown elsewhere on the page is still spoken here: nothing
+      // else that is announced changes while the person is on this surface.
+      unseenNotice = result?.announced ? result.message : '';
       notice = result?.message || (result?.kind === 'held'
         ? msg("modify.composer.heldUntilYouReviewItYour")
         : msg("modify.sendFailed"));
@@ -543,6 +551,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // may read the same sentence again on every keystroke.
     const line = sending ? msg("modify.sending") : (notice || hint(snapshot));
     if (status && status.textContent !== line) status.textContent = line;
+    status?.classList.toggle('sr-only', line !== '' && line === unseenNotice);
     renderCaption();
   }
 
@@ -611,6 +620,21 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return true;
   }
 
+  // A refusal held only to be spoken stops being true without a new send, when
+  // a key is saved elsewhere.
+  function forgetUnseenNotice() {
+    if (!unseenNotice) return;
+    if (notice === unseenNotice) notice = '';
+    unseenNotice = '';
+    paint();
+  }
+
+  // Calls `listener` once, when a draft next leaves: accepted or queued, from
+  // whichever place it was written.
+  function onceSent(listener) {
+    sentListeners.push(listener);
+  }
+
   function enterSends(event) {
     if (event.key !== 'Enter' || event.shiftKey) return;
     // Never take Enter away from an input method that is composing.
@@ -630,5 +654,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
+  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, forgetUnseenNotice, hasConnection: () => !!connectionId, dispose };
 }
