@@ -22,7 +22,7 @@ OUT = ROOT / 'production'
 SIZE = (2560, 1440)
 cv2.setNumThreads(2)
 
-EXT = 832  # 520/900 of the final height, matching descend.html
+EXT = 832  # 520/900 of the final height
 
 
 def rgb(path, size=None):
@@ -200,7 +200,7 @@ def input_files(modes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=['day', 'dusk', 'all'], default='all')
-    parser.add_argument('--review-dir', type=Path, default=Path('/tmp/exhibit-review/Exh-qhvv'),
+    parser.add_argument('--review-dir', type=Path, default=Path('/tmp/jigsmith-review/Exh-qhvv'),
                         help='Where review images are written (never inside the checkout)')
     parser.add_argument('--assemble-only', action='store_true',
                         help='Skip matting and toning: verify and hash the saved masters, '

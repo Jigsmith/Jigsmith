@@ -33,12 +33,12 @@ blends into the top edge of the resting sky.
 From the repository root (Python dependencies stay outside the checkout):
 
 ```sh
-python3 -m venv /tmp/exhibit-art-venv
-/tmp/exhibit-art-venv/bin/pip install -r design_files/brand-refresh/tools/production-requirements.txt
+python3 -m venv /tmp/jigsmith-art-venv
+/tmp/jigsmith-art-venv/bin/pip install -r design_files/brand-refresh/tools/production-requirements.txt
 # Rebuild the three masters from the retained source paintings and silhouette guides:
-NUMBA_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 /tmp/exhibit-art-venv/bin/python design_files/brand-refresh/tools/production.py
+NUMBA_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 /tmp/jigsmith-art-venv/bin/python design_files/brand-refresh/tools/production.py
 # Or, without redoing the matting, only verify, hash and review the saved masters:
-/tmp/exhibit-art-venv/bin/python design_files/brand-refresh/tools/production.py --assemble-only  # refuses if the masters differ from the hashes in verification.json
+/tmp/jigsmith-art-venv/bin/python design_files/brand-refresh/tools/production.py --assemble-only  # refuses if the masters differ from the hashes in verification.json
 cd design_files/brand-refresh/tools/hero-export
 npm ci
 npm run export      # encodes web/hero-art/images; `npm run check` fails on any byte drift
@@ -47,7 +47,7 @@ make assets
 go test ./internal/api/...
 ```
 
-`production.py` takes `--review-dir` (default `/tmp/exhibit-review/Exh-qhvv`) for its
+`production.py` takes `--review-dir` (default `/tmp/jigsmith-review/Exh-qhvv`) for its
 review images, and records the SHA-256 of every input and master in
 `verification.json` under `sha256`.
 
@@ -58,7 +58,7 @@ check, since encoder output can differ across architectures.
 Generation is separate from the build. The source paintings and guides are
 retained, so matting and export run without a generation service.
 
-`production.py` writes review images only to its `--review-dir` (default `/tmp/exhibit-review/Exh-qhvv/`):
+`production.py` writes review images only to its `--review-dir` (default `/tmp/jigsmith-review/Exh-qhvv/`):
 composites, phone crops, saved-layer recombinations, clouds/hill on checkerboard,
 white and near-black, and three descent frames plus a contact sheet per mode.
 These files are deliberately untracked.
