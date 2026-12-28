@@ -214,4 +214,5 @@ scripts/
 
 Jigsmith is built by one person in the open. If it's useful to you, a star on
 GitHub helps other people find it, and [issues](https://github.com/Jigsmith/Jigsmith/issues)
-with bugs or ideas are always welcome.
+with bugs or ideas are always welcome. You can also email
+[hello@jigsmith.io](mailto:hello@jigsmith.io).
