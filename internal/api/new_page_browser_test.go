@@ -127,7 +127,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 					}
 					payloads <- payload
 					body, _ := payload["body"].(string)
-					if strings.Contains(body, "Waiting for its first build") {
+					if strings.Contains(body, "Not built yet") {
 						// An agent build: refuse the first attempt, then create,
 						// so the test can show a definite refusal spending
 						// nothing and a second press creating exactly one item.
@@ -222,7 +222,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			select {
 			case payload := <-payloads:
 				require.Equal(t, "Session timer", payload["title"])
-				require.Contains(t, payload["body"], "Waiting for its first build.")
+				require.Contains(t, payload["body"], "Not built yet.")
 				require.NotContains(t, payload["body"], "Keep my session time", "the brief never enters the artifact")
 			case <-ctx.Done():
 				t.Fatal("the build did not create an artifact")

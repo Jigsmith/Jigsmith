@@ -348,15 +348,15 @@
     "description": "On the page for adding a tool. Error when nothing was pasted."
   },
   "new.placeholderDescription": {
-    "message": "This is a placeholder. The agent will replace it with the artifact you described.",
+    "message": "This is a placeholder for the artifact you described. If nothing is building it, open Modify to start.",
     "description": "Text of the placeholder page a new tool shows before the agent builds it."
   },
   "new.placeholderHeading": {
-    "message": "Waiting for its first build.",
+    "message": "Not built yet.",
     "description": "Heading of that placeholder page."
   },
   "new.placeholderTitle": {
-    "message": "Waiting for its first build",
+    "message": "Not built yet",
     "description": "Browser tab title of that placeholder page."
   },
   "new.saved": {

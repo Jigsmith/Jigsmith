@@ -3035,6 +3035,10 @@
     "message": "History",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button that lists past conversations."
   },
+  "templates.modify.keyNeeded": {
+    "message": "The agent needs an API key before it can build or change this artifact.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Notice shown when no AI provider key is saved, above a link to Settings."
+  },
   "templates.modify.listening": {
     "message": "Listening",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Status while voice input listens."

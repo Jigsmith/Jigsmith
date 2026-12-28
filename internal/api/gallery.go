@@ -365,6 +365,13 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	if modify && !creds.ReadOnly && viewerID == a.OwnerID {
 		previewPeriod = ro.cfg.Agent.PreviewPeriod(a.ID)
 	}
+	// Said on arrival, not after a refused send: without a key an unbuilt
+	// artifact would otherwise look like one still being built (Exh-z0gc).
+	agentNeedsKey := false
+	if modify && !creds.ReadOnly {
+		available, _ := ro.artifactAgentAvailability(r)
+		agentNeedsKey = !available
+	}
 	// A live link names a running session, and the shell may only observe one
 	// the server has already checked: same owner (Manager.Get is owner-scoped)
 	// and the same artifact (ArtifactID). An id that fails either test is not
@@ -426,6 +433,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
+		AgentNeedsKey: agentNeedsKey,
 	}, detailNetworkPolicy{Token: policy, Protected: protected, Modify: modify})
 	if err != nil {
 		serverError(w, r, "gallery detail render", err)
@@ -1339,6 +1347,9 @@ type detailPageData struct {
 	// for a recipient and on an instance with no agent, where every one of
 	// those controls would lead to a request the server refuses.
 	Modify bool
+	// AgentNeedsKey is Modify with no API key for the agent to run on: the
+	// owner is told so, with the way to Settings, before they send anything.
+	AgentNeedsKey bool
 	// ModifyLiveSession is a running session the server has confirmed belongs
 	// to this owner and this artifact (Exh-xj41). It is the only session
 	// identifier the shell is willing to observe as live: an id from the URL
@@ -1413,6 +1424,7 @@ type detailEntry struct {
 	LiveSession   string
 	ReloadSession bool
 	HistoryOnly   bool
+	AgentNeedsKey bool
 }
 
 // renderDetailPageEntry builds the viewer page for whoever this request is.
@@ -1460,6 +1472,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		Theme:               entry.Theme,
 		VersionSeq:          a.VersionSeq,
 		Modify:              modify,
+		AgentNeedsKey:       modify && entry.AgentNeedsKey,
 		ModifyLiveSession:   entry.LiveSession,
 		ModifyConnection:    entry.Connection,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",

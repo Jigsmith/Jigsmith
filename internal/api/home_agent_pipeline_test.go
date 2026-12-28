@@ -59,7 +59,7 @@ func homeAgentTurn(t *testing.T, h *piHarness, session, message string) (string,
 
 func TestPiHomeWebBuildFromPlaceholder(t *testing.T) {
 	h := newPlatformPiHarness(t)
-	id := createArtifact(t, h.router, map[string]any{"title": "Water", "body": "<!doctype html><title>Waiting for its first build</title>"})
+	id := createArtifact(t, h.router, map[string]any{"title": "Water", "body": "<!doctype html><title>Not built yet</title>"})
 	session := startSessionFor(t, h.router, id)
 	path := "/api/agent/sessions/" + session
 	require.Equal(t, 404, doJSON(t, h.router, "DELETE", path+"?stream_id=older", nil).Code)
