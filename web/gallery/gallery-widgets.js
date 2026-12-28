@@ -254,7 +254,7 @@ export function initializeGalleryWidgets(root) {
       widget.visible = true;
       if (template && node) node.loading = 'lazy';
       mount(widget);
-    } else if (initial && template && !framesOnly && document.readyState !== 'complete') {
+    } else if (initial && template && node && !framesOnly) {
       pending.add(well);
     } else {
       visibility.observe(well);
@@ -293,20 +293,25 @@ export function initializeGalleryWidgets(root) {
   forced?.addEventListener('change', checkSize);
   window.addEventListener('resize', checkSize);
   visit(root, well => register(well, true));
+  // A space switch and a scroll during startup both leave visible
+  // templates. Measure them together before inserting any documents.
+  const visible = Array.from(pending).filter(well => {
+    const box = well.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight;
+  });
+  for (const well of visible) {
+    const widget = widgets.get(well);
+    pending.delete(well);
+    widget.visible = true;
+    widget.node.loading = 'eager';
+    mount(widget);
+    visibility.observe(well);
+  }
   if (pending.size) {
-    // The user may already have scrolled between parsing the grid and
-    // downloading this controller. Check once after registration so a
-    // slow first preview cannot keep the new viewport waiting for load.
-    const moved = Array.from(pending).some(well => {
-      const box = well.getBoundingClientRect();
-      return box.bottom > 0 && box.top < window.innerHeight;
-    });
-    if (moved) startNearby();
-    else {
-      window.addEventListener('load', loaded);
-      window.addEventListener('scroll', startNearby, { passive: true });
-      window.addEventListener('resize', startNearby);
-    }
+    window.addEventListener('scroll', startNearby, { passive: true });
+    window.addEventListener('resize', startNearby);
+    if (document.readyState === 'complete') loaded();
+    else window.addEventListener('load', loaded);
   }
   return disconnect;
 

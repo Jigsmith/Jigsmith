@@ -7,7 +7,7 @@ import { loadPageScript } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WIDGETS_JS = path.join(here, "../../internal/api/assets/gallery/gallery-widgets.js");
 
-async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false } = {}) {
+async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false, complete = false } = {}) {
   let visibility;
   let removals;
   class IntersectionObserver {
@@ -34,6 +34,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   });
   page.window.htmx = { process() {} };
   page.window.innerHeight = 800;
+  page.document.readyState = complete ? "complete" : "interactive";
   page.document.documentElement = { dataset: framesOnly ? { widgetFramesOnly: "" } : {} };
   const root = page.byId("gallery");
   root.isConnected = true;
@@ -228,10 +229,27 @@ test("incompatible browsers request a frame only as the card approaches", async 
 test("scrolling before controller connection cannot leave the new viewport deferred", async () => {
   const page = await loadWidgets({ deferred: true, scrolled: true });
   assert.ok(page.visibility.observed.has(page.first.well));
-  assert.equal(page.first.well.classList.contains("has-frame"), false);
-  page.intersect(page.first, true);
   assert.equal(page.first.well.classList.contains("has-frame"), true);
+  page.intersect(page.first, true);
   assert.deepEqual(page.first.events, ["mount"]);
+});
+
+test("a space switch starts visible previews before waiting for an observer", async () => {
+  const view = await loadWidgets({ deferred: true, scrolled: true, complete: true });
+  assert.equal(view.first.frame.loading, "eager");
+  assert.deepEqual(view.first.events, ["mount"]);
+  view.intersect(view.first, true);
+  assert.deepEqual(view.first.events, ["mount"], "the observation cannot mount twice");
+  view.intersect(view.first, false);
+  view.intersect(view.first, true);
+  assert.deepEqual(view.first.events, ["mount", "dispose", "refresh"]);
+});
+
+test("nearby previews after a space switch do not wait for a second page load", async () => {
+  const { first, visibility, runTimers } = await loadWidgets({ deferred: true, complete: true });
+  assert.equal(visibility.observed.size, 0);
+  runTimers();
+  assert.ok(visibility.observed.has(first.well));
 });
 
 test("scrolling before load immediately starts observing nearby cards", async () => {
