@@ -444,6 +444,30 @@ test("sendDraft answers with the admission decision", async () => {
   assert.equal((await f.composer.sendDraft()).kind, "skipped", "an empty field has nothing to admit");
 });
 
+test("a refusal the session already announced is not repeated under the field", async () => {
+  const f = await fixture();
+  await f.cue("Build a session timer");
+  f.setSubmit(async () => ({ kind: "rejected", message: "No API key is set up.", announced: true }));
+  await f.composer.sendDraft();
+  assert.equal(f.status.textContent, "");
+  assert.equal(f.request.value, "Build a session timer");
+});
+
+test("a listener hears once that the draft left", async () => {
+  const f = await fixture();
+  let heard = 0;
+  f.composer.onceSent(() => heard++);
+  await f.cue("Build a session timer");
+  f.setSubmit(async () => ({ kind: "rejected" }));
+  await f.composer.sendDraft();
+  assert.equal(heard, 0);
+  f.setSubmit(async () => ({ kind: "accepted" }));
+  await f.composer.sendDraft();
+  await f.cue("And a break timer");
+  await f.composer.sendDraft();
+  assert.equal(heard, 1);
+});
+
 test("a held send is recoverable: the words stay", async () => {
   const f = await fixture();
   f.setMarks({ marks: [mark("m1", 1)] });

@@ -46,7 +46,9 @@ async function fixture({ storage = fakeStorage(), record: raw = record(), admiss
 
   const calls = [];
   const drafts = [];
+  const sent = [];
   const composer = {
+    onceSent(listener) { sent.push(listener); },
     restoreDraft(draft) { calls.push("restoreDraft"); drafts.push(draft); return true; },
     sendDraft() { calls.push("sendDraft"); return Promise.resolve(admission); }
   };
@@ -63,7 +65,7 @@ async function fixture({ storage = fakeStorage(), record: raw = record(), admiss
     startModifyBuild({ root, artifactId: "art-1", shell, composer, ...overrides });
 
   return {
-    ...page, storage, calls, drafts, surfaces, composer, shell, root, start, storeBuildBrief,
+    ...page, sent, storage, calls, drafts, surfaces, composer, shell, root, start, storeBuildBrief,
     status: elements("modify-build-status"),
     message: elements("modify-build-message"),
     review: elements("modify-build-review")
@@ -124,6 +126,17 @@ test("a queued admission is consumed like an accepted one", async () => {
   const f = await fixture({ admission: { kind: "queued" } });
   assert.equal(await f.start(), true);
   assert.equal(f.status.hidden, true);
+});
+
+test("a refusal already announced leaves only the way back to the brief", async () => {
+  const f = await fixture({ admission: { kind: "rejected", message: "No API key is set up.", announced: true } });
+  assert.equal(await f.start(), true);
+  assert.equal(f.message.textContent, "");
+  assert.equal(f.status.hidden, false);
+  assert.equal(f.review.hidden, false);
+
+  f.sent[0]();
+  assert.equal(f.status.hidden, true, "nothing is left to review once the draft is sent");
 });
 
 // ----------------------------------------------------- what is not a brief

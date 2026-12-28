@@ -22,4 +22,4 @@ In both the conversation and the artifact composer, the missing-key refusal appe
 
 **2026-12-28T06:32:23Z**
 
-The session owns the missing-key notice (modify.tmpl modifyKeyNotice, one per composer layout); a refused send is marked 'announced'. Send stays enabled so the person can retry after adding a key elsewhere. Keeping the brief across a visit to Settings is UI audit finding 23.
+Exh-z0gc landed first and put a Settings link beside both composers, so this change only stops the repeats: the session keeps one conversation line and marks the refusal 'announced'. Send stays enabled so the person can retry after adding a key elsewhere.
