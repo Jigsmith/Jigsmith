@@ -124,6 +124,17 @@
   </div>
 </div>{{end}}
 
+{{/* The agent cannot run without an API key (Exh-z0gc). It stands for as long
+     as that is so, so there is nothing to dismiss; modify-session.js hides it
+     once a key is there and shows it if a session is refused for want of one. */}}
+{{define "modifyKeyNeeded"}}<div id="modify-key-needed" class="banner banner-info" role="status"{{if not .AgentNeedsKey}} hidden{{end}}>
+  <i class="ph ph-key" aria-hidden="true"></i>
+  <div class="banner-body">
+    <span>{{msg "templates.modify.keyNeeded"}}</span>
+    <a class="banner-action" href="/settings#agent">{{msg "templates.modify.workspace"}}</a>
+  </div>
+</div>{{end}}
+
 {{/* The conversation: it owns the whole window at every width, read in one
      column, and the artifact floats over it as a live picture the shell docks
      in a corner or tucks against an edge (modifyFloat below, design §1).
@@ -240,7 +251,7 @@
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key
          is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
-    <a id="modify-workspace" class="modify-workspace" href="/settings#agent" hidden>{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+    <a id="modify-workspace" class="modify-workspace" href="/settings#agent"{{if not .AgentNeedsKey}} hidden{{end}}>{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
   </div>
 </section>{{end}}
 

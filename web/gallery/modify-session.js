@@ -341,6 +341,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reply: find('modify-reply'),
     stop: find('modify-stop'),
     workspace: find('modify-workspace'),
+    keyNeeded: find('modify-key-needed'),
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
@@ -383,8 +384,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   const preparation = createSessionPreparation({
     async start() {
-      const response = await apiFetch('/api/agent/sessions',
-        { method: 'POST', body: JSON.stringify({ artifact_id: artifact }) });
+      const response = await requestSession({ artifact_id: artifact });
       const started = await response.json().catch(() => ({}));
       if (!response.ok) {
         const error = new Error(started.error || msg("modify.session.couldNotStartAnAgentSession"));
@@ -791,8 +791,42 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     startupFailure = error?.message || startupFailure;
     transcript.addError(startupFailure);
     // A missing or refused key is set up in Settings (Exh-mwgn), not here.
-    if (error?.status === 412 && ui.workspace) ui.workspace.hidden = false;
     return startupFailure;
+  }
+
+  // Every session request goes through here, because its answer is also the
+  // latest news about the key: the server refuses for want of one with 412
+  // before it does anything else.
+  async function requestSession(body) {
+    const response = await apiFetch('/api/agent/sessions', { method: 'POST', body: JSON.stringify(body) });
+    if (response.status === 412) setKeyNeeded(true);
+    else if (response.ok) setKeyNeeded(false);
+    return response;
+  }
+
+  // The notice and the conversation's Settings link say the same thing, and
+  // only for as long as it is true (Exh-z0gc).
+  let keyNews = 0;
+  function setKeyNeeded(needed) {
+    keyNews++;
+    if (disposed) return;
+    if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
+    if (ui.workspace) ui.workspace.hidden = !needed;
+  }
+
+  // A key can be saved in another tab, or before Back restores this page.
+  // Asking starts no session and sends nothing.
+  async function recheckKey() {
+    if (disposed || ui.keyNeeded?.hidden !== false) return;
+    const asked = keyNews;
+    try {
+      const response = await apiFetch('/api/agent/key');
+      const configured = response.ok && (await response.json()).configured;
+      // A session request answered meanwhile knows better.
+      if (configured && asked === keyNews) setKeyNeeded(false);
+    } catch {
+      // Still unknown, so the notice stays.
+    }
   }
 
   // A press and a send can both need the conversation at once; they
@@ -1603,9 +1637,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!current()) return { ok: false };
     const intent = privacy?.intended;
     if (!run.retryQuestion) {
-      const response = await apiFetch('/api/agent/sessions', { method: 'POST', body: JSON.stringify({
+      const response = await requestSession({
         artifact_id: artifact, resume_session_id: sessionId, idle_question_stream: streamId
-      }) });
+      });
       const started = await response.json().catch(() => ({}));
       if (response.status !== 201 || started.id !== run.sessionId || !started.stream_id || !started.sse_ticket) {
         return { ok: false, message: started.error };
@@ -1924,8 +1958,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // leave a restored artifact with no conversation to continue it in.
       let response = null;
       try {
-        response = await apiFetch('/api/agent/sessions', { method: 'POST',
-          body: JSON.stringify({ artifact_id: artifact, resume_session_id: target }) });
+        response = await requestSession({ artifact_id: artifact, resume_session_id: target });
       } catch {
         if (!switchIsCurrent(change)) return cancelledSwitch();
         return { kind: 'uncertain', message: CREATE_UNCERTAIN };
@@ -2191,6 +2224,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaving = false;
     suspended = false;
     if (!event?.persisted) return;
+    recheckKey();
     // Browser Back restores this document and its live draft together.
     // Retire only the copy left by this particular review.
     finishConnectionReview(artifact, departingReview);
@@ -2227,6 +2261,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
+  listen(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') recheckKey();
+  });
   wireReply();
   wireQueue();
   renderControls();
