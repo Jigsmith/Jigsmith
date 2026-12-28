@@ -2,10 +2,12 @@ import type { Locator, Route } from '@playwright/test';
 import { test as base, expect } from '../fixtures';
 
 type GlancePair = { preview: Locator; reference: Locator };
+type Touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x?: number) => Promise<void>;
 
 const test = base.extend<{
   glance: (body: string) => Promise<Locator>;
   glancePair: (body: string, reference?: string) => Promise<GlancePair>;
+  phoneTouch: Touch;
 }>({
   glance: async ({ page, api, artifacts }, use) => {
     await use(async body => {
@@ -22,7 +24,26 @@ const test = base.extend<{
       reference: await glance(reference),
     }));
   },
+  phoneTouch: async ({ page, browserName }, use) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const input = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+    await use(async (type, y, x = 120) => {
+      if (input) return input.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x, y }] : [] });
+      // Firefox and WebKit have no CDP touch input. Exercise the same DOM handlers.
+      await page.locator('main').evaluate((main, { type, x, y }) => {
+        const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true });
+        const touches = y ? [{ identifier: 1, clientX: x, clientY: y }] : [];
+        main.dispatchEvent(Object.assign(event, { touches }));
+      }, { type, x, y });
+    });
+  },
 });
+
+async function pullToRefresh(touch: Touch) {
+  await touch('touchStart', 310);
+  await touch('touchMove', 420);
+  await touch('touchEnd');
+}
 
 // Zero preview nodes can also mean a previous request failed. Wait for
 // the actual exit and let the gallery's observer process that same frame.
@@ -568,7 +589,7 @@ test('a frame can recover after a failed or canceled credential refresh', async 
   await expect(page).toHaveURL(/\/auth\/login\?/);
 });
 
-test('a scripted glance keeps its first saved values until an explicit refresh', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a scripted glance keeps its first saved values until a pull to refresh', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
   const { id } = await artifacts.create('<p>Account</p>', 'Account');
   const state = async (value: string) => {
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'balance', value } })).status()).toBe(204);
@@ -613,14 +634,11 @@ test('a scripted glance keeps its first saved values until an explicit refresh',
   expect(await color()).toEqual([181, 48, 48, 255]);
   expect(renders).toBe(1);
 
-  const button = page.getByRole('button', { name: 'Refresh gallery' });
-  await button.focus();
-  await page.keyboard.press('Enter');
+  await pullToRefresh(phoneTouch);
   await expect.poll(color).toEqual([22, 128, 68, 255]);
   expect(renders).toBe(2);
   await expect(query).toHaveValue('Account');
-  await expect(button).toBeFocused();
-  await expect(button).not.toHaveAttribute('aria-busy');
+  await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
   const read = card.getByRole('button', { name: 'Read glance for Account' });
   await read.focus();
   await page.keyboard.press('Enter');
@@ -674,13 +692,13 @@ test('Read glance takes precedence over a delayed preview check', { tag: '@pictu
   await expect(well.locator('canvas')).toHaveCount(0);
 });
 
-test('returning to a gallery reuses previews and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('returning to a gallery reuses previews and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
   const { id } = await artifacts.create('<p>Plan</p>', 'Plan');
   const body = finishedGlance('<p>Next run</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   expect((await api.put(`/api/artifacts/${id}/starred`, { data: { starred: true } })).ok()).toBeTruthy();
   const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
-  const refresh = page.getByRole('button', { name: 'Refresh gallery' });
+  const refresh = page.locator('[data-gallery-refresh]');
   let renders = 0;
   page.on('request', r => {
     if (new URL(r.url()).pathname === `/w/${id}`) renders++;
@@ -700,9 +718,9 @@ test('returning to a gallery reuses previews and a failed refresh can retry', { 
     await page.route('**/partials/gallery-grid*', route => failure === 'network' ? route.abort() :
       route.fulfill({ status: 503, contentType: 'text/html', body: '<p>Unavailable</p>' }), { times: 1 });
     if (failure === 'retry') await page.locator('[data-gallery-search-error] button').click();
-    else await refresh.click();
+    else await pullToRefresh(phoneTouch);
     await expect(page.locator('[data-gallery-search-error]')).toBeVisible();
-    await expect(refresh).not.toHaveAttribute('aria-busy');
+    await expect(refresh).toBeHidden();
     await expect(picture).toBeVisible();
     expect(renders).toBe(1);
   }
@@ -741,26 +759,70 @@ test('a resize or scheme change updates the bitmap and an unavailable capture le
   await expect(picture).toHaveCount(0);
 });
 
-test('pulling from the top refreshes once and leaves ordinary scrolling alone', { tag: '@picture' }, async ({ page, api, artifacts, browserName }) => {
+test('a phone pull tracks the finger, resists long drags and cancels on reversal', { tag: '@picture' }, async ({ page, phoneTouch: touch }) => {
+  await page.goto('/');
+  const heading = page.locator('.gallery-heading');
+  const indicator = page.locator('[data-gallery-refresh]');
+  const arrowCenter = () => indicator.locator('svg').evaluate(el => {
+    const { left, width } = el.getBoundingClientRect();
+    return left + width / 2;
+  });
+  const top = () => heading.evaluate(el => el.getBoundingClientRect().top);
+  const rest = await top();
+  const header = await page.locator('[data-app-header]').boundingBox();
+  const tabs = await page.locator('.gallery-rail').boundingBox();
+  const requests: string[] = [];
+  page.on('request', r => {
+    if (new URL(r.url()).pathname === '/partials/gallery-grid') requests.push(r.url());
+  });
+
+  await touch('touchStart', 100);
+  await touch('touchMove', 140);
+  await expect(indicator).toHaveText('Pull to refresh');
+  const short = await top();
+  const arrowX = await arrowCenter();
+  expect(short).toBeGreaterThan(rest);
+  await touch('touchMove', 220);
+  await expect(indicator).toHaveText('Release to refresh');
+  const long = await top();
+  expect(long).toBeGreaterThan(short);
+  expect(await arrowCenter()).toBeCloseTo(arrowX, 0);
+  await touch('touchMove', 300);
+  const further = await top();
+  expect(further).toBeGreaterThan(long);
+  expect(further - long).toBeLessThan(long - short);
+  expect(await page.locator('[data-app-header]').boundingBox()).toEqual(header);
+  expect(await page.locator('.gallery-rail').boundingBox()).toEqual(tabs);
+  await touch('touchMove', 140);
+  await expect(indicator).toHaveText('Pull to refresh');
+  expect(await top()).toBeCloseTo(short, 0);
+  await touch('touchEnd');
+  await expect.poll(top).toBe(rest);
+  await expect(indicator).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await touch('touchStart', 100);
+  await touch('touchMove', 220);
+  await expect(indicator).toHaveText('Release to refresh');
+  await expect(indicator).toBeVisible();
+  expect(await top()).toBe(rest);
+  await touch('touchCancel');
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await touch('touchStart', 100, 420);
+  await touch('touchMove', 240, 420);
+  await expect(indicator).toBeEmpty();
+  await touch('touchEnd');
+  expect(requests).toEqual([]);
+});
+
+test('pulling from the top refreshes once and leaves ordinary scrolling alone', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch: touch }) => {
   const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
   const body = finishedGlance('<p>Counter</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/search?q=Counter');
   const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
   await expect(picture).toBeVisible();
   await page.evaluate(() => { document.body.style.minHeight = '2000px'; });
-  const input = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
-  const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x = 120) => {
-    if (input) return input.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x, y }] : [] });
-    // Firefox lacks the Chromium input protocol. Exercise the same DOM
-    // handlers, including the cancellation and scroll-position guards.
-    await page.locator('main').evaluate((main, { type, x, y }) => {
-      const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true });
-      const touches = y ? [{ identifier: 1, clientX: x, clientY: y }] : [];
-      main.dispatchEvent(Object.assign(event, { touches }));
-    }, { type, x, y });
-  };
   const indicator = page.locator('[data-gallery-refresh] [role=status]');
   let pulls = 0;
   page.on('request', r => {
@@ -798,15 +860,17 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   const request = await delayed.promise;
   await expect(indicator).toHaveText('Refreshing…');
   expect(new URL(request.request().url()).searchParams.get('q')).toBe('Counter');
-  await page.getByRole('button', { name: 'Refresh gallery' }).click();
+  await pullToRefresh(touch);
+  await expect(indicator).toHaveText('Refreshing…');
   await request.continue();
   await expect(indicator).toBeEmpty();
+  await expect(page.locator('main')).toHaveCSS('translate', 'none');
   await expect(picture).toBeVisible();
   expect(await picture.evaluate((current, first) => current === first, old)).toBe(false);
   expect(pulls).toBe(1);
 });
 
-test('a loading screen stays live until the author finishes drawing', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a loading screen stays live until the author finishes drawing', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
   const cards = [];
   for (const signal of [false, true]) {
     const { id } = await artifacts.create('<p>Account</p>', signal ? 'One picture' : 'Still live');
@@ -825,7 +889,7 @@ test('a loading screen stays live until the author finishes drawing', { tag: '@p
   for (const refresh of [false, true]) {
     if (refresh) {
       const previous = await finished.elementHandle();
-      await page.getByRole('button', { name: 'Refresh gallery' }).click();
+      await pullToRefresh(phoneTouch);
       await page.waitForFunction(well => !well.isConnected, previous);
     }
     const picture = finished.locator('canvas');
@@ -1090,18 +1154,16 @@ test('truncating a long label keeps the balance visible underneath', { tag: '@pi
   }
 });
 
-test('Studio keeps its compact heading and centers the refresh button', async ({ page }) => {
+test('Studio keeps its compact heading without a gallery refresh button', { tag: '@picture' }, async ({ page }) => {
   await page.goto('/search');
   await page.evaluate(() => document.documentElement.dataset.galleryTheme = 'studio');
-  const button = page.getByRole('button', { name: 'Refresh gallery' });
-  await expect(button).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh gallery', includeHidden: true })).toHaveCount(0);
   const heading = page.locator('.gallery-heading');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 850 });
     const title = (await heading.boundingBox())!;
-    const icon = (await button.boundingBox())!;
+    await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
     const search = (await page.locator('.gallery-page-search').boundingBox())!;
-    expect(Math.abs(title.y + title.height / 2 - icon.y - icon.height / 2)).toBeLessThan(1);
     expect(search.y - title.y - title.height).toBeCloseTo(12);
   }
 });

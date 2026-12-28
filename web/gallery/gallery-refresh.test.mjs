@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
 
-test('only listen for cancelable pulls at the top of a connected gallery', async () => {
-  const page = loadPageScript([]);
+test('only listen for cancelable pulls at the top of a connected phone gallery', async () => {
+  const phone = new EventTarget();
+  phone.matches = false;
+  const page = loadPageScript([], { matchMedia: () => phone });
   const main = page.byId('main');
   const control = page.byId('refresh');
   main.querySelector = selector => selector === '[data-gallery-refresh]' ? control : null;
   control.closest = () => main;
   control.querySelector = selector => page.byId(selector);
-  page.window.scrollY = 240;
+  page.window.scrollY = 0;
 
   const source = new URL('../../internal/api/assets/gallery/', import.meta.url);
   const { initializeGalleryRefresh } = await page.loadModule(fileURLToPath(new URL('gallery-refresh.js', source)));
@@ -24,6 +26,15 @@ test('only listen for cancelable pulls at the top of a connected gallery', async
     await page.dispatchOnWindow('scroll');
     assert.equal(main.listenerCount('touchmove'), count);
   }
+  function resize(matches, count) {
+    phone.matches = matches;
+    phone.dispatchEvent(new Event('change'));
+    assert.equal(main.listenerCount('touchmove'), count);
+  }
+  resize(true, 1);
+  resize(false, 0);
+  await scroll(240, 0);
+  resize(true, 0);
   await scroll(0, 1);
   await scroll(-8, 1);
   await scroll(120, 0);
@@ -32,4 +43,6 @@ test('only listen for cancelable pulls at the top of a connected gallery', async
   assert.equal(main.listenerCount('touchmove'), 0);
   await scroll(120, 0);
   await scroll(0, 0);
+  resize(false, 0);
+  resize(true, 0);
 });

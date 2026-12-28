@@ -129,7 +129,6 @@ async function measureReturn(page, name) {
   const initial = await page.evaluateHandle(() => document);
   const canReuse = name === 'candidate' && reusable;
   if (canReuse) {
-    await page.locator('[data-gallery-refresh]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
       .filter(w => w.getBoundingClientRect().top < innerHeight)
       .every(w => w.querySelector('canvas, img')));

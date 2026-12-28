@@ -12,4 +12,4 @@ assignee: Max Omdal
 
 Build an alternative to per-card iframe documents for gallery previews. Preserve existing isolation and rendering rules, retain the secure frame for unsupported content and measure a twofold improvement in gallery paint time against the current renderer.
 
-Let a glance keep slightly stale values for one gallery visit. Support pull-to-refresh and a keyboard-accessible refresh button. Check access before reusing a picture and report initial and return paint times separately.
+Let a glance keep slightly stale values for one gallery visit. On phones, let the gallery follow a downward drag from the top and refresh on release. Keep the gallery free of refresh buttons at every width. Check access before reusing a picture and report initial and return paint times separately.

@@ -31,10 +31,10 @@ Each has its own revision. Editing or removing one leaves the other in place.
   It cannot change the saved data.
 - **Interaction.** The frame uses `pointer-events: none` and `tabindex="-1"`.
   Select the card to open the artifact.
-- **Refresh.** Pull down from the top of a gallery and release when prompted,
-  or use **Refresh gallery** next to the heading. The gallery reloads the first
-  page with the current search and filters. This also refreshes the pictures
-  used when you return to other spaces.
+- **Refresh.** On a phone, pull down from the top of the gallery and release
+  when prompted. The gallery reloads the first page with the current search
+  and filters and clears the pictures for other spaces. On any device, you
+  can also reload the page in your browser.
 - **Permissions.** A glance inherits the artifact’s network settings. It
   runs in an opaque-origin sandbox without download, clipboard, file picker
   or element picker bridges. Its `Permissions-Policy` denies camera,

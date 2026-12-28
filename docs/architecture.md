@@ -113,7 +113,7 @@ the host. [Gallery glances](widgets.md#what-a-widget-is) use isolated SVG
 images for supported static HTML. Other glances first run in read-only frames
 on the render origin. The gallery can replace a compatible frame with a
 picture for the current visit. Reuse requires a fresh access check. Pulling
-down or selecting **Refresh gallery** fetches current values.
+down on a phone or reloading the page fetches current values.
 
 ### 3.6 Optional services
 

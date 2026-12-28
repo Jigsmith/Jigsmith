@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/momja/Jigsmith/internal/chromium"
@@ -87,19 +88,23 @@ func TestGalleryFilterBrowser(t *testing.T) {
 			modalBrowser{t, ctx}.capture("Exh-gynk", width)
 			require.NoError(t, chromedp.Do(ctx, chromedp.KeyEvent(kb.Escape)))
 			poll(`!document.querySelector('.gallery-filter-sheet').open`)
+			check(`!document.querySelector('[data-gallery-refresh] button')`)
 			if phone {
 				check(`document.activeElement.matches('.gallery-filter-trigger')`)
-			}
-			// Refresh must resubmit the same filters on both layouts.
-			require.NoError(t, chromedp.Do(ctx,
-				chromedp.Evaluate[chromedp.Void](`document.querySelector('.card').dataset.beforeRefresh = 'true'`),
-				chromedp.Click(chromedp.CSS(`[data-gallery-refresh] button`)),
-			))
-			poll(`document.querySelector('.card:not([data-before-refresh])') && !document.querySelector('[data-gallery-refresh] [aria-busy]')`)
-			check(`new URL(location.href).searchParams.get('tag') === 'Work' &&
-				new URL(location.href).searchParams.get('collection') === 'collection-1-0' &&
-				document.querySelectorAll('.card').length === 1 && !!document.querySelector('.gallery-filter-clear')`)
-			if phone {
+				// A pull must resubmit both active filters.
+				require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`document.querySelector('.card').dataset.beforeRefresh = 'true'`)))
+				for _, step := range []input.DispatchTouchEventParams{
+					{Type: input.DispatchTouchEventTypeTouchStart, TouchPoints: []*input.TouchPoint{{X: 150, Y: 380}}},
+					{Type: input.DispatchTouchEventTypeTouchMove, TouchPoints: []*input.TouchPoint{{X: 150, Y: 500}}},
+					{Type: input.DispatchTouchEventTypeTouchEnd},
+				} {
+					_, err := chromedp.Call(ctx, input.DispatchTouchEvent, step)
+					require.NoError(t, err)
+				}
+				poll(`document.querySelector('.card:not([data-before-refresh])') && !document.querySelector('main[data-refresh]')`)
+				check(`new URL(location.href).searchParams.get('tag') === 'Work' &&
+					new URL(location.href).searchParams.get('collection') === 'collection-1-0' &&
+					document.querySelectorAll('.card').length === 1 && !!document.querySelector('.gallery-filter-clear')`)
 				// Filters remain in Library; Search is its own unfiltered destination.
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-filter-clear`))))
 				poll(`location.search === '' && !document.querySelector('.gallery-filter-chips') && document.querySelectorAll('.card').length === 2`)

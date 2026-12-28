@@ -2676,10 +2676,6 @@
     "message": "Pull to refresh",
     "description": "Shown while pulling down at the top of the gallery."
   },
-  "templates.gallery.refresh": {
-    "message": "Refresh gallery",
-    "description": "Accessible name and tooltip for the button that refreshes gallery cards and their glances."
-  },
   "templates.gallery.refreshing": {
     "message": "Refreshing…",
     "description": "Status while the gallery is requesting new cards and glances."

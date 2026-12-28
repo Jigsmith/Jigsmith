@@ -163,7 +163,7 @@ main{padding:var(--page-top) var(--page-gutter)}
 .gallery-empty .empty{margin:0;padding:0;font-size:1rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft);overflow-wrap:anywhere}
 .gallery-empty .empty-hint{margin:0;max-width:40ch;font-weight:400;color:var(--color-muted);font-size:.875rem;line-height:1.6}
 .gallery-search-feedback{display:none;margin-bottom:12px;font-size:.875rem;color:var(--color-muted)}
-#gallery-shell:has(.search-row.htmx-request) .gallery-search-feedback{display:block}
+#gallery-shell:has(.search-row.htmx-request) main:not([data-refresh=loading]) .gallery-search-feedback{display:block}
 @media(max-width:767px){
   .grid{gap:12px}
   .gallery-empty{padding:40px 16px}
@@ -265,16 +265,31 @@ main{padding:var(--page-top) var(--page-gutter)}
 
 /* Search owns its form at every width. It lives in the swapped page so the
  * header and account island stay stable between destinations. */
-.gallery-heading-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-6)}
-.gallery-heading{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}
-.gallery-refresh:not([hidden]){display:flex;align-items:center;gap:var(--space-3);margin-block:calc(-1 * var(--space-3));font-size:.875rem;text-align:right;color:var(--color-muted)}
-.gallery-refresh svg{display:block;width:1.125rem;height:1.125rem}
-.gallery-refresh[data-ready] .icon-btn{border-color:var(--brand-blue);color:var(--brand-blue);background:var(--color-accent-tint)}
-.gallery-refresh button[aria-busy=true]{cursor:progress}
-#gallery-shell:has(.gallery-refresh button[aria-busy=true]) .gallery-search-feedback{display:none}
-@media(prefers-reduced-motion:no-preference){
-  .gallery-refresh svg{transform:rotate(var(--pull-angle,0deg))}
-  .gallery-refresh button[aria-busy=true] svg{animation:gallery-refresh-spin 1s linear infinite}
+.gallery-heading{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em;margin:0 0 var(--space-6);overflow-wrap:anywhere}
+
+/* The pull indicator has no hit target or space in the resting layout.
+ * With reduced motion the label fits in the existing page gutter. */
+.gallery-refresh{display:none}
+@media(max-width:767px){
+  main{position:relative}
+  .gallery-refresh{position:absolute;inset:0 0 auto;display:flex;align-items:center;justify-content:center;gap:var(--space-3);height:var(--page-top);pointer-events:none;visibility:hidden;font-size:var(--text-helper);color:var(--color-muted)}
+  /* Keep the arrow still as the label changes. */
+  .gallery-refresh [role=status]{min-width:9.5em}
+  main[data-refresh] .gallery-refresh{visibility:visible;color:var(--color-accent)}
+  main[data-refresh=pull] .gallery-refresh{color:var(--color-muted)}
+  .gallery-refresh svg{display:block;width:1.125rem;height:1.125rem}
+}
+@media(max-width:767px) and (prefers-reduced-motion:no-preference){
+  /* Only the release eases. Keep the header and tabs fixed, and leave
+   * main untransformed at rest so fixed popovers use the viewport. */
+  main, .gallery-refresh{transition:translate .26s cubic-bezier(.2,.8,.25,1)}
+  main[data-refresh]{translate:0 var(--pull-offset,40px)}
+  main[data-refresh] .gallery-refresh{translate:0 calc(var(--pull-offset,40px) / -2)}
+  main:is([data-refresh=pull],[data-refresh=release]),
+  main:is([data-refresh=pull],[data-refresh=release]) .gallery-refresh{transition:none}
+  main[data-refresh=pull] .gallery-refresh{opacity:min(1,calc(2 * var(--pull-progress)))}
+  .gallery-refresh svg{rotate:calc(270deg * var(--pull-progress,0))}
+  main[data-refresh=loading] .gallery-refresh svg{animation:gallery-refresh-spin .8s linear infinite}
 }
 @keyframes gallery-refresh-spin{to{transform:rotate(360deg)}}
 .gallery-page-search{margin-bottom:16px;max-width:640px}
