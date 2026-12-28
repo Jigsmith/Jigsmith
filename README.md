@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <b>A self-hosted home for the little single-file HTML apps you make with AI or by hand.</b>
+  <b>A personal apps platform for building, using, and sharing small apps that solve problems specific to you.</b>
 </p>
 
 <p align="center">
