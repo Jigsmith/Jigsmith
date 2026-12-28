@@ -8,7 +8,9 @@ export default class extends Controller {
     this.trigger = this.element.querySelector('[data-capability-trigger]');
     this.panel = this.element.querySelector('.capability-popover');
     this.reposition = event => {
-      if (event?.target instanceof Node && this.panel.contains(event.target)) return;
+      if (event.type === 'transitionend' && event.propertyName !== 'top') return;
+      if (event.type === 'htmx:finally:request' && !event.target.matches?.('[data-gallery-search]')) return;
+      if (event.target instanceof Node && this.panel.contains(event.target)) return;
       cancelAnimationFrame(this.frame);
       this.frame = requestAnimationFrame(() => this.position());
     };
@@ -31,6 +33,10 @@ export default class extends Controller {
       const method = open ? 'addEventListener' : 'removeEventListener';
       window[method]('resize', this.reposition);
       window[method]('scroll', this.reposition, true);
+      // An inline retry message and the end of a pull can both move the
+      // trigger without a scroll or viewport resize.
+      window[method]('htmx:finally:request', this.reposition);
+      window[method]('transitionend', this.reposition);
       window.visualViewport?.[method]('resize', this.reposition);
       window.visualViewport?.[method]('scroll', this.reposition);
       this.listening = open;

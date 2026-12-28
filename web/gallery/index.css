@@ -270,6 +270,9 @@ main{padding:var(--page-top) var(--page-gutter)}
 /* The pull indicator has no hit target or space in the resting layout.
  * With reduced motion the label fits in the existing page gutter. */
 .gallery-refresh{display:none}
+/* Only the indicator needs the changing offset. Inheriting it on every
+ * card would make each touch move recalculate styles across the grid. */
+@property --pull-offset{syntax:"<length>";inherits:false;initial-value:0px}
 @media(max-width:767px){
   main{position:relative}
   .gallery-refresh{position:absolute;inset:0 0 auto;display:flex;align-items:center;justify-content:center;gap:var(--space-3);height:var(--page-top);pointer-events:none;visibility:hidden;font-size:var(--text-helper);color:var(--color-muted)}
@@ -283,9 +286,10 @@ main{padding:var(--page-top) var(--page-gutter)}
   /* A transform on main would move fixed permission popovers away from
    * their viewport coordinates. Only the release eases. */
   main{top:0;transition:top .26s cubic-bezier(.2,.8,.25,1)}
-  main[data-refresh]{top:var(--pull-offset,40px)}
+  main[data-refresh]{top:var(--pull-offset)}
+  main[data-refresh=loading]{--pull-offset:40px}
   .gallery-refresh{transition:translate .26s cubic-bezier(.2,.8,.25,1)}
-  main[data-refresh] .gallery-refresh{translate:0 calc(var(--pull-offset,40px) / -2)}
+  main[data-refresh] .gallery-refresh{--pull-offset:inherit;translate:0 calc(var(--pull-offset) / -2)}
   main:is([data-refresh=pull],[data-refresh=release]),
   main:is([data-refresh=pull],[data-refresh=release]) .gallery-refresh{transition:none}
   main[data-refresh=pull] .gallery-refresh{opacity:min(1,calc(2 * var(--pull-progress)))}

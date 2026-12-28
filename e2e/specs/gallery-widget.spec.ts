@@ -773,6 +773,8 @@ test('a phone pull tracks the finger, resists long drags and cancels on reversal
   });
   const top = () => heading.evaluate(el => el.getBoundingClientRect().top);
   const rest = await top();
+  const indicatorTop = () => indicator.evaluate(el => el.getBoundingClientRect().top);
+  const origin = await indicatorTop();
   const header = await page.locator('[data-app-header]').boundingBox();
   const tabs = await page.locator('.gallery-rail').boundingBox();
   const requests: string[] = [];
@@ -786,10 +788,12 @@ test('a phone pull tracks the finger, resists long drags and cancels on reversal
   const short = await top();
   const arrowX = await arrowCenter();
   expect(short).toBeGreaterThan(rest);
+  expect((await indicatorTop()) - origin).toBeCloseTo((short - rest) / 2, 0);
   await touch('touchMove', 220);
   await expect(indicator).toHaveText('Release to refresh');
   const long = await top();
   expect(long).toBeGreaterThan(short);
+  expect((await indicatorTop()) - origin).toBeCloseTo((long - rest) / 2, 0);
   expect(await arrowCenter()).toBeCloseTo(arrowX, 0);
   await touch('touchMove', 300);
   const further = await top();
@@ -863,6 +867,7 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   await touch('touchEnd');
   const request = await delayed.promise;
   await expect(indicator).toHaveText('Refreshing…');
+  await expect(page.locator('main')).toHaveCSS('top', '40px');
   expect(new URL(request.request().url()).searchParams.get('q')).toBe('Counter');
   await pullToRefresh(touch);
   await expect(indicator).toHaveText('Refreshing…');
@@ -897,18 +902,30 @@ test('a pull leaves permissions scrolling and viewport positioning alone', { tag
   if (browserName === 'chromium') await expect.poll(() => panel.evaluate(el => el.scrollTop)).toBeLessThan(200);
   await trigger.press('Escape');
   await expect(panel).toBeHidden();
+  await panel.evaluate(element => element.lastElementChild!.remove());
 
-  const delayed = Promise.withResolvers<Route>();
-  await page.route('**/partials/gallery-grid/search*', route => delayed.resolve(route), { times: 1 });
-  await pullToRefresh(touch);
-  const request = await delayed.promise;
-  try {
+  // A slow refresh allows opening permissions before the result arrives.
+  // A retry message shifts the card again without scrolling the viewport.
+  const gap = async () => {
+    const button = (await trigger.boundingBox())!;
+    const receipt = (await panel.boundingBox())!;
+    return Math.max(receipt.y - button.y - button.height, button.y - receipt.y - receipt.height);
+  };
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    await page.emulateMedia({ reducedMotion });
+    const delayed = Promise.withResolvers<Route>();
+    await page.route('**/partials/gallery-grid/search*', route => delayed.resolve(route), { times: 1 });
+    await pullToRefresh(touch);
+    const request = await delayed.promise;
     await trigger.click();
     await expect(panel).toBeVisible();
-    const offset = await panel.evaluate(el => el.getBoundingClientRect().top - parseFloat(el.style.top));
-    expect(Math.abs(offset)).toBeLessThan(1);
-  } finally {
-    await request.continue();
+    await expect.poll(gap).toBeCloseTo(8, 0);
+    await request.fulfill({ status: 503, body: 'Unavailable' });
+    await expect(page.locator('[data-gallery-search-error]')).toBeVisible();
+    if (reducedMotion === 'no-preference') await expect(page.locator('main')).toHaveCSS('top', '0px');
+    await expect.poll(gap).toBeCloseTo(8, 0);
+    await trigger.press('Escape');
+    await expect(panel).toBeHidden();
   }
 });
 
