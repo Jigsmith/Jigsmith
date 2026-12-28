@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/momja/Jigsmith/internal/agent"
@@ -134,6 +136,7 @@ type agentHistoryData struct {
 // read-only, with the version it was last working against beside the one the
 // artifact is at now — and, when it can be continued, the choice of how.
 type agentTranscriptData struct {
+	PausedStream string
 	conversationView
 	HeadSeq  int
 	Messages []agent.TranscriptMessage
@@ -162,6 +165,19 @@ func (ro *Router) agentHistoryPartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "agent history list", err)
 		return
 	}
+	// A first question can precede the first persisted turn.
+	paused := ro.cfg.Agent.PausedTurns(ownerID, id)
+	for i, t := range ts {
+		if turn := paused[t.SessionID]; turn != nil {
+			ts[i].UpdatedAt = turn.Transcript.UpdatedAt
+			ts[i].Resumable = true
+			delete(paused, t.SessionID)
+		}
+	}
+	for _, turn := range paused {
+		ts = append(ts, turn.Transcript)
+	}
+	sort.SliceStable(ts, func(i, j int) bool { return ts[i].UpdatedAt.After(ts[j].UpdatedAt) })
 	data := agentHistoryData{ArtifactID: id, Items: make([]conversationView, 0, len(ts))}
 	for _, t := range ts {
 		data.Items = append(data.Items, newConversationView(t, head))
@@ -180,15 +196,41 @@ func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request)
 		fragmentServerError(w, r, "agent transcript lookup", err)
 		return
 	}
+	turn := ro.cfg.Agent.PausedTurns(ownerID, q.Get("artifact"))[q.Get("session")]
+	if t == nil && turn != nil {
+		a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, q.Get("artifact"))
+		if err != nil {
+			fragmentServerError(w, r, "lookup paused conversation", err)
+			return
+		}
+		if a != nil {
+			snapshot := turn.Transcript
+			t = &snapshot
+		}
+	}
 	if t == nil {
 		fragmentNotFound(w, r)
 		return
 	}
+	rows := agent.Messages(t)
+	var stream string
+	if turn != nil {
+		var prompt agentPromptRequest
+		if err := json.Unmarshal(turn.Prompt, &prompt); err != nil {
+			fragmentServerError(w, r, "read paused prompt", err)
+			return
+		}
+		rows = append(rows, agent.TranscriptMessage{Role: "user", Text: prompt.Message, Images: len(prompt.Images)})
+		for _, reply := range turn.Previous {
+			rows = append(rows, agent.TranscriptMessage{Role: "questions", Questions: reply})
+		}
+		stream = turn.Stream
+		t.Resumable = true
+	}
 	ro.writeFragment(w, r, "agentTranscript", agentTranscriptData{
 		conversationView: newConversationView(*t, head),
-		HeadSeq:          head,
-		Messages:         agent.Messages(t),
-		AgentEnabled:     ro.cfg.Agent != nil,
+		HeadSeq:          head, Messages: rows, PausedStream: stream,
+		AgentEnabled: ro.cfg.Agent != nil,
 	})
 }
 

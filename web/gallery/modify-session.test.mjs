@@ -2792,6 +2792,8 @@ test('idle question waits for a reply before restarting the same conversation', 
   h.emit({ type: 'jigsmith_interaction', kind: 'questions', requestId: 'q1', pending: true });
   h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
   assert.equal(h.stream().closed, true);
+  const shown = await h.session.resume({ conversationId: 'session-1', historyMessages: { dataset: { pausedStream: 'old' } } });
+  assert.equal(shown.kind, 'continued');
   assert.equal(h.lastRun().phase, 'asking');
   assert.equal(h.api.creates().length, 1);
   h.api.set('create', () => json(201, { id: 'session-1', stream_id: 'new', sse_ticket: 'again' }));
@@ -2882,5 +2884,28 @@ test('a marked restart retains earlier answers and a queued change through a ref
   assert.match(body.message, /Grid.*Two columns.*Keep the colors.*Final title/s);
   assert.doesNotMatch(body.message, /First title/);
   assert.equal(h.queueRow.prompt(), 'Second change');
+  h.dispose();
+});
+
+test('History preserves a paused question across a failed restore and restores the privacy override', async () => {
+  const reports = [];
+  const h = await harness({ privacy: { adopt: (...args) => reports.push(args) }, responses: {
+    create: () => json(200, { id: 'saved', stream_id: 'old', private_state: true, privacy_revision: 2,
+      paused_question: { request_id: 'q1', prompt: { message: 'Plan meals' }, html: '<form></form>', head: 5 } }),
+    ticket: () => json(404, { code: 'question_paused', stream_id: 'old' }),
+    restore: () => json(500)
+  } });
+  const historyMessages = { ...historyBox(['Plan meals']), dataset: { pausedStream: 'old' } };
+  const request = { conversationId: 'saved', historyMessages, rollbackTo: 5, expectedHead: 7 };
+  assert.equal((await h.session.resume(request)).kind, 'rejected');
+  assert.equal(h.api.restores().length, 1);
+  assert.equal(h.api.prompts().length, 0);
+  h.api.set('restore', () => json(200));
+  assert.equal((await h.session.resume(request)).kind, 'continued');
+  assert.deepEqual(reports.at(-1), [true, 2]);
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.swaps.at(-1).text, '<form></form>');
+  assert.ok(h.api.creates().every(call => JSON.parse(call.body).history_question_stream === 'old'));
+  assert.equal(h.api.prompts().length, 0);
   h.dispose();
 });

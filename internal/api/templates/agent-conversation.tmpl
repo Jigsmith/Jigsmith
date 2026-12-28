@@ -56,7 +56,7 @@
   <h2 class="history-title">{{.Title}}</h2>
   <p class="history-meta">{{template "conversationMeta" .}}</p>
 </div>
-<div class="history-messages" id="history-messages">
+<div class="history-messages" id="history-messages"{{if .PausedStream}} data-paused-stream="{{.PausedStream}}"{{end}}>
   {{if .Messages}}{{template "agentTranscriptRows" .Messages}}{{else}}<p class="history-empty">{{msg "templates.agentConversation.noMessages"}}</p>{{end}}
 </div>
 {{template "agentResume" .}}

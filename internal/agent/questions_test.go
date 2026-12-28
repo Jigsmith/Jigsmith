@@ -316,3 +316,51 @@ func TestIdleQuestionRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
+	m := newLimitedManager(t)
+	s := resumableConversation(t, m, "saved")
+	s.RememberModifyPrompt(json.RawMessage(`{"message":"Change the title"}`), 7)
+	questions := []Question{{ID: "format", Question: "Which format?"}}
+	require.True(t, s.addInteraction(Interaction{ID: "first", Kind: InteractionQuestions, ToolCallID: "tool-a", Blocking: true, Questions: &QuestionRequest{ID: "first", Questions: questions}}))
+	require.NoError(t, s.AnswerQuestions("first", QuestionResponse{Message: "A list"}))
+	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"tool-a","result":{"details":{"jigsmith":"questions_answered","requestId":"first"}}}`))
+	require.True(t, s.addInteraction(Interaction{ID: "second", Kind: InteractionQuestions, ToolCallID: "tool-b", Blocking: true, Questions: &QuestionRequest{ID: "second", Questions: questions}}))
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	waitForConversationRelease(t, m, s.ID)
+	require.Empty(t, m.PausedTurns(8, "artifact"))
+	require.Empty(t, m.PausedTurns(7, "elsewhere"))
+	require.False(t, m.ForgetIdleQuestion(8, s.ID, s.StreamID))
+	require.False(t, m.ForgetIdleQuestion(7, s.ID, "replaced"))
+	turn := m.PausedTurns(7, "artifact")[s.ID]
+	require.NotNil(t, turn)
+	require.True(t, turn.Question.Questions.Pending)
+	require.Equal(t, "second", turn.Question.ID)
+	require.Len(t, turn.Previous, 1)
+	require.Equal(t, "A list", turn.Previous[0].Message)
+	require.True(t, m.ForgetIdleQuestion(7, s.ID, s.StreamID))
+	require.Empty(t, m.PausedTurns(7, "artifact"))
+	_, request := m.IdleQuestion(7, s.ID)
+	require.Empty(t, request)
+}
+
+func TestIdleRestartBeforeFirstSettleKeepsCommittedTheme(t *testing.T) {
+	m := newLimitedManager(t)
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(t.Context(), &store.Artifact{
+		ID: "artifact", OwnerID: 7, Title: "Counter", SourceBlobID: "body", Tier: 1,
+	}))
+	s, err := m.Create(t.Context(), resumeOptions(""))
+	require.NoError(t, err)
+	require.NoError(t, m.st.SetTranscriptThemeChoices(t.Context(), 7, "artifact", s.ID, "Counter", `[{"token":"saved","look":"grove"}]`))
+	require.True(t, s.addInteraction(Interaction{ID: "question", Kind: InteractionQuestions, Blocking: true}))
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	waitForConversationRelease(t, m, s.ID)
+	opts := resumeOptions(s.ID)
+	_, err = m.Create(t.Context(), opts)
+	require.Error(t, err)
+	opts.IdleQuestionStream = s.StreamID
+	next, err := m.Create(t.Context(), opts)
+	require.NoError(t, err)
+	require.Len(t, next.committedThemes, 1)
+	require.Equal(t, "saved", next.committedThemes[0].Token)
+}

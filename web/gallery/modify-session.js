@@ -614,6 +614,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   async function sendPrompt(run, entry) {
     const query = new URLSearchParams({ idle_only: '1' });
+    if (Number.isInteger(run.startSeq)) query.set('draft_head', String(run.startSeq));
     if (streamId) query.set('stream_id', streamId);
 
     // A privacy change still on its way settles first, so a press made before
@@ -1266,6 +1267,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       { detail: { sessionId, previousSessionId: previous } }));
     releasePrevious(previous, owned);
     renderControls();
+    if (started.paused_question) {
+      restoreQuestion(started.paused_question);
+      return;
+    }
     connectEvents(started.sse_ticket);
     setPhase('idle');
     publishRun();
@@ -1624,6 +1629,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }).join('\n\n');
   }
 
+  function restoreQuestion({ request_id: id, html, prompt, previous, head }) {
+    const draft = { text: prompt.message, marks: [] };
+    const request = { message: prompt.message, body: prompt };
+    const run = beginRun({ draft, request, display: prompt.message }, head);
+    run.complete = false;
+    run.paused = id;
+    run.exchanges = new Map((previous || []).map(reply => [reply.toolCallId, questionExchange(reply.questions, reply)]));
+    const messages = find('messages');
+    window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'beforeend settle:0' });
+    handleInteraction({ requestId: id, kind: 'questions', pending: true });
+  }
+
   // Leave the mounted form (and its unsent draft) alone when the old process
   // expires. A reply still goes to the owner endpoint, which confirms the
   // exact idle waiter even if the browser slept through the stream event.
@@ -1647,12 +1664,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // The composer removed accepted marks from the pen. The immutable
     // snippets and images still describe the head checked on the first send.
     const gate = await gateFor({ ...run.draft, marks: [] });
-    if (run.draft.marks?.length && gate.ok && gate.headSeq !== run.startSeq) {
+    const marked = run.draft.marks?.length || run.request.body.snippets?.length || run.request.body.images?.length;
+    if (marked && gate.ok && gate.headSeq !== run.startSeq) {
       return { ok: false, message: msg("modify.session.theArtifactChangedSinceYouMarked") };
     }
     if (!current() || !gate.ok) return { ok: false, message: gate.reason };
     await privacyWrite;
     if (!current()) return { ok: false };
+    run.startSeq = gate.headSeq;
     const intent = privacy?.intended;
     if (!run.retryQuestion) {
       const response = await requestSession({
@@ -1816,7 +1835,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (observing || !run || run.finished) return;
     run.stopRequested = true;
     if (run.retryQuestion || run.paused) {
-      if (run.retryQuestion) {
+      if (streamId) {
         void apiFetch(sessionPath() + '?' + new URLSearchParams({ stream_id: streamId }), { method: 'DELETE' }).catch(() => {});
       }
       run.outcome = 'stopped';
@@ -1933,6 +1952,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const { conversationId, rollbackTo, expectedHead, historyMessages, isCurrent } = request;
     if (disposed || leaving || suspended) return cancelledSwitch();
     if (switching) return rejectedSwitch(SWITCH_PENDING);
+    // Returning to this exact waiter just reveals its existing draft.
+    if (admitted?.paused && conversationId === sessionId && !rollbackTo &&
+        historyMessages?.dataset?.pausedStream === streamId) return { kind: 'continued' };
     // A waiting change is the more specific obstruction, so it is named first.
     if (slot) return rejectedSwitch(SLOT_BUSY);
     if (admitted) return rejectedSwitch(SWITCH_BUSY);
@@ -1976,7 +1998,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // leave a restored artifact with no conversation to continue it in.
       let response = null;
       try {
-        response = await requestSession({ artifact_id: artifact, resume_session_id: target });
+        const paused = historyMessages?.dataset?.pausedStream;
+        response = await requestSession({ artifact_id: artifact, resume_session_id: target,
+          ...(paused ? { history_question_stream: paused } : {}) });
       } catch {
         if (!switchIsCurrent(change)) return cancelledSwitch();
         return { kind: 'uncertain', message: CREATE_UNCERTAIN };
@@ -1984,6 +2008,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const candidate = await response.json().catch(() => ({}));
       if (!switchIsCurrent(change)) return cancelledSwitch();
       if (!response.ok) return rejectedSwitch(candidate.error || msg("modify.session.couldNotContinueThatConversation"));
+      if (candidate.paused_question && candidate.id === target &&
+          candidate.stream_id === historyMessages?.dataset?.pausedStream) {
+        if (rollback !== null) {
+          const refused = await restoreFirst(change, rollback, expectedHead, async () => {
+            // Another tab can answer while History checks the current head.
+            // Recheck the marker without claiming it or starting a process.
+            try {
+              const check = await apiFetch(sessionPath(target) + '/ticket?' +
+                new URLSearchParams({ stream_id: candidate.stream_id, since: '0' }), { method: 'POST' });
+              const state = check.status === 404 && await check.json();
+              return state?.code === 'question_paused' && state.stream_id === candidate.stream_id;
+            } catch { return false; }
+          });
+          if (refused) return refused;
+          if (!switchIsCurrent(change)) return cancelledSwitch();
+        }
+        adoptResumed(candidate, historyMessages);
+        return { kind: 'continued' };
+      }
       const candidateStream = candidate.stream_id;
       const preparedHere = candidate.id === target && candidateStream
         && preparedCandidates.get(target) === candidateStream

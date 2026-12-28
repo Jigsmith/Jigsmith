@@ -672,14 +672,22 @@ The question-only GET/POST routes remain compatibility adapters; the panel uses
 the revision-checked interaction routes.
 
 When idle cleanup interrupts a single pending question set in Modify, the
-original tab keeps the form and draft. For 24 hours the server remembers the
-owner, artifact, conversation, process, question ID and privacy choice in
-memory. Sending the answers, redirecting in chat or explicitly skipping starts
-a new process for that conversation. It loads the last settled history and
-receives the interrupted request with its earlier replies and the new answer
-as a fresh prompt. Marks can be reused only while the artifact version matches.
-The old tool call has ended. Recovery requires the original tab and the same
-server instance. It excludes approvals, explicit stops and observer tabs.
+original tab keeps the form and any unsent edits. **History → Continue** also
+reopens the question, even before the first turn settles. A different tab
+starts with blank fields. Both continuation choices keep the question
+available if a version restore fails.
+
+The server keeps the restart marker for 24 hours in memory. A separate
+64 MiB budget covers submitted requests, attachments, earlier screened
+replies and pending questions across the instance. The oldest snapshots
+leave History first if space runs out. Their original tabs can still reply.
+Restarting the server clears both the markers and the snapshots.
+
+Sending the answers, redirecting in chat or explicitly skipping starts a new
+process for that conversation. It loads the last settled history and receives
+the interrupted request with the replies as a fresh prompt. Marks require
+the original artifact version. Stop discards the pending question. Approvals
+cannot be recovered this way.
 
 Written replies and selected suggestions pass through the configured usage-policy
 screen, just like direct prompts. Refused replies are removed from live and saved
