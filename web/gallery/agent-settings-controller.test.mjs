@@ -78,6 +78,13 @@ async function setup({ saved = SAVED, responses = [], confirm = true } = {}) {
   return { ...page, controller, provider, calls, answer: (...next) => queue.push(...next) };
 }
 
+// Pick a provider as a person does, and answer with the model then on screen.
+function pick(page, provider) {
+  page.provider.value = provider;
+  page.controller.providerChanged({ type: 'change' });
+  return page.byId('agent-model').value;
+}
+
 // The form's submit: the controller must prevent a real navigation.
 const submit = { preventDefault() {} };
 
@@ -185,38 +192,35 @@ test('a saved provider with no model is left blank rather than given one on load
 test('each provider keeps its own model', async () => {
   const page = await setup();
   await page.controller.load();
-  const model = page.byId('agent-model');
-  const pick = provider => {
-    page.provider.value = provider;
-    page.controller.providerChanged({ type: 'change' });
-    return model.value;
-  };
-  assert.equal(pick('openai'), 'gpt-5.2');
-  assert.equal(pick('google'), 'gemini-2.5-pro', 'the OpenAI suggestion does not follow');
-  model.value = 'gemini-custom';
-  assert.equal(pick('openai'), 'gpt-5.2');
-  assert.equal(pick('google'), 'gemini-custom', 'a typed model is waiting on the way back');
-  assert.equal(pick('anthropic'), 'claude-sonnet-4-5', 'and so is the saved one');
+  assert.equal(pick(page, 'openai'), 'gpt-5.2');
+  assert.equal(pick(page, 'google'), 'gemini-2.5-pro', 'the OpenAI suggestion does not follow');
+  page.byId('agent-model').value = 'gemini-custom';
+  assert.equal(pick(page, 'openai'), 'gpt-5.2');
+  assert.equal(pick(page, 'google'), 'gemini-custom', 'a typed model is waiting on the way back');
+  assert.equal(pick(page, 'anthropic'), 'claude-sonnet-4-5', 'and so is the saved one');
+});
+
+test('a model typed after a failed load still belongs to its provider', async () => {
+  const page = await setup({ responses: [Promise.reject(new Error('offline'))] });
+  page.controller.connect();
+  await flush();
+  page.byId('agent-model').value = 'claude-custom';
+  assert.equal(pick(page, 'openai'), 'gpt-5.2');
+  assert.equal(pick(page, 'anthropic'), 'claude-custom');
 });
 
 test('a saved provider left with no model comes back with none', async () => {
   const page = await setup({ saved: { ...SAVED, model: '' } });
   await page.controller.load();
-  for (const provider of ['openai', 'anthropic']) {
-    page.provider.value = provider;
-    page.controller.providerChanged({ type: 'change' });
-  }
-  assert.equal(page.byId('agent-model').value, '', 'still the provider default');
+  pick(page, 'openai');
+  assert.equal(pick(page, 'anthropic'), '', 'still the provider default');
 });
 
 test('a provider with nothing chosen or saved is offered its suggestion on return', async () => {
   const page = await setup({ saved: { configured: false } });
   await page.controller.load();
-  for (const provider of ['openai', 'anthropic']) {
-    page.provider.value = provider;
-    page.controller.providerChanged({ type: 'change' });
-  }
-  assert.equal(page.byId('agent-model').value, 'claude-sonnet-4-5');
+  pick(page, 'openai');
+  assert.equal(pick(page, 'anthropic'), 'claude-sonnet-4-5');
 });
 
 test('provider suggestions follow the select', async () => {

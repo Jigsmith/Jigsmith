@@ -38,7 +38,12 @@ export default class AgentSettingsController extends Controller {
   // What the model field held for each provider the person has moved away from.
   initialize() { this.models = new Map(); }
 
-  connect() { this.load(); }
+  // The field's provider is noted before loading: a failed load leaves the form
+  // usable, and what is typed there belongs to the provider on screen.
+  connect() {
+    this.modelProvider = this.providerTarget.value;
+    this.load();
+  }
 
   // One live region reports every outcome, so a refusal and a save cannot both
   // be on screen saying different things. It is rendered, and stays in the
