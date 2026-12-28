@@ -296,6 +296,9 @@
 #modify-queue button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
 #modify-queue[data-held="true"]{background:var(--color-warn-tint);color:var(--color-warn-ink)}
 
+#modify-workspace[hidden]{display:none}
+#modify-workspace{display:inline-flex;min-height:var(--modify-hit);align-items:center;gap:var(--space-2);font-size:var(--text-helper);color:var(--color-link);text-underline-offset:2px}
+
 @media(max-width:767px){
 	#modify-conversation #messages{padding:var(--space-5) var(--space-5) var(--space-6)}
 	#modify-conversation .modify-message-user{max-width:92%}
@@ -593,9 +596,6 @@
 	line-height:var(--line-helper);
 }
 #modify-conversation .modify-build-status[hidden]{display:none}
-/* With its reason said elsewhere, only the button is left and needs no box. */
-#modify-conversation .modify-build-status:has(> #modify-build-message:empty){padding:0;border:0;background:none}
-#modify-build-message:empty{display:none}
 #modify-conversation .modify-build-status .btn{min-height:var(--modify-hit)}
 /* Offered when an observed conversation's stream ends: what it watched is now
    the saved transcript. */

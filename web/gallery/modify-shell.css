@@ -149,8 +149,6 @@
   --brand-blue: var(--color-on-private);
   --brand-blue-hover: var(--color-on-private-mid);
   --color-on-accent: var(--color-private);
-  --color-link: var(--color-on-private);
-  --color-link-hover: var(--color-on-private-mid);
   background: var(--color-private);
   border-color: var(--color-private-edge);
 }
@@ -771,6 +769,19 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-reply .btn {
   min-height: var(--modify-hit);
 }
+.modify-workspace {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  color: var(--color-link);
+  font-size: var(--text-helper);
+  text-decoration: underline;
+}
+.modify-workspace:hover {
+  color: var(--color-link-hover);
+}
 
 /* --- the floating picture -------------------------------------------------
  * While the conversation is open the stage is drawn small, in a corner of the
@@ -991,6 +1002,17 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
  * In the page's notice stack with the other banners, so there is one place a
  * status appears and one live region to announce it.
  */
+#modify-key-needed .banner-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--modify-hit);
+}
+/* The missing-key notice belongs to Modify; the artifact in use stays clear,
+   and the conversation, which it would cover, has its own link to Settings. */
+#modify-mode:is([data-intent="use"], [data-surface="conversation"]) #modify-key-needed {
+  display: none;
+}
+
 .modify-notice {
   align-items: flex-start;
   gap: 10px;

@@ -340,8 +340,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     returnRestore: find('modify-return-restore'),
     reply: find('modify-reply'),
     stop: find('modify-stop'),
-    keyNotices: ['modify-key', 'modify-reply-key'].map(prefix =>
-      ({ message: find(prefix + '-message'), link: find(prefix + '-link') })),
+    workspace: find('modify-workspace'),
+    keyNeeded: find('modify-key-needed'),
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
@@ -368,7 +368,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let switching = null;          // a pending attach or resume owns this token
   const preparedCandidates = new Map(); // saved conversation ID -> process this page started
   let startupFailure = msg("modify.session.couldNotStartAnAgentSession");
-  let keyRefused = false;        // the last start failed for want of a usable API key
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
@@ -385,10 +384,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   const preparation = createSessionPreparation({
     async start() {
-      // A retry asks again; a refusal that still holds is then announced again.
-      showKeyNotice('');
-      const response = await apiFetch('/api/agent/sessions',
-        { method: 'POST', body: JSON.stringify({ artifact_id: artifact }) });
+      const response = await requestSession({ artifact_id: artifact });
       const started = await response.json().catch(() => ({}));
       if (!response.ok) {
         const error = new Error(started.error || msg("modify.session.couldNotStartAnAgentSession"));
@@ -508,7 +504,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const result = await admit(entry);
     if (disposed || leaving) return result;
     if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.announced ? '' : result.message });
+    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
     publishRun();
     return result;
   }
@@ -600,13 +596,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!opened || startRefusal) {
       admitted = null;
       setPhase('idle');
-      // `announced`: the person has been told, so neither the queue row nor the
-      // caller repeats it.
-      const announced = !startRefusal && keyRefused;
-      holdQueuedSlot(announced ? '' : startRefusal || startupFailure);
+      holdQueuedSlot(startRefusal || startupFailure);
       publishRun();
-      const refused = rejectedSwitch(startRefusal || startupFailure);
-      return announced ? { ...refused, announced } : refused;
+      return rejectedSwitch(startRefusal || startupFailure);
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
@@ -797,20 +789,43 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function reportStartFailure(error) {
     startupFailure = error?.message || startupFailure;
-    // A missing or unreadable key is set up in Settings, so the refusal is said
-    // once, with the link, rather than as a line in the conversation.
-    keyRefused = error?.status === 412;
-    if (keyRefused) showKeyNotice(startupFailure);
-    else transcript.addError(startupFailure);
+    transcript.addError(startupFailure);
+    // A missing or refused key is set up in Settings (Exh-mwgn), not here.
     return startupFailure;
   }
 
-  function showKeyNotice(text) {
-    for (const { message, link } of ui.keyNotices) {
-      // A send and the preparation it waited on can both report one refusal;
-      // rewriting the same words would announce it twice.
-      if (message && message.textContent !== text) message.textContent = text;
-      if (link) link.hidden = !text;
+  // Every session request goes through here, because its answer is also the
+  // latest news about the key: the server refuses for want of one with 412
+  // before it does anything else.
+  async function requestSession(body) {
+    const response = await apiFetch('/api/agent/sessions', { method: 'POST', body: JSON.stringify(body) });
+    if (response.status === 412) setKeyNeeded(true);
+    else if (response.ok) setKeyNeeded(false);
+    return response;
+  }
+
+  // The notice and the conversation's Settings link say the same thing, and
+  // only for as long as it is true (Exh-z0gc).
+  let keyNews = 0;
+  function setKeyNeeded(needed) {
+    keyNews++;
+    if (disposed) return;
+    if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
+    if (ui.workspace) ui.workspace.hidden = !needed;
+  }
+
+  // A key can be saved in another tab, or before Back restores this page.
+  // Asking starts no session and sends nothing.
+  async function recheckKey() {
+    if (disposed || ui.keyNeeded?.hidden !== false) return;
+    const asked = keyNews;
+    try {
+      const response = await apiFetch('/api/agent/key');
+      const configured = response.ok && (await response.json()).configured;
+      // A session request answered meanwhile knows better.
+      if (configured && asked === keyNews) setKeyNeeded(false);
+    } catch {
+      // Still unknown, so the notice stays.
     }
   }
 
@@ -914,8 +929,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
-    // Any conversation reached, new, resumed or watched, outdates the refusal.
-    showKeyNotice('');
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
     attachmentRows = null;
@@ -1624,9 +1637,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!current()) return { ok: false };
     const intent = privacy?.intended;
     if (!run.retryQuestion) {
-      const response = await apiFetch('/api/agent/sessions', { method: 'POST', body: JSON.stringify({
+      const response = await requestSession({
         artifact_id: artifact, resume_session_id: sessionId, idle_question_stream: streamId
-      }) });
+      });
       const started = await response.json().catch(() => ({}));
       if (response.status !== 201 || started.id !== run.sessionId || !started.stream_id || !started.sse_ticket) {
         return { ok: false, message: started.error };
@@ -1945,8 +1958,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // leave a restored artifact with no conversation to continue it in.
       let response = null;
       try {
-        response = await apiFetch('/api/agent/sessions', { method: 'POST',
-          body: JSON.stringify({ artifact_id: artifact, resume_session_id: target }) });
+        response = await requestSession({ artifact_id: artifact, resume_session_id: target });
       } catch {
         if (!switchIsCurrent(change)) return cancelledSwitch();
         return { kind: 'uncertain', message: CREATE_UNCERTAIN };
@@ -2212,6 +2224,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaving = false;
     suspended = false;
     if (!event?.persisted) return;
+    recheckKey();
     // Browser Back restores this document and its live draft together.
     // Retire only the copy left by this particular review.
     finishConnectionReview(artifact, departingReview);
@@ -2248,6 +2261,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
+  listen(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') recheckKey();
+  });
   wireReply();
   wireQueue();
   renderControls();
