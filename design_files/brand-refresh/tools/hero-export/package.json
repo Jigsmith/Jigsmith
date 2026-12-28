@@ -1,5 +1,5 @@
 {
-  "name": "exhibit-hero-art-export",
+  "name": "jigsmith-hero-art-export",
   "private": true,
   "type": "module",
   "description": "Regenerates web/hero-art/images from the lossless masters in design_files/brand-refresh/production. A manual design-time tool: it is outside web/ so the asset build never installs sharp for it.",
