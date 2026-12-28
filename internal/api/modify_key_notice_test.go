@@ -27,11 +27,13 @@ func TestDetailPageSaysWhenTheAgentNeedsAKey(t *testing.T) {
 	const (
 		notice = `id="modify-key-needed" class="banner banner-info" role="status"`
 		link   = `id="modify-workspace" class="modify-workspace" href="/settings#agent"`
+		action = `<a class="banner-action" href="/settings#agent">`
 	)
 	assertNeedsKey := func(needed bool, why string) {
 		t.Helper()
 		w := doJSON(t, r, "GET", "/artifacts/"+id, nil)
 		require.Equal(t, http.StatusOK, w.Code)
+		require.Contains(t, w.Body.String(), action, why)
 		for _, element := range []string{notice, link} {
 			require.Contains(t, w.Body.String(), element, why)
 			if needed {

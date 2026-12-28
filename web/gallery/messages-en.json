@@ -349,7 +349,7 @@
   },
   "new.placeholderDescription": {
     "message": "This is a placeholder for the artifact you described. If nothing is building it, open Modify to start.",
-    "description": "Text of the placeholder page a new tool shows before the agent builds it."
+    "description": "Text of the placeholder page a new artifact shows before the agent builds it."
   },
   "new.placeholderHeading": {
     "message": "Not built yet.",

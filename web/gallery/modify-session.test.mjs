@@ -17,6 +17,8 @@ import { diagnosticsTime } from './modify-diagnostics.js';
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
 
 const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
+// Long enough for a request nobody is awaiting to be read and acted on.
+const answered = () => new Promise(resolve => setImmediate(resolve));
 
 function clock() {
   const timers = new Map();
@@ -77,6 +79,7 @@ function agentApi() {
       return (overrides.artifact || (() => json(200, { version_seq: 7 })))(call);
     }
     if (call.method === 'DELETE') return answer('close', call);
+    if (path === '/api/agent/key') return answer('key', call);
     return json(200);
   };
   return {
@@ -831,16 +834,53 @@ test('the missing-key notice goes once a session can be prepared', async () => {
   h.dispose();
 });
 
-test('returning to the page asks about a key saved elsewhere, and sends nothing', async () => {
+test('returning after saving a key elsewhere takes the notice down, and sends nothing', async () => {
   for (const comeBack of [
     h => h.page.setVisibility('visible'),
     h => h.page.dispatchOnWindow('pageshow', { persisted: true })
   ]) {
-    const h = await harness();
+    const h = await harness({ responses: { key: () => json(200, { configured: true }) } });
     h.page.byId('modify-key-needed').hidden = false;
+    h.page.byId('modify-workspace').hidden = false;
     await comeBack(h);
-    await new Promise(resolve => setImmediate(resolve));
+    await answered();
     assert.deepEqual(h.api.calls.map(call => `${call.method} ${call.path}`), ['GET /api/agent/key']);
+    assert.equal(h.page.byId('modify-key-needed').hidden, true);
+    assert.equal(h.page.byId('modify-workspace').hidden, true);
+    h.dispose();
+  }
+});
+
+test('a key check that answers late changes nothing a newer refusal or a closed page settled', async () => {
+  for (const meanwhile of [
+    h => h.session.submit(draft('Change the heading')),
+    h => h.dispose()
+  ]) {
+    let answer;
+    const h = await harness({ responses: {
+      key: () => new Promise(resolve => { answer = resolve; }),
+      create: () => json(412, { error: 'Add an API key to use the agent.' })
+    } });
+    h.page.byId('modify-key-needed').hidden = false;
+    await h.page.setVisibility('visible');
+    await meanwhile(h);
+    answer(json(200, { configured: true }));
+    await answered();
+    assert.equal(h.page.byId('modify-key-needed').hidden, false);
+    h.dispose();
+  }
+});
+
+test('continuing a saved conversation keeps the missing-key notice true', async () => {
+  for (const [created, hidden] of [
+    [json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }), true],
+    [json(412, { error: 'Add an API key to use the agent.' }), false]
+  ]) {
+    const h = await harness({ responses: { create: () => created } });
+    h.page.byId('modify-key-needed').hidden = hidden ? false : true;
+    await h.session.resume({ conversationId: 'session-1' });
+    assert.equal(h.page.byId('modify-key-needed').hidden, hidden);
+    assert.equal(h.page.byId('modify-workspace').hidden, hidden);
     h.dispose();
   }
 });
