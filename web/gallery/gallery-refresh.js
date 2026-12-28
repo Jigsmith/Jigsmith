@@ -32,11 +32,15 @@ export function initializeGalleryRefresh(root, form, events, search) {
     active = null;
     reset();
   });
+  // If a search removes the touched card, its touchend won't reach main.
+  events.on(root, 'htmx:after:swap', () => {
+    if (start && !start.target.isConnected) reset();
+  });
 
   events.on(main, 'touchstart', event => {
     if (start) reset();
     if (!phone.matches || active || window.scrollY > 0 || event.touches.length !== 1 ||
-        event.target.closest('button, input, textarea, select, dialog, [contenteditable], [role=menu]')) return;
+        event.target.closest('button, input, textarea, select, dialog, [contenteditable], [role=menu], .capability-wrap')) return;
     start = event.touches[0];
   }, { passive: true });
 

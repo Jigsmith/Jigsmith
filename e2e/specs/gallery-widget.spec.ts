@@ -1,4 +1,4 @@
-import type { Locator, Route } from '@playwright/test';
+import type { ElementHandle, Locator, Route } from '@playwright/test';
 import { test as base, expect } from '../fixtures';
 
 type GlancePair = { preview: Locator; reference: Locator };
@@ -27,14 +27,18 @@ const test = base.extend<{
   phoneTouch: async ({ page, browserName }, use) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const input = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+    let target: ElementHandle<Element>;
     await use(async (type, y, x = 120) => {
       if (input) return input.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x, y }] : [] });
-      // Firefox and WebKit have no CDP touch input. Exercise the same DOM handlers.
-      await page.locator('main').evaluate((main, { type, x, y }) => {
+      // Firefox and WebKit have no CDP touch input. Like native touches,
+      // keep dispatching to the initial target even if a swap detaches it.
+      if (type === 'touchStart') target = await page.evaluateHandle(({ x, y }) => document.elementFromPoint(x, y!)!, { x, y });
+      await target.evaluate((node, { type, x, y }) => {
         const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true });
-        const touches = y ? [{ identifier: 1, clientX: x, clientY: y }] : [];
-        main.dispatchEvent(Object.assign(event, { touches }));
+        const touches = y ? [{ identifier: 1, clientX: x, clientY: y, target: node }] : [];
+        node.dispatchEvent(Object.assign(event, { touches }));
       }, { type, x, y });
+      if (!y) await target.dispose();
     });
   },
 });
@@ -864,10 +868,68 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   await expect(indicator).toHaveText('Refreshing…');
   await request.continue();
   await expect(indicator).toBeEmpty();
-  await expect(page.locator('main')).toHaveCSS('translate', 'none');
+  await expect(page.locator('main')).toHaveCSS('top', '0px');
   await expect(picture).toBeVisible();
   expect(await picture.evaluate((current, first) => current === first, old)).toBe(false);
   expect(pulls).toBe(1);
+});
+
+test('a pull leaves permissions scrolling and viewport positioning alone', { tag: '@picture' }, async ({ page, api, artifacts, browserName, phoneTouch: touch }) => {
+  const { id } = await artifacts.create('<p>Permissions</p>');
+  const shared = await api.post('/api/shares', { data: { artifact_id: id } });
+  expect(shared.ok(), await shared.text()).toBeTruthy();
+  await page.goto('/search');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const trigger = card.locator('[data-capability-trigger]');
+  const panel = card.locator('.capability-popover');
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  const y = await panel.evaluate(element => {
+    // Give the receipt enough content to scroll independently of the page.
+    element.appendChild(document.createElement('div')).style.height = '900px';
+    element.scrollTop = 200;
+    return Math.round(element.getBoundingClientRect().top + 32);
+  });
+  await touch('touchStart', y);
+  await touch('touchMove', y + 110);
+  await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
+  await touch('touchEnd');
+  if (browserName === 'chromium') await expect.poll(() => panel.evaluate(el => el.scrollTop)).toBeLessThan(200);
+  await trigger.press('Escape');
+  await expect(panel).toBeHidden();
+
+  const delayed = Promise.withResolvers<Route>();
+  await page.route('**/partials/gallery-grid/search*', route => delayed.resolve(route), { times: 1 });
+  await pullToRefresh(touch);
+  const request = await delayed.promise;
+  try {
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    const offset = await panel.evaluate(el => el.getBoundingClientRect().top - parseFloat(el.style.top));
+    expect(Math.abs(offset)).toBeLessThan(1);
+  } finally {
+    await request.continue();
+  }
+});
+
+test('a search replacing the card under a pull cancels the gesture', { tag: '@picture' }, async ({ page, artifacts, phoneTouch: touch }) => {
+  const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
+  await page.goto('/search');
+  const card = page.locator(`[data-href="/artifacts/${id}"]`);
+  const indicator = page.locator('[data-gallery-refresh]');
+  const delayed = Promise.withResolvers<Route>();
+  await page.route('**/partials/gallery-grid/search*', route => delayed.resolve(route), { times: 1 });
+  await page.locator('.gallery-page-search [data-gallery-query]').fill('no-such-card');
+  const request = await delayed.promise;
+  const y = await card.locator('.card-widget').evaluate(el => Math.round(el.getBoundingClientRect().top + 32));
+  await touch('touchStart', y);
+  await touch('touchMove', y + 110);
+  await expect(indicator).toHaveText('Release to refresh');
+  await request.continue();
+  await expect(card).toHaveCount(0);
+  await touch('touchEnd');
+  await expect(indicator).toBeHidden();
+  await expect(page.locator('main')).not.toHaveAttribute('data-refresh');
 });
 
 test('a loading screen stays live until the author finishes drawing', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {

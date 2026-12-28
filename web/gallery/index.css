@@ -280,10 +280,11 @@ main{padding:var(--page-top) var(--page-gutter)}
   .gallery-refresh svg{display:block;width:1.125rem;height:1.125rem}
 }
 @media(max-width:767px) and (prefers-reduced-motion:no-preference){
-  /* Only the release eases. Keep the header and tabs fixed, and leave
-   * main untransformed at rest so fixed popovers use the viewport. */
-  main, .gallery-refresh{transition:translate .26s cubic-bezier(.2,.8,.25,1)}
-  main[data-refresh]{translate:0 var(--pull-offset,40px)}
+  /* A transform on main would move fixed permission popovers away from
+   * their viewport coordinates. Only the release eases. */
+  main{top:0;transition:top .26s cubic-bezier(.2,.8,.25,1)}
+  main[data-refresh]{top:var(--pull-offset,40px)}
+  .gallery-refresh{transition:translate .26s cubic-bezier(.2,.8,.25,1)}
   main[data-refresh] .gallery-refresh{translate:0 calc(var(--pull-offset,40px) / -2)}
   main:is([data-refresh=pull],[data-refresh=release]),
   main:is([data-refresh=pull],[data-refresh=release]) .gallery-refresh{transition:none}
