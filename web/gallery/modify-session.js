@@ -341,7 +341,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reply: find('modify-reply'),
     stop: find('modify-stop'),
     keyNotices: ['modify-key', 'modify-reply-key'].map(prefix =>
-      ({ box: find(prefix + '-notice'), message: find(prefix + '-message') })),
+      ({ message: find(prefix + '-message'), link: find(prefix + '-link') })),
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
@@ -508,7 +508,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const result = await admit(entry);
     if (disposed || leaving) return result;
     if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    else if (!slot) fillSlot(entry, { held: true, reason: result.announced ? '' : result.message });
     publishRun();
     return result;
   }
@@ -600,11 +600,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!opened || startRefusal) {
       admitted = null;
       setPhase('idle');
-      holdQueuedSlot(startRefusal || startupFailure);
+      // `announced`: the person has been told, so neither the queue row nor the
+      // caller repeats it.
+      const announced = !startRefusal && keyRefused;
+      holdQueuedSlot(announced ? '' : startRefusal || startupFailure);
       publishRun();
-      if (startRefusal || !keyRefused) return rejectedSwitch(startRefusal || startupFailure);
-      // `announced`: the person has been told, so the caller does not repeat it.
-      return { ...rejectedSwitch(startupFailure), announced: true };
+      const refused = rejectedSwitch(startRefusal || startupFailure);
+      return announced ? { ...refused, announced } : refused;
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
@@ -804,9 +806,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function showKeyNotice(text) {
-    for (const { box, message } of ui.keyNotices) {
+    for (const { message, link } of ui.keyNotices) {
       if (message) message.textContent = text;
-      if (box) box.hidden = !text;
+      if (link) link.hidden = !text;
     }
   }
 
@@ -910,6 +912,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
+    // Any conversation reached, new, resumed or watched, outdates the refusal.
+    showKeyNotice('');
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
     attachmentRows = null;

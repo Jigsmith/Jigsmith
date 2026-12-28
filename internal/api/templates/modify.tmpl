@@ -96,8 +96,9 @@
 {{/* The one report of a start refused for want of a usable API key, with the way
      to Settings, where the key is set up (Exh-mwgn). Each place a request is
      written has its own, so the link stays beside the words that did not send;
-     the session shows and hides both. The argument prefixes the ids. */}}
-{{define "modifyKeyNotice"}}<p id="{{.}}-notice" class="modify-key-notice" role="status" hidden><span id="{{.}}-message"></span> <a class="modify-key-link" href="/settings#agent">{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></p>{{end}}
+     the session fills and empties both. The paragraph is always present so that
+     filling it is announced. The argument prefixes the ids. */}}
+{{define "modifyKeyNotice"}}<p id="{{.}}-notice" class="modify-key-notice" role="status"><span id="{{.}}-message"></span> <a id="{{.}}-link" class="modify-key-link" href="/settings#agent" hidden>{{msg "templates.modify.workspace"}} <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></p>{{end}}
 
 {{/* Layers over the live frame, inside #modify-stage: the edge glow (this
      package), the ink (B) and the pen's capture surface (B). All three are
@@ -207,6 +208,7 @@
   </div>
   <div class="modify-conversation-foot">
     <div id="modify-return-draft" class="modify-build-status" role="status" hidden><span id="modify-return-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-return-restore">{{msg "templates.modify.restoreReply"}}</button></div>
+    {{template "modifyKeyNotice" "modify-reply-key"}}
     {{/* A build handed over from New (Exh-xj41, package A) reports here: what
          it refused, and the way to review the request that would not send.
          The words are the build's; nothing here starts anything. */}}
@@ -222,7 +224,6 @@
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
     <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}}</span>{{template "helpTipButton" (helpTipButton "modify-private-help" (msg "templates.modify.privateAbout"))}}</p>
-    {{template "modifyKeyNotice" "modify-reply-key"}}
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>

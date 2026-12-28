@@ -453,6 +453,21 @@ test("a refusal the session already announced is not repeated under the field", 
   assert.equal(f.request.value, "Build a session timer");
 });
 
+test("a listener hears once that the draft left", async () => {
+  const f = await fixture();
+  let heard = 0;
+  f.composer.onceSent(() => heard++);
+  await f.cue("Build a session timer");
+  f.setSubmit(async () => ({ kind: "rejected" }));
+  await f.composer.sendDraft();
+  assert.equal(heard, 0);
+  f.setSubmit(async () => ({ kind: "accepted" }));
+  await f.composer.sendDraft();
+  await f.cue("And a break timer");
+  await f.composer.sendDraft();
+  assert.equal(heard, 1);
+});
+
 test("a held send is recoverable: the words stay", async () => {
   const f = await fixture();
   f.setMarks({ marks: [mark("m1", 1)] });

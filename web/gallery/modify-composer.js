@@ -81,6 +81,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let notice = '';
   let voiceNotice = '';
   let sendWindow = null;
+  let sentListeners = [];
   let captionState = { listening: false, target: null, text: '', level: 0 };
   let chipSignature = '';
   let chipElements = [];
@@ -236,6 +237,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     if (disposed) return { kind: 'rejected', message: msg("modify.sendFailed") };
     sending = false;
+    if (result?.kind === 'accepted' || result?.kind === 'queued') {
+      for (const listener of sentListeners.splice(0)) listener();
+    }
     // A queued request keeps holding its marks until it leaves the queue (the
     // session gives them up then); a refused or held one hands them back.
     if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
@@ -613,6 +617,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return true;
   }
 
+  // Calls `listener` once, when a draft next leaves: accepted or queued, from
+  // whichever place it was written.
+  function onceSent(listener) {
+    sentListeners.push(listener);
+  }
+
   function enterSends(event) {
     if (event.key !== 'Enter' || event.shiftKey) return;
     // Never take Enter away from an input method that is composing.
@@ -632,5 +642,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
+  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, hasConnection: () => !!connectionId, dispose };
 }

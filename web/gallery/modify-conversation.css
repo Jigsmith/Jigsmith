@@ -593,6 +593,9 @@
 	line-height:var(--line-helper);
 }
 #modify-conversation .modify-build-status[hidden]{display:none}
+/* With its reason said elsewhere, only the button is left and needs no box. */
+#modify-conversation .modify-build-status:has(> #modify-build-message:empty){padding:0;border:0;background:none}
+#modify-build-message:empty{display:none}
 #modify-conversation .modify-build-status .btn{min-height:var(--modify-hit)}
 /* Offered when an observed conversation's stream ends: what it watched is now
    the saved transcript. */

@@ -428,20 +428,33 @@
 	line-height: var(--line-helper);
 }
 
-.modify-key-notice[hidden],
 #modify-draft-status:empty,
 #modify-voice-disclosure[hidden] {
 	display: none;
+}
+
+/* Empty, it takes no room but stays in the accessibility tree. */
+#modify-mode .modify-key-notice:has(> a[hidden]) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
 }
 
 .modify-key-link {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	min-height: 32px;
+	min-height: var(--modify-hit);
 	color: var(--color-link);
 	text-decoration: underline;
 	text-underline-offset: 2px;
+}
+
+.modify-key-link[hidden] {
+	display: none;
 }
 
 .modify-key-link:hover {

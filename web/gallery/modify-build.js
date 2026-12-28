@@ -78,15 +78,16 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   // Refused or uncertain: the words are still in the composer, which the
   // conversation covers. Say why here and offer the way back to them; nothing
   // is retried automatically, because the first request may already exist.
-  // A refusal already announced is not repeated: only the brief is spoken for.
-  const reason = result?.announced ? '' : result?.message;
-  setStatus(status, message, review,
-    reason || msg("modify.build.yourBriefIsStillHereReview"), true);
+  // A refusal already announced is not repeated: only the way back is offered.
+  setStatus(status, message, review, result?.announced
+    ? '' : result?.message || msg("modify.build.yourBriefIsStillHereReview"), true);
+  const dismiss = () => setStatus(status, message, review, '', false);
+  composer.onceSent?.(dismiss);
   review?.addEventListener?.('click', event => {
     event?.preventDefault?.();
     shell?.closeConversation?.();
     shell?.openComposer?.();
-    setStatus(status, message, review, '', false);
+    dismiss();
   }, { once: true });
   return true;
 }

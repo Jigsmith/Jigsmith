@@ -167,8 +167,8 @@ async function harness(options = {}) {
     'modify-notes': { hidden: true },
     'modify-return-draft': { hidden: true },
     'modify-queue': { hidden: true },
-    'modify-key-notice': { hidden: true },
-    'modify-reply-key-notice': { hidden: true },
+    'modify-key-link': { hidden: true },
+    'modify-reply-key-link': { hidden: true },
     'modify-view-saved-conversation': { hidden: true }
   });
   const history = page.window.history;
@@ -818,19 +818,48 @@ test('a missing key is reported once, beside both places a request is written', 
     ? json(201, { id: 'session-1' })
     : json(412, { error: 'Add an API key to use the agent.' }) } });
   const notices = ['modify-key', 'modify-reply-key'];
-  for (const prefix of notices) assert.equal(h.page.byId(prefix + '-notice').hidden, true);
+  for (const prefix of notices) assert.equal(h.page.byId(prefix + '-link').hidden, true);
 
   const refused = await h.session.submit(draft('Change the heading'));
   assert.equal(refused.announced, true, 'the caller is told not to say it again');
   for (const prefix of notices) {
-    assert.equal(h.page.byId(prefix + '-notice').hidden, false);
+    assert.equal(h.page.byId(prefix + '-link').hidden, false);
     assert.equal(h.page.byId(prefix + '-message').textContent, 'Add an API key to use the agent.');
   }
   assert.equal(h.page.byId('messages').children.length, 0, 'the conversation does not repeat it');
 
   keyed = true;
   assert.equal((await h.session.submit(draft('Change the heading'))).kind, 'accepted');
-  for (const prefix of notices) assert.equal(h.page.byId(prefix + '-notice').hidden, true);
+  for (const prefix of notices) {
+    assert.equal(h.page.byId(prefix + '-link').hidden, true);
+    assert.equal(h.page.byId(prefix + '-message').textContent, '');
+  }
+  h.dispose();
+});
+
+test('a change held by a missing key does not repeat the reason in its row', async () => {
+  const create = deferred();
+  const h = await harness({ responses: { create: () => create.promise } });
+  const first = h.session.submit(draft('Change the heading'));
+  assert.equal((await h.session.submit(draft('And the footer'))).kind, 'queued');
+  create.resolve(json(412, { error: 'Add an API key to use the agent.' }));
+  await first;
+  const status = () => h.page.byId('modify-queue-status').textContent;
+  assert.ok(status() && !status().includes('API key'), 'held, in words of its own');
+
+  await h.page.byId('modify-queue-send').click();
+  await h.settle();
+  assert.ok(status() && !status().includes('API key'), 'and again after a second refusal');
+  h.dispose();
+});
+
+test('continuing a saved conversation takes the missing-key notice down', async () => {
+  const h = await harness({ responses: { create: () => json(412, { error: 'Add an API key to use the agent.' }) } });
+  await h.session.submit(draft('Change the heading'));
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }));
+  assert.equal((await h.session.resume({ conversationId: 'kept-1' })).kind, 'continued');
+  assert.equal(h.page.byId('modify-key-link').hidden, true);
+  assert.equal(h.page.byId('modify-key-message').textContent, '');
   h.dispose();
 });
 
@@ -838,7 +867,7 @@ test('a start that fails for another reason is said in the conversation', async 
   const h = await harness({ responses: { create: () => json(500, { error: 'The agent is unavailable.' }) } });
   const refused = await h.session.submit(draft('Change the heading'));
   assert.equal(refused.announced, undefined);
-  assert.equal(h.page.byId('modify-key-notice').hidden, true);
+  assert.equal(h.page.byId('modify-key-link').hidden, true);
   assert.equal(h.page.byId('messages').children.length, 1);
   h.dispose();
 });
