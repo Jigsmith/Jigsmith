@@ -149,6 +149,8 @@
   --brand-blue: var(--color-on-private);
   --brand-blue-hover: var(--color-on-private-mid);
   --color-on-accent: var(--color-private);
+  --color-link: var(--color-on-private);
+  --color-link-hover: var(--color-on-private-mid);
   background: var(--color-private);
   border-color: var(--color-private-edge);
 }

@@ -807,7 +807,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function showKeyNotice(text) {
     for (const { message, link } of ui.keyNotices) {
-      if (message) message.textContent = text;
+      // A send and the preparation it waited on can both report one refusal;
+      // rewriting the same words would announce it twice.
+      if (message && message.textContent !== text) message.textContent = text;
       if (link) link.hidden = !text;
     }
   }
