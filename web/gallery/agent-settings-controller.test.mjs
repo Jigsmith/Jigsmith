@@ -70,6 +70,9 @@ async function setup({ saved = SAVED, responses = [], confirm = true } = {}) {
     removeTarget: page.byId('agent-remove'),
   });
   controller.suggestionsTarget.children = [];
+  controller.initialize();
+  // The browser's select starts on its first option.
+  provider.value = 'anthropic';
   // Answers queued for a later request, after the load this helper's callers
   // usually perform first.
   return { ...page, controller, provider, calls, answer: (...next) => queue.push(...next) };
@@ -177,6 +180,43 @@ test('a saved provider with no model is left blank rather than given one on load
   page.provider.value = 'openai';
   page.controller.providerChanged({ type: 'change' });
   assert.equal(page.byId('agent-model').value, 'gpt-5.2', 'picking a provider suggests its first model');
+});
+
+test('each provider keeps its own model', async () => {
+  const page = await setup();
+  await page.controller.load();
+  const model = page.byId('agent-model');
+  const pick = provider => {
+    page.provider.value = provider;
+    page.controller.providerChanged({ type: 'change' });
+    return model.value;
+  };
+  assert.equal(pick('openai'), 'gpt-5.2');
+  assert.equal(pick('google'), 'gemini-2.5-pro', 'the OpenAI suggestion does not follow');
+  model.value = 'gemini-custom';
+  assert.equal(pick('openai'), 'gpt-5.2');
+  assert.equal(pick('google'), 'gemini-custom', 'a typed model is waiting on the way back');
+  assert.equal(pick('anthropic'), 'claude-sonnet-4-5', 'and so is the saved one');
+});
+
+test('a saved provider left with no model comes back with none', async () => {
+  const page = await setup({ saved: { ...SAVED, model: '' } });
+  await page.controller.load();
+  for (const provider of ['openai', 'anthropic']) {
+    page.provider.value = provider;
+    page.controller.providerChanged({ type: 'change' });
+  }
+  assert.equal(page.byId('agent-model').value, '', 'still the provider default');
+});
+
+test('a provider with nothing chosen or saved is offered its suggestion on return', async () => {
+  const page = await setup({ saved: { configured: false } });
+  await page.controller.load();
+  for (const provider of ['openai', 'anthropic']) {
+    page.provider.value = provider;
+    page.controller.providerChanged({ type: 'change' });
+  }
+  assert.equal(page.byId('agent-model').value, 'claude-sonnet-4-5');
 });
 
 test('provider suggestions follow the select', async () => {

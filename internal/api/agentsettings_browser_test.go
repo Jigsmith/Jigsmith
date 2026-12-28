@@ -48,6 +48,21 @@ func TestAgentSettingsBrowser(t *testing.T) {
 			// refused in place, without a request leaving the page.
 			b.eval(`const p=document.getElementById('agent-provider');p.value='anthropic';p.dispatchEvent(new Event('change'))`)
 			b.check(`document.getElementById('agent-model').value === 'claude-sonnet-4-5'`)
+
+			// The model belongs to its provider: another one is offered its own,
+			// and a typed choice is waiting on the way back.
+			pick := func(provider, model string) {
+				b.eval(`{const s=document.getElementById('agent-provider');s.value='` + provider +
+					`';s.dispatchEvent(new Event('change'))}`)
+				b.check(`document.getElementById('agent-model').value === '` + model + `'`)
+			}
+			pick("openai", "gpt-5.2")
+			pick("google", "gemini-2.5-pro")
+			b.capture("Exh-6sxi/agent-model-switch", width)
+			b.eval(`document.getElementById('agent-model').value='gemini-custom'`)
+			pick("openai", "gpt-5.2")
+			pick("google", "gemini-custom")
+			pick("anthropic", "claude-sonnet-4-5")
 			b.check(`document.getElementById('agent-model-suggestions').options.length === 3`)
 			b.eval(`document.querySelector('.agent-settings-form').requestSubmit()`)
 			b.wait(`document.getElementById('agent-status').textContent === 'Enter the API key for Anthropic.'`)
