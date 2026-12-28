@@ -202,7 +202,8 @@ async function harness(options = {}) {
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
-    onExternalChange: () => externalChanges.push(true)
+    onExternalChange: () => externalChanges.push(true),
+    onKeyFound: options.onKeyFound
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) await ticks.advance(0); };
@@ -839,7 +840,9 @@ test('returning after saving a key elsewhere takes the notice down, and sends no
     h => h.page.setVisibility('visible'),
     h => h.page.dispatchOnWindow('pageshow', { persisted: true })
   ]) {
-    const h = await harness({ responses: { key: () => json(200, { configured: true }) } });
+    let found = 0;
+    const h = await harness({ responses: { key: () => json(200, { configured: true }) },
+      onKeyFound: () => found++ });
     h.page.byId('modify-key-needed').hidden = false;
     h.page.byId('modify-workspace').hidden = false;
     await comeBack(h);
@@ -847,6 +850,7 @@ test('returning after saving a key elsewhere takes the notice down, and sends no
     assert.deepEqual(h.api.calls.map(call => `${call.method} ${call.path}`), ['GET /api/agent/key']);
     assert.equal(h.page.byId('modify-key-needed').hidden, true);
     assert.equal(h.page.byId('modify-workspace').hidden, true);
+    assert.equal(found, 1, 'whatever else still says the key is missing hears of it');
     h.dispose();
   }
 });

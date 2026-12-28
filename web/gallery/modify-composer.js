@@ -620,6 +620,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return true;
   }
 
+  // A refusal held only to be spoken stops being true without a new send, when
+  // a key is saved elsewhere.
+  function forgetUnseenNotice() {
+    if (!unseenNotice) return;
+    if (notice === unseenNotice) notice = '';
+    unseenNotice = '';
+    paint();
+  }
+
   // Calls `listener` once, when a draft next leaves: accepted or queued, from
   // whichever place it was written.
   function onceSent(listener) {
@@ -645,5 +654,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, hasConnection: () => !!connectionId, dispose };
+  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, forgetUnseenNotice, hasConnection: () => !!connectionId, dispose };
 }

@@ -329,7 +329,7 @@ function browserTimeZone() {
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
-  privacy, readDiagnostics }) {
+  onKeyFound, privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -821,7 +821,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed) return;
     if (ui.keyNeeded) ui.keyNeeded.hidden = !needed;
     if (ui.workspace) ui.workspace.hidden = !needed;
-    if (!needed) dropKeyRefusal();
+    if (!needed) {
+      dropKeyRefusal();
+      onKeyFound?.();
+    }
   }
 
   function dropKeyRefusal() {

@@ -461,9 +461,14 @@ test("a refusal shown elsewhere is spoken, not shown, on every retry", async () 
   }
   assert.equal(f.request.value, "Build a session timer");
 
+  f.composer.forgetUnseenNotice();
+  assert.equal(f.status.textContent, "", "a key saved elsewhere ends the refusal without a send");
+
   f.setSubmit(async () => ({ kind: "rejected", message: "Try again." }));
   await f.composer.sendDraft();
   assert.equal(f.status.classList.contains("sr-only"), false);
+  f.composer.forgetUnseenNotice();
+  assert.equal(f.status.textContent, "Try again.", "a notice on screen is not taken back");
 });
 
 test("a listener hears once that the draft left", async () => {

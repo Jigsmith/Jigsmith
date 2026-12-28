@@ -66,6 +66,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     artifactId,
     privacy,
+    onKeyFound: () => composer?.forgetUnseenNotice(),
     readDiagnostics: since => readPreviewDiagnostics(frame, artifactId, since),
     beforeSend: draft => outcome.beforeSend(draft),
     onRun: run => shell.setRun(run),
