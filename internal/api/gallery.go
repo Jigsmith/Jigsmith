@@ -731,17 +731,7 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if view.URL != "" {
 		view.URL = cacheBust(view.URL)
 	}
-	writeCardWidget(w, r, view)
-}
-
-func writeCardWidget(w http.ResponseWriter, r *http.Request, view widgetView) {
-	fragment, err := renderPage(requestLocale(r), "cardWidget", view)
-	if err != nil {
-		fragmentServerError(w, r, "card widget partial render", err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, fragment)
+	ro.writeFragment(w, r, "cardWidget", view)
 }
 
 // tagPanelPartial re-renders the edit page's Tags panel body after a tag
@@ -1252,28 +1242,24 @@ type galleryCard struct {
 // newWidgetView builds a card's tile view model, minting the tile frame's
 // render token as it goes.
 func newWidgetView(a *store.Artifact, urls renderURLs) widgetView {
-	return widgetPreview(a, urls, false)
-}
-
-func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
-	v := widgetPreview(a, urls, true)
-	if v.URL != "" {
-		v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
-	}
-	return v
-}
-
-func widgetPreview(a *store.Artifact, urls renderURLs, gallery bool) widgetView {
 	v := widgetView{
 		Monogram: tile.Monogram(a.Title),
 		Hue:      tile.Hue(a.ID),
 		Title:    a.Title,
 	}
-	if a.WidgetBlobID == "" {
+	if a.WidgetBlobID != "" {
+		v.URL, v.Wrapped = urls.widgetFrame(a.ID)
+	}
+	return v
+}
+
+func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
+	v := newWidgetView(a, urls)
+	if v.URL == "" {
 		return v
 	}
-	v.URL, v.Wrapped = urls.widgetFrame(a.ID)
-	if !gallery || v.Wrapped {
+	v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
+	if v.Wrapped {
 		return v
 	}
 	v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)

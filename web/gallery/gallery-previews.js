@@ -5,6 +5,10 @@ const pictures = new Map();
 let pixels = 0;
 let generation = 0;
 
+// The same media changes that invalidate a canvas must trigger a size check.
+export const previewMedia = ['(prefers-color-scheme: dark)', '(forced-colors: active)']
+  .map(query => window.matchMedia?.(query)).filter(Boolean);
+
 export function clearGalleryPreviews() {
   generation++;
   pictures.clear();
@@ -40,8 +44,7 @@ export function fitsPreview(canvas, well) {
 }
 
 function viewport(well) {
-  return [well.clientWidth, well.clientHeight, devicePixelRatio,
-    matchMedia('(prefers-color-scheme: dark)').matches, matchMedia('(forced-colors: active)').matches].join('/');
+  return [well.clientWidth, well.clientHeight, devicePixelRatio, ...previewMedia.map(media => media.matches)].join('/');
 }
 
 // The node comes from a fresh listing or owner/recipient access check.

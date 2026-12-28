@@ -1,5 +1,28 @@
 import type { Locator, Route } from '@playwright/test';
-import { test, expect } from '../fixtures';
+import { test as base, expect } from '../fixtures';
+
+type GlancePair = { preview: Locator; reference: Locator };
+
+const test = base.extend<{
+  glance: (body: string) => Promise<Locator>;
+  glancePair: (body: string, reference?: string) => Promise<GlancePair>;
+}>({
+  glance: async ({ page, api, artifacts }, use) => {
+    await use(async body => {
+      const { id } = await artifacts.create('<p>Balance</p>');
+      const saved = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      return page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    });
+  },
+  // A no-op script keeps the reference in its original live frame.
+  glancePair: async ({ glance }, use) => {
+    await use(async (body, reference = body + '<script>void 0</script>') => ({
+      preview: await glance(body),
+      reference: await glance(reference),
+    }));
+  },
+});
 
 // Zero preview nodes can also mean a previous request failed. Wait for
 // the actual exit and let the gallery's observer process that same frame.
@@ -201,18 +224,11 @@ const frameStyles = [
   'body{.value{position:absolute;top:40px}height:auto;background:#222;color:white}',
 ];
 for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]] as const) {
-  test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, api, artifacts }) => {
+  test(`the gallery ${renderer} preserves canvas coverage and readable text in both color schemes`, async ({ page, glancePair }) => {
     test.setTimeout(90_000);
     async function addPair(style: string, prefix = '<!doctype html>') {
-      const cards = [];
-      for (const script of ['', '<script>void 0</script>']) {
-        const { id } = await artifacts.create('<p>Test</p>');
-        const body = `${prefix}<meta charset="utf-8"><style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
-        const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
-        expect(result.ok()).toBeTruthy();
-        cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-      }
-      return { preview: cards[0], live: cards[1], style };
+      const body = `${prefix}<meta charset="utf-8"><style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>`;
+      return { ...await glancePair(body), style };
     }
     const pairs = [];
     for (const style of styles) pairs.push(await addPair(style));
@@ -226,14 +242,14 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 1280, height: 1350 });
       await page.goto('/search');
-      for (const { preview, live, style } of pairs) {
-        await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
+      for (const { preview, reference, style } of pairs) {
+        await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
         if (renderer === 'frame') {
           await expect(preview.locator('iframe.widget-ready')).toHaveCount(1);
         } else {
           await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
         }
-        const samples = [await sampleCanvas(preview), await sampleCanvas(live)];
+        const samples = [await sampleCanvas(preview), await sampleCanvas(reference)];
         const message = JSON.stringify({ colorScheme, style, samples });
         // Require a readable word, not just one contrasting pixel from the icon.
         expect.soft(samples[0].ink, message).toBeGreaterThan(300);
@@ -247,9 +263,7 @@ for (const [renderer, styles] of [['image', imageStyles], ['frame', frameStyles]
 
 // Only the balance is white. A visible gray label cannot pass when
 // the second line has disappeared or a media query hid the value.
-async function expectVisibleBalance({ preview, reference, image }: {
-  preview: Locator; reference: Locator; image: boolean;
-}) {
+async function expectVisibleBalance({ preview, reference, image }: GlancePair & { image: boolean }) {
   await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
   await expect(preview.locator('img, iframe.widget-ready')).toHaveCount(1);
   const img = preview.locator('img');
@@ -261,7 +275,7 @@ async function expectVisibleBalance({ preview, reference, image }: {
   expect.soft(await img.count()).toBe(image ? 1 : 0);
 }
 
-test('fragment margins and short inline labels leave room for the balance', async ({ page, api, artifacts }) => {
+test('fragment margins and short inline labels leave room for the balance', async ({ page, glancePair }) => {
   const paragraph = (font: string, reset = '') => `<style>
     body{background:#222;color:white;font:${font} monospace;padding-left:24px}
     p{color:#888;${reset}}div{font:24px/28px monospace}
@@ -278,13 +292,7 @@ test('fragment margins and short inline labels leave room for the balance', asyn
     ['<!doctype html>' + paragraph('42px/48px', 'margin:0'), true],
     ['<!doctype html>' + paragraph('26px/30px'), true],
   ] as const) {
-    const wells = [];
-    for (const script of ['', '<script>void 0</script>']) {
-      const { id } = await artifacts.create('<p>Balance</p>');
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: markup + script } })).ok()).toBeTruthy();
-      wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-    }
-    cases.push({ preview: wells[0], reference: wells[1], image });
+    cases.push({ ...await glancePair(markup), image });
   }
   await page.goto('/search');
   for (const pair of cases) await expectVisibleBalance(pair);
@@ -293,7 +301,7 @@ test('fragment margins and short inline labels leave room for the balance', asyn
 test.describe('static preview media queries', () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test('a high-density screen keeps the correct balance and color scheme', async ({ page, api, artifacts }) => {
+  test('a high-density screen keeps the correct balance and color scheme', async ({ page, glancePair }) => {
     const show = '.value{display:block}';
     const cases = [];
     for (const [style, image] of [
@@ -303,18 +311,12 @@ test.describe('static preview media queries', () => {
       [`<style>@media (max-height:160px){${show}}</style>`, true],
       [`<style media="(min-height:100px)">${show}</style>`, true],
     ] as const) {
-      const cards = [];
-      for (const script of ['', '<script>void 0</script>']) {
-        const { id } = await artifacts.create('<p>Balance</p>');
-        const body = `<!doctype html><style>
+      const body = `<!doctype html><style>
           :root{color-scheme:light dark}
           body{background:#222;color:#888;font:24px/40px monospace;padding:18px}
           .value{display:none;color:white}
-        </style>${style}<div>Balance</div><div class="value">$1,240</div>${script}`;
-        expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-        cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-      }
-      cases.push({ preview: cards[0], reference: cards[1], image });
+        </style>${style}<div>Balance</div><div class="value">$1,240</div>`;
+      cases.push({ ...await glancePair(body), image });
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/search');
@@ -323,18 +325,13 @@ test.describe('static preview media queries', () => {
   });
 });
 
-test('a percentage height across an auto-height parent keeps the visible balance', async ({ page, api, artifacts }) => {
-  const wells = [];
-  for (const script of ['', '<script>void 0</script>']) {
-    const { id } = await artifacts.create('<p>Balance</p>');
-    const body = '<section><div style="height:100%;position:relative;overflow:hidden">' +
-      '<span style="position:absolute;top:40px;left:20px;font:bold 22px system-ui">Balance $1,240</span></div></section>';
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: body + script } })).ok()).toBeTruthy();
-    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-  }
+test('a percentage height across an auto-height parent keeps the visible balance', async ({ page, glancePair }) => {
+  const { preview, reference } = await glancePair(
+    '<section><div style="height:100%;position:relative;overflow:hidden">' +
+    '<span style="position:absolute;top:40px;left:20px;font:bold 22px system-ui">Balance $1,240</span></div></section>');
   await page.goto('/search');
   const geometry = [];
-  for (const well of wells) {
+  for (const well of [preview, reference]) {
     const frame = well.locator('iframe.widget-ready');
     await expect(frame).toHaveCount(1);
     const text = frame.contentFrame().locator('span');
@@ -350,20 +347,14 @@ test('a percentage height across an auto-height parent keeps the visible balance
   expect(geometry[0].height).toBeGreaterThan(60);
 });
 
-test('root-relative text keeps the frame font metrics and fits the card', async ({ page, api, artifacts }) => {
+test('root-relative text keeps the frame font metrics and fits the card', async ({ page, glancePair }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const cards = [];
-  for (const script of ['', '<script>void 0</script>']) {
-    const { id } = await artifacts.create('<p>Balance</p>');
-    const body = '<!doctype html><style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>' + script;
-    const saved = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
-    expect(saved.ok()).toBeTruthy();
-    cards.push(page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`));
-  }
+  const { preview, reference } = await glancePair(
+    '<!doctype html><style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>');
   await page.goto('/search');
   const widths = [];
-  for (const card of cards) {
-    const text = card.contentFrame().locator('span');
+  for (const card of [preview, reference]) {
+    const text = card.locator('iframe.widget-ready').contentFrame().locator('span');
     await expect(text).toHaveCSS('font-size', '20px');
     const rect = await text.evaluate(node => ({ width: node.getBoundingClientRect().width,
       clipped: node.getBoundingClientRect().right > window.innerWidth }));
@@ -847,22 +838,16 @@ test('a loading screen stays live until the author finishes drawing', { tag: '@p
 });
 
 test('a bitmap keeps SVG chart colors and a negative stacking level keeps the native balance', { tag: '@picture' },
-  async ({ page, api, artifacts }) => {
-    const glance = async (html: string) => {
-      const { id } = await artifacts.create('<p>Example</p>');
-      const body = observedGlance(html);
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-      return page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
-    };
-    const balance = await glance(`<style>
+  async ({ page, glance }) => {
+    const balance = await glance(observedGlance(`<style>
       body{background:#222;color:white;font:bold 40px system-ui;padding:24px}
       span{position:relative;z-index:-1}
-    </style><span>$420</span>`);
-    const chart = await glance(`<style>:root{--accent:#f00}</style>
+    </style><span>$420</span>`));
+    const chart = await glance(observedGlance(`<style>:root{--accent:#f00}</style>
       <svg width="120" height="100">
         <path stroke="var(--accent)" stroke-width="10" d="M0 25H120"/>
         <path stroke="red" stroke-width="10" d="M0 75H120"/>
-      </svg>`);
+      </svg>`));
     await page.goto('/search');
     await expect(balance.locator('iframe').contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
     const pixels = await chart.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
@@ -875,16 +860,14 @@ test('a bitmap keeps SVG chart colors and a negative stacking level keeps the na
     expect((await sampleCanvas(balance)).ink).toBeGreaterThan(300);
   });
 
-test('a scrolled balance keeps the current value in view', { tag: '@picture' }, async ({ page, api, artifacts }) => {
-  const { id } = await artifacts.create('<p>Balance</p>');
+test('a scrolled balance keeps the current value in view', { tag: '@picture' }, async ({ page, glance }) => {
   const body = observedGlance(`<style>
     section{overflow:hidden;height:132px}
     div{height:132px;background:#b53030;color:white;font:bold 30px system-ui;padding:24px}
     div+div{background:#168044}
   </style><section><div>Old $12</div><div>Now $420</div></section>
   <script>document.querySelector('section').scrollTop = 132</script>`);
-  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  const well = await glance(body);
   await page.goto('/search');
   const frame = well.locator('iframe.widget-ready').contentFrame();
   await expect(frame.locator('body')).toHaveAttribute('data-requested', 'true');
@@ -893,23 +876,17 @@ test('a scrolled balance keeps the current value in view', { tag: '@picture' }, 
   await expect(well.locator('canvas')).toHaveCount(0);
 });
 
-test('a metadata color scheme keeps the native background and text contrast', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a metadata color scheme keeps the native background and text contrast', { tag: '@picture' }, async ({ page, glancePair }) => {
   const pairs = [];
   for (const scheme of ['dark', 'light']) {
     const markup = `<meta name="Color-Scheme" content="${scheme}">
       <style>body{font:bold 40px system-ui;padding:24px}</style><span>$420</span>`;
-    const cards = [];
-    for (const body of [observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
-      const { id } = await artifacts.create('<p>Balance</p>');
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-    }
-    pairs.push(cards);
+    pairs.push(await glancePair(observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`));
   }
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto('/search');
-    for (const [preview, reference] of pairs) {
+    for (const { preview, reference } of pairs) {
       const frame = preview.locator('iframe.widget-ready');
       await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
       await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
@@ -923,17 +900,15 @@ test('a metadata color scheme keeps the native background and text contrast', { 
   }
 });
 
-test('relative SVG text positions preserve the same balance as pixel coordinates', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('relative SVG text positions preserve the same balance as pixel coordinates', { tag: '@picture' }, async ({ page, glance }) => {
   const wells = [];
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const coordinates of ['x="18rem" y="6rem"', 'x="180" y="50vh"', 'x="180" y="60"']) {
-    const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<style>html{font-size:10px}body{background:#222}</style>
       <svg width="100%" height="120">
         <text ${coordinates} fill="white" font-size="28">$420</text>
       </svg>`);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    wells.push(await glance(body));
   }
   await page.goto('/search');
   const [root, viewport, pixels] = wells;
@@ -950,16 +925,14 @@ test('relative SVG text positions preserve the same balance as pixel coordinates
   }
 });
 
-test('a clipped document background keeps the balance readable above its content box', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a clipped document background keeps the balance readable above its content box', { tag: '@picture' }, async ({ page, glance }) => {
   const wells = [];
   for (const clip of ['content-box', 'border-box']) {
-    const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<style>
       body{background:#222;color:white;font:28px/32px system-ui;padding:42px;background-clip:${clip}}
       span{position:absolute;top:8px;left:28px}
     </style><span>$420</span>`);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    wells.push(await glance(body));
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/search');
@@ -979,7 +952,7 @@ test('a clipped document background keeps the balance readable above its content
   await expect(frame).toHaveCount(1);
 });
 
-test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@picture' }, async ({ page, glance }) => {
   const cards = [];
   const value = '<div style="height:132px;padding:24px;background:#168044;color:white">New $420</div>';
   for (const source of [
@@ -990,10 +963,8 @@ test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@p
      </script>`,
     `<template shadowrootmode="closed">${value}</template>`,
   ]) {
-    const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<section><div style="height:132px;background:#b53030">Old $12</div>${source}</section>`);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-    cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    cards.push(await glance(body));
   }
   await page.goto('/search');
   await expect(cards[0].locator('iframe').contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
@@ -1004,7 +975,7 @@ test('closed shadow roots never reveal an obsolete fallback balance', { tag: '@p
   }
 });
 
-test('a flex row or column sizes its balance only once', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a flex row or column sizes its balance only once', { tag: '@picture' }, async ({ page, glancePair }) => {
   const pairs = [];
   for (const direction of ['row', 'column']) {
     const row = direction === 'row';
@@ -1017,16 +988,10 @@ test('a flex row or column sizes its balance only once', { tag: '@picture' }, as
       div+div{flex:0 1 ${row ? 200 : 96}px}
       span{display:block;margin-top:24px}
     </style><section><div><span>$1,240</span></div><div></div></section>`;
-    const cards = [];
-    for (const body of [finishedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
-      const { id } = await artifacts.create('<p>Balance</p>');
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-    }
-    pairs.push({ cards, row });
+    pairs.push({ ...await glancePair(finishedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`), row });
   }
   await page.goto('/search');
-  for (const { cards: [preview, reference], row } of pairs) {
+  for (const { preview, reference, row } of pairs) {
     const frame = reference.locator('iframe.widget-ready').contentFrame();
     await expect(frame.locator('div').first()).toHaveCSS(row ? 'width' : 'height', row ? '100px' : '48px');
     const canvas = preview.locator('canvas');
@@ -1045,17 +1010,15 @@ test('a flex row or column sizes its balance only once', { tag: '@picture' }, as
   }
 });
 
-test('translations and container units keep the original position and text size', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('translations and container units keep the original position and text size', { tag: '@picture' }, async ({ page, glance }) => {
   const wells = [];
   for (const css of [
     'span{position:absolute;top:32px;left:100%;transform:translateX(-100%);width:145px;font:26px monospace}',
     'section{container-type:inline-size;width:200px;margin:24px}span{font:10cqw monospace}',
   ]) {
-    const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<style>body{background:#222;color:white}${css}</style>
       <section><span>$1,240</span></section>`);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    wells.push(await glance(body));
   }
   await page.goto('/search');
   for (const [i, well] of wells.entries()) {
@@ -1067,17 +1030,15 @@ test('translations and container units keep the original position and text size'
   }
 });
 
-test('a value drawn with a shadow stays readable', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a value drawn with a shadow stays readable', { tag: '@picture' }, async ({ page, glance }) => {
   const wells = [];
   for (const css of [
     'color:transparent;text-shadow:0 0 0 white',
     'color:#222;box-shadow:inset 0 40px 0 white',
   ]) {
-    const { id } = await artifacts.create('<p>Balance</p>');
     const body = observedGlance(`<style>body{background:#222}
       div{margin:22px 24px;font:24px/36px monospace;${css}}</style><div>$1,240</div>`);
-    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-    wells.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    wells.push(await glance(body));
   }
   await page.goto('/search');
   for (const well of wells) {
@@ -1088,26 +1049,20 @@ test('a value drawn with a shadow stays readable', { tag: '@picture' }, async ({
   }
 });
 
-test('HTML attribute selectors keep the visible value in its original document', async ({ page, api, artifacts }) => {
+test('HTML attribute selectors keep the visible value in its original document', async ({ page, glancePair }) => {
   const pairs = [];
   for (const [name, value] of [['dir', 'RTL'], ['lang', 'en-US']]) {
-    const cards = [];
-    for (const script of ['', '<script>void 0</script>']) {
-      const { id } = await artifacts.create('<p>Balance</p>');
-      const body = `<!doctype html><html ${name}="${value}"><style>
+    const markup = `<!doctype html><html ${name}="${value}"><style>
         body{background:#222;color:#222;font:24px/40px monospace;padding:24px}
         [${name}="${value.toLowerCase()}"] .value{color:white}
-      </style><div class="value">$1,240</div>${script}</html>`;
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-    }
-    pairs.push({ preview: cards[0], reference: cards[1], image: false });
+      </style><div class="value">$1,240</div>`;
+    pairs.push({ ...await glancePair(markup + '</html>', markup + '<script>void 0</script></html>'), image: false });
   }
   await page.goto('/search');
   for (const pair of pairs) await expectVisibleBalance(pair);
 });
 
-test('truncating a long label keeps the balance visible underneath', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('truncating a long label keeps the balance visible underneath', { tag: '@picture' }, async ({ page, glancePair }) => {
   const pairs = [];
   const longLabel = 'Pending transfers and deposits '.repeat(8);
   for (const [label, competingDisplay] of [['Checking', false], [longLabel, false], [longLabel, true]] as const) {
@@ -1117,16 +1072,10 @@ test('truncating a long label keeps the balance visible underneath', { tag: '@pi
       .label{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
         overflow:hidden;font:16px/19px monospace;color:#888}
     </style><div class="label">${label}</div><div>$1,240</div>`;
-    const cards = [];
-    for (const body of [observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`]) {
-      const { id } = await artifacts.create('<p>Balance</p>');
-      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
-      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
-    }
-    pairs.push({ cards, competingDisplay });
+    pairs.push({ ...await glancePair(observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`), competingDisplay });
   }
   await page.goto('/search');
-  for (const { cards: [preview, reference], competingDisplay } of pairs) {
+  for (const { preview, reference, competingDisplay } of pairs) {
     await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
     if (competingDisplay) {
       const frame = preview.locator('iframe.widget-ready');
