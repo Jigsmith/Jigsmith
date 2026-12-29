@@ -162,6 +162,8 @@ window.jigsmith.ai.available().then(function (a) {
 		chromedp.Navigate(app.URL+"/artifacts/"+id),
 		chromedp.Poll[chromedp.Void](`document.getElementById('ai-modal')?.open && document.getElementById('ai-modal').dataset.aiMode === 'owner'`),
 	))
+	// The permission dialog can open before the earlier state write reaches the server.
+	require.Eventually(t, func() bool { return getState(t, ro, id)["available"] != "" }, 10*time.Second, 50*time.Millisecond)
 	assert.Equal(t, `{"complete":true,"decide":true,"images":true}`, getState(t, ro, id)["available"],
 		"a call made before the host listened still settles, with the real answer")
 	assert.Zero(t, rt.calls(), "nothing runs before the owner allows it")
