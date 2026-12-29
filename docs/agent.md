@@ -1697,13 +1697,15 @@ and the real-agent suites cover Jigsmith's RPC and session contracts:
 
 No RPC, tool, or transcript format adapter change was needed for Pi Bolt;
 Pi 1.10.0's structured system prompt needed only the platform-mode event
-redaction above. Before changing the pin again, build assets and run the API and
-agent suites with the new release:
+redaction above. To change the pin, replace the version and both archive hashes in
+`scripts/install-pi-bolt.sh`. The commands below then install and test that new
+release; commit the change only once they pass:
 
 ```sh
 sh scripts/build-assets.sh
 make pi
-env -u PI_BIN go test -count=1 ./internal/api ./internal/agent ./internal/inference
+env -u PI_BIN go test -count=1 -timeout 60m \
+  ./internal/api ./internal/agent ./internal/inference
 ```
 
 `-count=1` avoids cached results. Unsetting `PI_BIN` matters because it would
@@ -1714,8 +1716,7 @@ conversation persistence and resume, platform event redaction, and token
 metering across turns and resume. They are skipped where `make pi` has never run, so
 check that they ran before trusting an upgrade.
 
-Pin updates must replace the version and both archive hashes in
-`scripts/install-pi-bolt.sh` together. Do not run `pi-bolt update` inside the image: rebuild it
+Do not run `pi-bolt update` inside the image: rebuild it
 instead. Rolling back the image restores the previous runtime; this change adds
 no database migration. The existing 0.99.1 transcript fixture and current-session
 resume tests cover reading prior conversations with the new runtime.

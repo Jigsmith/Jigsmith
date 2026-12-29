@@ -9,7 +9,7 @@
 #   install-pi-bolt.sh --path      print that cache directory, installing nothing
 #
 # Pi Bolt 1.6.0 contains Pi 1.10.0. Update the version and both hashes together,
-# after the real-Pi agent and API tests pass. amd64 uses the baseline build so
+# then follow "Pi runtime compatibility" in docs/agent.md before committing. amd64 uses the baseline build so
 # it does not require AVX2. Both builds have JIT off.
 set -eu
 

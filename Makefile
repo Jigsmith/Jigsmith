@@ -12,9 +12,11 @@ assets:
 	sh scripts/build-assets.sh
 
 # Install the Pi Bolt release the image ships, for local servers and the tests
-# that run a real Pi. Repeat it after the pin in the script changes.
+# that run a real Pi. Repeat it after the pin in the script changes. Go cannot
+# see the install, so forget its cached results, which may be skips without Pi.
 pi:
 	sh scripts/install-pi-bolt.sh
+	go clean -testcache
 
 test:
 	go test ./...

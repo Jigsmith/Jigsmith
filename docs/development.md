@@ -6,8 +6,7 @@ declaration and use grows.
 ## Tests
 
 Run `make pi` once, and again when the pin changes, so the agent tests use the Pi
-release the image ships. Go caches test results and does not notice that install,
-so add `-count=1` to the next run.
+release the image ships.
 
 While working, run only the tests your change affects, such as
 `go test ./internal/api -run 'TestShare'`. Run the full suite once, on the
