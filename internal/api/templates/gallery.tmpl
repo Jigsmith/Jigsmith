@@ -19,23 +19,24 @@ try {
   const marker = session && localStorage.getItem(store);
   const retry = history.state?.galleryLoginRetry;
   if (retry) history.replaceState(retry.previous, '');
-  if (session && ((marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck='))) {
+  // A stalled navigation can predate a login change, even if the browser
+  // no longer has the notice. Use elapsed time only to require a check.
+  const delayed = Math.max(performance.now(), Date.now() - performance.timeOrigin) >= 60000;
+  if (session && (delayed || (marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck='))) {
     // Keep a delayed gallery out of view until its login is confirmed. If
     // even the module fails to load, get one fresh authenticated document.
     const root = document.documentElement;
+    root.dataset.checkGalleryLogin = '';
     if (!retry) {
-      root.style.visibility = 'hidden';
+      root.classList.add('checking-gallery-login');
       const finish = confirmed => {
         clearTimeout(timer);
-        if (root.hidden) return;
-        if (confirmed) root.style.visibility = '';
-        else {
-          // Tie the retry to this navigation. It carries no login or key
-          // and works even when session storage is full.
-          history.replaceState({ galleryLoginRetry: { previous: history.state } }, '');
-          root.hidden = true;
-          location.reload();
-        }
+        if (root.hidden || confirmed) return;
+        // Tie the retry to this navigation. It carries no login or key
+        // and works even when session storage is full.
+        history.replaceState({ galleryLoginRetry: { previous: history.state } }, '');
+        root.hidden = true;
+        location.reload();
       };
       const timer = setTimeout(finish, 3000);
       import({{asset "gallery/gallery-picture-cache.js"}})

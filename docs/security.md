@@ -1127,23 +1127,28 @@ write succeeded carries decryption authority.
 If a page and the storage marker disagree, the app checks the current
 cookie with `HEAD /gallery/session`. Only the session gate can settle the
 conflict. Consent and error pages without a login tag use the same check.
-Local and provider session changes set a short-lived, host-only cookie
-with a different random value for each change. That cookie or a change
+Local and provider session changes set a host-only cookie with a different
+random value for each change. It lasts until the app acknowledges the
+change or seven days have passed. That cookie or a change
 to Clerk's client marker prompts a check even if sign-in redirects off
 the app origin. Neither hint authenticates the user. If a hint or the
 storage marker changes while a check is in flight, the app discards the
-answer and checks again. The hosted sign-in page records a sign-out
-even when a previous gallery has not yet initialized the store.
+answer and checks again. An initial navigation delayed for a minute or
+more requires confirmation even if the browser lost a notice. Elapsed
+time can require a check but never selects a login. The hosted sign-in
+page records a sign-out even when a previous gallery has not yet
+initialized the store.
 A separate HTTP-only flag lets the local sign-in page finish deleting the
 database after the browser leaves Settings.
 
-An ordinary visit with a matching login needs no extra request. A gallery
-returning from the background stays hidden while it checks the session in
-case a notification expired during suspension. On hosted installations
-the existing API client can renew an expired token and retry once. When
-there is no sign of a login change, a connection failure leaves the
-already authorized page in place and the gallery checks again on
-reconnection or its next return.
+An ordinary visit with a matching login needs no extra request. Returning
+from the background checks the session again. A login change hides the
+gallery during that check, as does a local or OIDC session returning
+after a minute or more away. On hosted installations the existing API
+client can renew an expired token and retry once while the unchanged
+gallery stays visible. When there is no sign of a login change, a
+connection failure leaves the already authorized page in place and the
+gallery checks again on reconnection or its next return.
 
 An open gallery reloads on a change of login, on restoration from the
 browser's back/forward cache or on a mismatch between a fragment request

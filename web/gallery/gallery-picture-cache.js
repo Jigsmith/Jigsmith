@@ -119,11 +119,15 @@ async function confirmedLogin(mayRenew) {
 }
 
 let client;
-let checking = true;
+let returns = 0;
+let checking;
+
+function conceal() {
+  document.documentElement.classList.add('checking-gallery-login');
+}
 
 // Only call this with a matching listing or a stable server answer.
-function applyLogin(login, previous, marker) {
-  client = marker;
+function applyLogin(login, previous) {
   window.removeEventListener('online', resume);
   if (database && login === session && previous === epoch) return epoch;
   if (login) {
@@ -143,25 +147,35 @@ function applyLogin(login, previous, marker) {
 async function start(resuming = false) {
   try {
     if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
-    let conflict = false;
+    let conflict = page?.checkGalleryLogin !== undefined;
+    if (conflict) delete page.checkGalleryLogin;
     for (;;) {
       const previous = localStorage.getItem(name);
       const signal = notifications();
       if (!session && !previous && !signal.change && !document.querySelector('meta[name="clerk-publishable-key"]')) return;
-      conflict ||= !session || signal.change || (previous && !previous.startsWith(session + '.')) ||
-        (resuming && signal.client !== client);
-      if (!resuming && !conflict) return applyLogin(session, previous, signal.client);
+      const changed = signal.change || (resuming && signal.client !== client);
+      conflict ||= !session || changed || (previous && !previous.startsWith(session + '.'));
+      if (!resuming && !conflict) {
+        client = signal.client;
+        return applyLogin(session, previous);
+      }
+      if (resuming && conflict) conceal();
 
       // An older response must never acknowledge a newer login. Recheck
       // both storage and cookies before applying any result, even a failure.
+      const before = returns;
       const answer = await confirmedLogin(!conflict).catch(() => undefined);
+      if (before !== returns) continue;
       const latest = notifications();
       if (latest.change !== signal.change || latest.client !== signal.client || localStorage.getItem(name) !== previous) {
         conflict = true;
         continue;
       }
+      // A failed check still observed this client marker. Treating the
+      // next focus as another login would keep reloading the fallback page.
+      client = signal.client;
       if (signal.change) document.cookie = 'jigsmith_gallery_recheck=; Path=/; Max-Age=0; SameSite=Lax';
-      if (answer !== undefined) return applyLogin(answer, previous, signal.client);
+      if (answer !== undefined) return applyLogin(answer, previous);
 
       // A failed connection by itself is not a change of login. Keep
       // the admitted page on a routine return and retry when online.
@@ -170,7 +184,7 @@ async function start(resuming = false) {
         return epoch;
       }
       if (previous !== 'signed-out') rotate('');
-      if (resuming && gallery) reloadGallery();
+      if (resuming && (changed || epoch)) reloadGallery();
       return;
     }
   } catch {
@@ -180,19 +194,19 @@ async function start(resuming = false) {
 }
 
 // A second notification during a check is handled by the same loop.
-export const started = start().finally(() => { checking = false; });
+// Even a tab suspended during the initial check has one place to unhide.
+function checkLogin(resuming) {
+  checking ??= start(resuming).finally(() => {
+    checking = undefined;
+    if (gallery) document.documentElement.classList.remove('checking-gallery-login');
+  });
+  return checking;
+}
 
-async function resume() {
-  const root = document.documentElement;
-  if (checking || root.hidden) return;
-  checking = true;
-  root.style.visibility = 'hidden';
-  try {
-    await start(true);
-  } finally {
-    checking = false;
-    if (!root.hidden) root.style.visibility = '';
-  }
+export const started = checkLogin(false);
+
+function resume() {
+  if (!document.documentElement.hidden) checkLogin(true);
 }
 
 if (gallery) {
@@ -206,21 +220,36 @@ if (gallery) {
     if (event.key !== name && event.key !== null) return;
     if (event.storageArea !== localStorage || current(epoch)) return;
     placeholders?.abort();
-    if (localStorage.getItem(name)?.startsWith(session + '.')) start();
+    if (localStorage.getItem(name)?.startsWith(session + '.')) checkLogin(false);
     else reloadGallery();
   });
 
   function checkRedirect() {
     try {
       const signal = notifications();
-      if (signal.change || signal.client !== client) resume();
+      if (signal.change || signal.client !== client) {
+        conceal();
+        resume();
+      }
     } catch { /* A browser may deny cookie access. */ }
   }
   window.addEventListener('focus', checkRedirect);
-  // A suspended tab can outlive a notification. Verify on return even
-  // when the redirect never reached an app page in the other tab.
+  // Keep an unchanged page painted during a normal tab switch or hosted
+  // token renewal. Conceal a long-suspended local tab while checking for
+  // missed notices. An explicit login change always conceals it in start().
+  let away;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') return resume();
+    if (document.visibilityState !== 'visible') {
+      away = Date.now();
+      return;
+    }
+    const elapsed = Date.now() - away;
+    away = undefined;
+    returns++;
+    if (!(elapsed >= 0 && elapsed < 60000) && !document.querySelector('meta[name="clerk-session-user"]')?.content) {
+      conceal();
+    }
+    resume();
   });
   if (window.cookieStore) window.cookieStore.addEventListener('change', checkRedirect);
   else setInterval(checkRedirect, 2000);

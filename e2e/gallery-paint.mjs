@@ -89,7 +89,7 @@ async function fixture(name, port) {
     assert.equal(saved.status(), 200, await saved.text());
   }
 
-  await context.addInitScript(() => {
+  await context.addInitScript(waitForAuthor => {
     // Playwright also runs init scripts inside every embedded document.
     // Measure only the gallery and leave guest frame timing untouched.
     if (window !== window.top) return;
@@ -100,7 +100,13 @@ async function fixture(name, port) {
         const visible = wells.filter(w => w.getBoundingClientRect().top < innerHeight);
         if (wells.length === 24 && visible.length && visible.every(w => {
           const image = w.querySelector('img.card-widget-image');
-          return image ? image.complete && image.naturalWidth > 0 : w.querySelector('.widget-ready, .card-widget-previous');
+          if (image) return image.complete && image.naturalWidth > 0;
+          if (w.querySelector('.card-widget-previous')) return true;
+          // These fixtures signal completion. A healthy frame can still
+          // be showing an initial value while its script draws the update.
+          return w.querySelector(waitForAuthor
+            ? '.card-widget-snapshot, iframe.widget-ready[data-widget-picture]'
+            : '.widget-ready');
         })) {
           const images = visible.flatMap(w => [...w.querySelectorAll('img.card-widget-image')]);
           try {
@@ -127,7 +133,7 @@ async function fixture(name, port) {
       requestAnimationFrame(check);
     });
     window.galleryPaint = window.measureGallery();
-  });
+  }, name === 'candidate' && reusable);
 }
 
 async function waitForPictures(page) {

@@ -842,6 +842,7 @@ test('an unavailable session check retires the old gallery and falls back to a f
   async ({ page, context, glance }) => {
     await page.addInitScript(() => {
       if (top !== window) return;
+      document.cookie = '__client_uat=1; Path=/';
       const put = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
         if (this === sessionStorage) throw new DOMException('Full', 'QuotaExceededError');
@@ -855,7 +856,7 @@ test('an unavailable session check retires the old gallery and falls back to a f
     const first = await page.locator('html').getAttribute('data-picture-session');
     // Simulate a tab that missed the brief sign-in notification. The
     // destination page still needs to retire the old gallery on failure.
-    await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '' }); });
+    await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '__client_uat=1' }); });
     await login(context);
     const other = await context.newPage();
     await other.route('**/gallery/session', route => route.fulfill({ status: 503 }));
@@ -875,6 +876,16 @@ test('an unavailable session check retires the old gallery and falls back to a f
     expect(checks).toBe(2);
     expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
     expect(await page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
+    // An unchanged hosted client must not trigger another check and
+    // reload when focus returns after the fallback.
+    expect(await page.evaluate(() => {
+      const send = window.fetch;
+      let again = false;
+      window.fetch = (...args) => { again = true; return send(...args); };
+      window.dispatchEvent(new Event('focus'));
+      window.fetch = send;
+      return again;
+    })).toBe(false);
     await other.close();
   });
 
@@ -897,6 +908,35 @@ test('logout overtakes a delayed first gallery even with an empty picture store'
     await visiting;
     await expect(page).toHaveURL(/auth\/login/);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
+  });
+
+test('a stalled listing cannot unlock a previous login after the notice has disappeared', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const first = await page.locator('html').getAttribute('data-picture-session');
+    await page.goto('about:blank');
+    await page.addInitScript(() => {
+      if (window === top) Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - 65000 });
+    });
+    const held = Promise.withResolvers<() => Promise<void>>();
+    await page.route('**/search', async route => {
+      const response = await route.fetch();
+      expect(await response.text()).toContain(`data-picture-session="${first}"`);
+      held.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
+    const visiting = page.goto('/search', { waitUntil: 'commit' });
+    const release = await held.promise;
+    await login(context);
+    await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
+    const current = (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
+    expect(current).not.toBe(first);
+    await release();
+    await visiting;
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
   });
 
 test('a returning gallery checks the login even after the notification expired', { tag: '@picture' },
@@ -965,6 +1005,26 @@ test('an older session check cannot consume a second login during the check', { 
     await settings.close();
   });
 
+// Fire both sides of an app switch. Check immediately, while the
+// server response is still pending, so a flash of a hidden page fails.
+async function expectUninterruptedReturn(page: Page, picture: Locator, away: number) {
+  const search = page.locator('.gallery-page-search [data-gallery-query]');
+  await search.focus();
+  const state = await picture.evaluate((node, elapsed) => {
+    const input = document.activeElement;
+    const now = Date.now;
+    Date.now = () => now() - elapsed;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'visibilityState');
+    Date.now = now;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return { visible: getComputedStyle(node).visibility, focused: input === document.activeElement };
+  }, away);
+  expect(state).toEqual({ visible: 'visible', focused: true });
+  await expect(search).toBeFocused();
+}
+
 test('a failed connection on return preserves the admitted gallery and retries online', { tag: '@picture' },
   async ({ page, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
@@ -976,7 +1036,7 @@ test('a failed connection on return preserves the admitted gallery and retries o
     const stored = await storedPicture(well);
     await page.route('**/gallery/session', route => route.fulfill({ status: 503 }), { times: 1 });
     const failed = page.waitForResponse(r => r.url().endsWith('/gallery/session'));
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expectUninterruptedReturn(page, picture, 3000);
     expect((await failed).status()).toBe(503);
     await expect(picture).toBeVisible();
     const retry = page.waitForResponse(r => r.url().endsWith('/gallery/session'));
@@ -1015,7 +1075,7 @@ test('a hosted gallery renews an expired token on return without replacing its p
     });
     await page.route('**/gallery/session', route => route.fulfill({ status: 401 }), { times: 1 });
     const renewed = page.waitForResponse(r => r.url().endsWith('/gallery/session') && r.status() === 204);
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expectUninterruptedReturn(page, picture, 120000);
     await renewed;
     await expect(page.locator('html')).toHaveAttribute('data-renewed', 'true');
     await expect(picture).toBeVisible();

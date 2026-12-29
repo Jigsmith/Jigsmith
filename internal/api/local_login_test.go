@@ -481,5 +481,5 @@ func TestLoginSignalsOpenGalleriesWithoutExposingTheSession(t *testing.T) {
 	assert.Empty(t, hint.Domain)
 	assert.Equal(t, "/", hint.Path)
 	assert.Equal(t, http.SameSiteLaxMode, hint.SameSite)
-	assert.Equal(t, 60, hint.MaxAge)
+	assert.Equal(t, 7*24*60*60, hint.MaxAge)
 }

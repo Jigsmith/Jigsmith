@@ -177,7 +177,10 @@ still warm. The default clears picture storage between samples. Use
 `GALLERY_NAVIGATION=warm` to keep encrypted pictures between fresh tabs
 and give the background writes time to finish. The output reports the
 number of previous pictures at first paint and the time until all visible
-pictures have been replaced. Run with `GALLERY_NAVIGATION=repeat` to stress the same tab
+pictures have been replaced. For the scripted samples that opt in, the
+candidate must receive both the health report and the author's completion
+signal or have already drawn their snapshot. Run with
+`GALLERY_NAVIGATION=repeat` to stress the same tab
 by navigating away and immediately returning after each measurement. Rapid
 reloads can accumulate SVG documents between browser garbage collections.
 Neither mode forces collection or includes tab setup in the measurement.
