@@ -195,3 +195,32 @@ func writeInteractionResult(w http.ResponseWriter, r *http.Request, err error) b
 	writeJSON(w, status, map[string]string{"code": code, "error": message})
 	return true
 }
+
+// Continuing from History restores the browser form without taking the
+// restart marker. Only the normal answer path can claim the conversation.
+func (ro *Router) openPausedQuestion(w http.ResponseWriter, r *http.Request, owner int64, req createAgentSessionRequest) {
+	turn := ro.cfg.Agent.PausedTurns(owner, req.ArtifactID)[req.ResumeSessionID]
+	if turn == nil || turn.Stream != req.HistoryQuestionStream {
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
+		return
+	}
+	private := turn.Private
+	if private == nil {
+		value, err := ro.cfg.Store.AgentStatePrivate(r.Context(), owner, req.ArtifactID)
+		if err != nil {
+			serverError(w, r, "read paused privacy", err)
+			return
+		}
+		private = &value
+	}
+	card, err := renderPage(requestLocale(r), "agentInteraction", agentInteractionData{Interaction: turn.Question, SessionID: req.ResumeSessionID})
+	if err != nil {
+		serverError(w, r, "render paused question", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": req.ResumeSessionID, "stream_id": turn.Stream, "private_state": *private, "privacy_revision": turn.PrivacyRevision,
+		"paused_question": map[string]any{"request_id": turn.Question.ID, "html": card, "prompt": turn.Prompt, "previous": turn.Previous, "head": turn.Head},
+	})
+}

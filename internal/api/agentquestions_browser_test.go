@@ -204,3 +204,61 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 	require.NotNil(t, restarted)
 	require.NotEqual(t, old.StreamID, restarted.StreamID)
 }
+
+// Start in a fresh document with no original tab, no saved turn and no live
+// process. History must be sufficient to answer and finish the same request.
+func TestContinueIdleQuestionFromHistory(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Meal planner", "body": counterBody})
+	session := startSessionFor(t, h.router, id)
+	old := h.router.cfg.Agent.Get(defaultOwnerID, session)
+	events, unsubscribe, _ := old.Subscribe()
+	defer unsubscribe()
+	w := doJSON(t, h.router, "POST", "/api/agent/sessions/"+session+"/prompt?idle_only=1", map[string]string{"message": "mock-ask-questions after a break"})
+	require.Equal(t, 202, w.Code, w.Body.String())
+	awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"jigsmith_interaction"`) }, "questions")
+	h.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	select {
+	case <-old.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("idle process did not exit")
+	}
+	require.NotNil(t, h.router.cfg.Agent.PausedTurns(defaultOwnerID, id)[session])
+	app := httptest.NewServer(h.router)
+	defer app.Close()
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, closeTab, err := browser.Tab(t.Context())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	run := func(actions ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(ctx, actions...))
+	}
+	run(chromedp.EmulateViewport(1280, 900), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-conversation-open').click()`),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode').dataset.surface === 'conversation'`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-history-open').click()`))
+	run(chromedp.Poll[chromedp.Void](`!document.getElementById('history').inert && !!document.querySelector('[data-history-transcript="`+session+`"]')`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-history-transcript="`+session+`"]').click()`))
+	run(chromedp.Poll[chromedp.Void](`!document.getElementById('history').inert && !!document.querySelector('[data-resume="`+session+`"]')`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-resume="`+session+`"]').click()`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages [data-question-form]')?.checkVisibility() && document.querySelector('#messages').textContent.includes('mock-ask-questions after a break')`))
+	require.Nil(t, h.router.cfg.Agent.Get(defaultOwnerID, session))
+	if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "history-question.png"), shot, 0644))
+	}
+	run(chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-question-id="view"] [value="Simple list"]').click()`),
+		chromedp.Evaluate[chromedp.Void](`document.querySelector(".question-next").click()`),
+		chromedp.SendKeys(chromedp.CSS(`[data-question-id="goal"] textarea`), "Meals after a break"),
+		chromedp.Click(chromedp.CSS(".question-submit")))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages').textContent.includes('I’ll use a simple list for meals after a break.') && document.querySelector('#modify-mode').dataset.run === 'idle'`))
+	require.Empty(t, h.router.cfg.Agent.PausedTurns(defaultOwnerID, id))
+	require.NotNil(t, h.router.cfg.Agent.Get(defaultOwnerID, session))
+}

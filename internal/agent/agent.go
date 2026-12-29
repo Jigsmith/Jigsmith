@@ -345,7 +345,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		if err != nil {
 			return nil, fmt.Errorf("read the conversation to resume: %w", err)
 		}
-		if (resume == nil && interrupted.stream == "") || (resume != nil && !resume.Resumable) {
+		// Committing a theme can create a row before the first settled
+		// turn. Only a verified idle restart may use that row as metadata.
+		if interrupted.stream == "" && (resume == nil || !resume.Resumable) {
 			return nil, fmt.Errorf("conversation is no longer available to resume")
 		}
 	}
@@ -440,7 +442,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	sysPrompt := buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
 	sessionFile := filepath.Join(workDir, sessionFileName)
 	resumeNotice := ""
-	if resume != nil {
+	if resume != nil && resume.Resumable {
 		// What the database holds is the conversation as of its last settled
 		// turn, which is the right place to resume from: a turn that was still
 		// running when the last session ended never finished, and is not
@@ -914,8 +916,11 @@ func (s *Session) finishPromptAdmission() {
 
 // Session is one live pi subprocess plus its event fanout.
 type Session struct {
-	ID      string
-	OwnerID int64
+	historyPrompt  json.RawMessage
+	historyHead    int
+	historyReplies []string
+	ID             string
+	OwnerID        int64
 
 	// StreamID identifies this process. A conversation ID can be reused when
 	// History starts a new process, whose events begin again at sequence 1.
@@ -1824,6 +1829,8 @@ func (s *Session) handleLine(line []byte) {
 		s.mu.Lock()
 		s.finishDiagnosticsLocked(nil)
 		s.streaming = false
+		s.historyPrompt = nil
+		s.historyReplies = nil
 		s.settled = true
 		s.lastActive = time.Now()
 		s.mu.Unlock()
@@ -1848,6 +1855,12 @@ func (s *Session) handleLine(line []byte) {
 				if res.Details["blocked"] == true {
 					requestID, _ := res.Details["requestId"].(string)
 					s.blockQuestionReply(requestID, probe.ToolCallID)
+				} else if id, ok := res.Details["requestId"].(string); ok {
+					s.mu.Lock()
+					if s.interactions[id].ToolCallID == probe.ToolCallID {
+						s.historyReplies = append(s.historyReplies, id)
+					}
+					s.mu.Unlock()
 				}
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)

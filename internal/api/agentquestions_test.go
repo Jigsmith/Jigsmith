@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -287,4 +288,39 @@ func TestAgentQuestionTemplateEscapesPromptsAndSupportsMultipleSelections(t *tes
 	assert.Contains(t, fragment, "&lt;img")
 	assert.Contains(t, fragment, "&lt;b&gt;detail&lt;/b&gt;")
 	assert.NotContains(t, fragment, "<img")
+}
+
+func TestHistoryCombinesSettledTranscriptAndPausedQuestion(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	artifact := createArtifact(t, r, map[string]any{"title": "Planner", "body": counterBody})
+	session := conversation(t, h, artifact, "make the button purple")
+	s := r.cfg.Agent.Get(defaultOwnerID, session)
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	path := "/api/agent/sessions/" + session
+	w := doJSON(t, r, "POST", path+"/prompt?idle_only=1&draft_head=2", map[string]string{"message": "mock-ask-questions <b>next</b>"})
+	require.Equal(t, http.StatusAccepted, w.Code)
+	awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"jigsmith_interaction"`) }, "the follow-up question")
+	r.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	list := getPage(t, r, "/partials/agent-history?artifact="+artifact)
+	require.Equal(t, 1, strings.Count(list, `data-history-transcript="`+session+`"`))
+	fragment := getPage(t, r, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
+	require.Contains(t, fragment, "make the button purple")
+	require.Contains(t, fragment, "mock-ask-questions &lt;b&gt;next&lt;/b&gt;")
+	require.Contains(t, fragment, `data-paused-stream="`+s.StreamID+`"`)
+	require.NotContains(t, fragment, `data-question-form`)
+	open := func(stream string) int {
+		return doJSON(t, r, "POST", "/api/agent/sessions", map[string]string{
+			"artifact_id": artifact, "resume_session_id": session, "history_question_stream": stream,
+		}).Code
+	}
+	require.Equal(t, 404, open("different"))
+	require.Equal(t, 200, open(s.StreamID))
+	require.Equal(t, 2, r.cfg.Agent.PausedTurns(defaultOwnerID, artifact)[session].Head)
+	require.Equal(t, 204, doJSON(t, r, "DELETE", path+"?stream_id="+s.StreamID, nil).Code)
+	require.Equal(t, 404, open(s.StreamID))
+	fragment = getPage(t, r, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
+	require.Contains(t, fragment, "make the button purple")
+	require.NotContains(t, fragment, "mock-ask-questions")
 }

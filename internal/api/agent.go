@@ -154,8 +154,9 @@ func maskKey(k string) string {
 // --- Sessions (Exh-m4ym / Exh-jlbt) --------------------------------------
 
 type createAgentSessionRequest struct {
-	IdleQuestionStream string `json:"idle_question_stream"`
-	ArtifactID         string `json:"artifact_id"`
+	HistoryQuestionStream string `json:"history_question_stream"`
+	IdleQuestionStream    string `json:"idle_question_stream"`
+	ArtifactID            string `json:"artifact_id"`
 	// ResumeSessionID continues a conversation kept with ArtifactID instead of
 	// starting one (av-b4yh). It needs the artifact because a conversation is
 	// kept per artifact, which is also what makes "another owner's" and "not
@@ -260,6 +261,10 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.HistoryQuestionStream != "" && mobile == nil {
+		ro.openPausedQuestion(w, r, opts.OwnerID, req)
+		return
+	}
 	if req.IdleQuestionStream != "" {
 		stream, _ := ro.cfg.Agent.IdleQuestion(opts.OwnerID, req.ResumeSessionID)
 		if mobile != nil || stream != req.IdleQuestionStream || req.ArtifactID == "" {
@@ -482,6 +487,14 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	var original json.RawMessage
+	var head int
+	if idleOnly && s.ArtifactID() != "" {
+		original, _ = json.Marshal(req)
+		// Keep the version the browser actually inspected. Sampling it
+		// here could attach its marks to a newer, unrelated version.
+		head, _ = strconv.Atoi(r.URL.Query().Get("draft_head"))
+	}
 	if req.ConnectionID != "" {
 		// Access may have changed while the draft was open. Resolve the
 		// attachment against the session's own artifact at send time.
@@ -559,6 +572,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	if original != nil {
+		s.RememberModifyPrompt(original, head)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
 }
@@ -663,6 +679,10 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 // an idempotent DELETE to a caller (the Modify session's release on page exit) that discards
 // the status either way.
 func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
+	if stream := r.URL.Query().Get("stream_id"); stream != "" && ro.cfg.Agent != nil && ro.cfg.Agent.ForgetIdleQuestion(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"), stream) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return
