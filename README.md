@@ -23,13 +23,21 @@ Jigsmith is a personal gallery for your self-contained web tools. The little HTM
 Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs in a sandboxed iframe on an isolated origin with a per-artifact Content Security Policy. State written to `localStorage` syncs through the server, so simple 'serverless' tools share one data state across all your devices (`sessionStorage` stays ephemeral, as it should be).
 
 <p>
-  <img src="docs/screenshots/readme/gallery-light.webp" width="49%" alt="The Starred gallery in light mode: three artifacts on a shelf, each with a live widget or tile">
-  <img src="docs/screenshots/readme/gallery-dark.webp" width="49%" alt="The Starred gallery in dark mode">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/gallery-dark.webp">
+    <img src="docs/screenshots/readme/gallery-light.webp" width="100%" alt="The Starred gallery: three artifacts on a shelf, each with a live widget or tile">
+  </picture>
 </p>
 
 <p>
-  <img src="docs/screenshots/readme/artifact-detail.webp" width="49%" alt="An artifact running in its sandboxed frame, with the artifact toolbar below it">
-  <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with Jigsmith bar above it">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/artifact-detail-dark.webp">
+    <img src="docs/screenshots/readme/artifact-detail-light.webp" width="49%" alt="An artifact running in its sandboxed frame, with the artifact toolbar below it">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/public-share-dark.webp">
+    <img src="docs/screenshots/readme/public-share-light.webp" width="49%" alt="A public share of an artifact, with the made with Jigsmith bar above it">
+  </picture>
 </p>
 
 ## iPhone and iPad

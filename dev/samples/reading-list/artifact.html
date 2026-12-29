@@ -12,9 +12,11 @@
    State lives under one localStorage key, which the companion widget reads.
 --------------------------------------------------------------------------- */
 :root{
+	color-scheme:light dark;
 	--brand:#23559e;
 	--brand-hover:#1a4076;
 	--brand-tint:#eef3fa;
+	--on-brand:#fff;
 	--ink:#111;
 	--ink-soft:#333;
 	--muted:#888;
@@ -23,9 +25,36 @@
 	--panel:#fff;
 	--hairline:#e0e0e0;
 	--border:#ddd;
+	--border-hover:#cfcfcf;
+	--hover:#f6f6f6;
+	--hover-quiet:#f2f2f2;
+	--done:#4a7c59;
 	--danger:#c0392b;
 	--radius:10px;
 	--shadow:0 1px 3px rgba(0,0,0,.08);
+}
+/* Dark follows the system setting, in the same blues as the widget. */
+@media (prefers-color-scheme:dark){
+	:root{
+		--brand:#7eaaf0;
+		--brand-hover:#9bbdf4;
+		--brand-tint:#1f2c42;
+		--on-brand:#10192a;
+		--ink:#e8eaed;
+		--ink-soft:#ccd0d6;
+		--muted:#9aa0a9;
+		--faint:#7d838d;
+		--ground:#14171c;
+		--panel:#1d2127;
+		--hairline:#2f333a;
+		--border:#3a3f48;
+		--border-hover:#4d535e;
+		--hover:#262b32;
+		--hover-quiet:#262b32;
+		--done:#6fae84;
+		--danger:#f08a7c;
+		--shadow:0 1px 3px rgba(0,0,0,.4);
+	}
 }
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -70,13 +99,13 @@ input[type=number]{font-variant-numeric:tabular-nums}
 	border:1px solid var(--border);border-radius:6px;padding:8px 11px;cursor:pointer;
 	display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
 }
-.btn:hover{background:#f6f6f6;border-color:#cfcfcf}
+.btn:hover{background:var(--hover);border-color:var(--border-hover)}
 .btn:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 .btn svg{width:14px;height:14px;flex:none}
-.btn-primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn-primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
 .btn-primary:hover{background:var(--brand-hover);border-color:var(--brand-hover)}
 .btn-quiet{border-color:transparent;background:transparent;color:var(--muted);padding:7px}
-.btn-quiet:hover{background:#f2f2f2;color:var(--danger);border-color:transparent}
+.btn-quiet:hover{background:var(--hover-quiet);color:var(--danger);border-color:transparent}
 
 /* --- sections ------------------------------------------------------------ */
 section{margin-bottom:26px}
@@ -128,7 +157,7 @@ h2{margin:0;font-size:13px;font-weight:650;text-transform:uppercase;letter-spaci
 /* --- progress bar -------------------------------------------------------- */
 .bar{height:6px;border-radius:999px;background:var(--hairline);overflow:hidden}
 .bar .fill{height:100%;border-radius:999px;background:var(--brand);transition:width .15s ease-out}
-.bar.done .fill{background:#4a7c59}
+.bar.done .fill{background:var(--done)}
 
 @media (max-width:520px){
 	.stats{grid-template-columns:1fr;gap:8px}
