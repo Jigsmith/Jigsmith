@@ -3,6 +3,26 @@
 Use precise, consistent names. Prefer longer names as the distance between
 declaration and use grows.
 
+## Tests
+
+Run `make pi` once, and again when the pin changes, so the agent tests use the Pi
+release the image ships.
+
+While working, run only the tests your change affects, such as
+`go test ./internal/api -run 'TestShare'`. Run the full suite once, on the
+finished change, before opening the PR:
+
+```sh
+env -u PI_BIN go test -count=1 -timeout 60m ./...
+```
+
+After later fixes, rerun the affected tests, and the full suite only if the fix
+reaches beyond them.
+
+CI does not replace that run. Pull requests skip the browser tests, which CI runs
+only after merging to `main`, and no CI job installs Pi, so real-Pi tests run
+only locally.
+
 ## UI changes
 
 Follow the [UI conventions](ui-components.md) for icons, scripts, partial updates,

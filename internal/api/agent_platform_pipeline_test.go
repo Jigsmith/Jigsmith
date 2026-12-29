@@ -197,7 +197,8 @@ func collectTurn(s *agent.Session) <-chan []string {
 					return
 				}
 				streamed = append(streamed, string(line.Data))
-				if strings.Contains(string(line.Data), `"type":"agent_settled"`) {
+				var event struct{ Type string }
+				if json.Unmarshal(line.Data, &event) == nil && event.Type == "agent_settled" {
 					silence = 2 * time.Second
 				}
 			case <-time.After(silence):

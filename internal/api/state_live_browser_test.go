@@ -49,9 +49,7 @@ func trackerFrame(t *testing.T, ctx context.Context) *chromedp.Node {
 // top-level document (the exported file).
 func waitRuns(t *testing.T, ctx context.Context, frame *chromedp.Node, n int, why string) {
 	t.Helper()
-	// A server's first action compiles its worker, which the server allows more
-	// than 20 seconds for. It takes about 2 on an idle machine and 8 on a busy one.
-	opts := []chromedp.PollOption{chromedp.WithPollingTimeout(30 * time.Second)}
+	opts := []chromedp.PollOption{chromedp.WithPollingTimeout(5 * time.Second)}
 	if frame != nil {
 		opts = append(opts, chromedp.WithPollingInFrame(frame))
 	}

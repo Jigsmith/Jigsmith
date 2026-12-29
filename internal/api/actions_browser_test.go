@@ -174,7 +174,12 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Poll[chromedp.Void](
 		`/reload/i.test(document.querySelector('#formErr').textContent) && document.querySelector('#note').value === 'private draft'`, chromedp.WithPollingInFrame(frame))))
 	tab, frame = openDraft("intentionally shared")
-	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame))))
+	// A server's first action compiles its worker, which the server allows more
+	// than 20 seconds for. It takes about 2 on an idle machine and 8 on a busy
+	// one. The form clears once its action is saved.
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(submit, chromedp.FromNode(frame)),
+		chromedp.Poll[chromedp.Void](`!document.querySelector('#note').value`,
+			chromedp.WithPollingInFrame(frame), chromedp.WithPollingTimeout(30*time.Second))))
 	waitRuns(t, tab, frame, 1, "a newly opened form can write the shared log")
 	log, err = s.GetStateAsViewer(ctx, store.ViewerID(owner.ID), id)
 	require.NoError(t, err)

@@ -1598,16 +1598,17 @@ so the whole pipeline is testable without real provider credentials.
 `cmd/mockllm` serves it as a standalone process for driving the surface by
 hand; Go tests mount `mockllm.Handler()` on an httptest server and spawn a
 real pi sidecar against it (`internal/api/agent_pipeline_test.go` and
-`agent_platform_pipeline_test.go`, both skipped when `pi` is not installed).
+`agent_platform_pipeline_test.go`; see [which Pi they use](#pi-runtime-compatibility)).
 `jigsmith-mock` is a valid `AGENT_PROVIDER`, so platform mode is exercised end
 to end with no real credential. The jigsmith extension registers the provider only
 when `MOCK_LLM_URL` is set.
 
 ### Pi runtime compatibility
 
-The Dockerfile pins [**Pi Bolt 1.6.0**](https://github.com/opensec-git/Pi-Bolt/releases/tag/pi-bolt-v1.6.0),
+[`scripts/install-pi-bolt.sh`](../scripts/install-pi-bolt.sh) pins [**Pi Bolt 1.6.0**](https://github.com/opensec-git/Pi-Bolt/releases/tag/pi-bolt-v1.6.0),
 which contains **Pi 1.10.0**. It runs natively on glibc Linux without Node or npm.
-The build verifies SHA-256 hashes pinned alongside the version, uses the baseline
+The Dockerfile installs it with that script, which verifies SHA-256 hashes pinned
+alongside the version, uses the baseline
 non-AVX2 archive for amd64 and the ARM64 archive for arm64, and retains the whole
 release directory (assets, native helpers and license notices). The default
 JIT-off build loads Jigsmith's unchanged TypeScript extensions from the files the
@@ -1615,11 +1616,14 @@ Go manager materializes. The extensions are **not compiled into** this binary:
 that would require coordinating installed paths/timestamps with materialization.
 
 The image exposes both `pi` and `pi-bolt`, preserving the default `PI_BIN=pi`.
-Source installs should use the same release from the
-[upstream installation instructions](https://github.com/opensec-git/Pi-Bolt/blob/pi-bolt-v1.6.0/README.md#quick-start),
-keep its adjacent assets, and either put it on `PATH` as `pi` or set
-`PI_BIN=/absolute/path/to/pi-bolt`. Integration tests discover `pi` on `PATH`,
-so provide that name when running them. Standard Pi 1.10.0 on Node ≥22.19.0
+For a source install, `make pi` runs the same script. It installs into
+`~/.cache/jigsmith/pi-bolt/<version>/`; set `PI_BIN` to the `pi` inside it.
+
+Tests that run a real Pi use that installed release too, through
+`internal/pitest`, and ignore any other `pi` on `PATH`. They are skipped on a
+machine that has never run `make pi`. After a pin change they fail until it is
+run again. `PI_BIN` overrides the choice, for example to try a newer release or
+on a platform without a pinned build. Standard Pi 1.10.0 on Node ≥22.19.0
 remains an option for source installs (`npm install -g --ignore-scripts
 --engine-strict @earendil-works/pi-coding-agent@1.10.0`).
 
@@ -1693,22 +1697,26 @@ and the real-agent suites cover Jigsmith's RPC and session contracts:
 
 No RPC, tool, or transcript format adapter change was needed for Pi Bolt;
 Pi 1.10.0's structured system prompt needed only the platform-mode event
-redaction above. Before changing the pin again, build assets and run the API and
-agent suites with the intended Pi installed on `PATH`:
+redaction above. To change the pin, replace the version and both archive hashes in
+`scripts/install-pi-bolt.sh`. The commands below then install and test that new
+release; commit the change only once they pass:
 
 ```sh
 sh scripts/build-assets.sh
-pi --version
-go test -count=1 ./internal/api ./internal/agent
+make pi
+env -u PI_BIN go test -count=1 -timeout 60m \
+  ./internal/api ./internal/agent ./internal/inference
 ```
+
+`-count=1` avoids cached results. Unsetting `PI_BIN` matters because it would
+otherwise keep the tests on whichever release it names.
 
 The real-Pi cases exercise tool calls, guardrail handled input, settlement,
 conversation persistence and resume, platform event redaction, and token
-metering across turns and resume. They skip if `pi` is absent, so a passing
-run without Pi does not verify an upgrade.
+metering across turns and resume. They are skipped where `make pi` has never run, so
+check that they ran before trusting an upgrade.
 
-Pin updates must replace `PI_BOLT_VERSION` and both archive hashes in the
-Dockerfile together. Do not run `pi-bolt update` inside the image: rebuild it
+Do not run `pi-bolt update` inside the image: rebuild it
 instead. Rolling back the image restores the previous runtime; this change adds
 no database migration. The existing 0.99.1 transcript fixture and current-session
 resume tests cover reading prior conversations with the new runtime.
