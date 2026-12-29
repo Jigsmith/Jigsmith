@@ -1463,7 +1463,7 @@ test('a phone pull tracks the finger, resists long drags and cancels on reversal
   expect(requests).toEqual([]);
 });
 
-test('pulling from the top refreshes once and leaves ordinary scrolling alone', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch: touch }) => {
+test('pulling from the top refreshes once and leaves ordinary scrolling alone', { tag: '@picture' }, async ({ page, api, artifacts, browserName, phoneTouch: touch }) => {
   const { id } = await artifacts.create('<p>Counter</p>', 'Counter');
   const body = finishedGlance('<p>Counter</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
@@ -1493,9 +1493,21 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   await touch('touchStart', 300);
   await touch('touchMove', 415);
   await expect(indicator).toBeEmpty();
+  // Chromium delivers real touch input. Setting scrollY to zero while
+  // it is still coasting makes the next touch stop the scroll instead.
+  const scrolling = browserName === 'chromium' && await page.evaluateHandle(() => ({
+    done: new Promise<void>(resolve => document.addEventListener('scrollend', () => resolve(), { once: true })),
+  }));
   await touch('touchEnd');
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  if (scrolling) {
+    await scrolling.evaluate(state => state.done);
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(300);
+  }
+  await page.evaluate(async () => {
+    window.scrollTo(0, 0);
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(pulls).toBe(0);
 
   const delayed = Promise.withResolvers<Route>();
