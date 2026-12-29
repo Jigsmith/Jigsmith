@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -18,12 +16,13 @@ import (
 	"time"
 
 	"github.com/momja/Jigsmith/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
 // These tests run the real Pi worker: the pinned binary, ext/inference.ts,
 // Pi's model registry and its OpenRouter adapters, against internal/mockllm.
-// They need a Pi executable (PI_BIN, else `pi` on PATH) and skip without one.
+// They need the pinned Pi (see pitest.Binary).
 // What they cannot prove is live provider compatibility, which has only been
 // checked by hand for complete; see docs/inference.md.
 
@@ -31,19 +30,6 @@ const (
 	testChatModel     = "openai/gpt-4.1-nano"
 	testDecisionModel = "typesafe/jev-1.14"
 )
-
-func piForTest(t *testing.T) string {
-	t.Helper()
-	bin := os.Getenv("PI_BIN")
-	if bin == "" {
-		bin = "pi"
-	}
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		t.Skip("no Pi executable; set PI_BIN to the pinned Pi Bolt binary")
-	}
-	return path
-}
 
 // mockProvider wraps mockllm, recording each request's key and counting
 // in-flight requests.
@@ -86,7 +72,7 @@ func (m *mockProvider) count() int { m.mu.Lock(); defer m.mu.Unlock(); return m.
 
 func startTestWorker(t *testing.T, mockURL string) *Worker {
 	t.Helper()
-	w, err := NewWorker(WorkerConfig{PiBin: piForTest(t), WorkDir: t.TempDir(), MockURL: mockURL})
+	w, err := NewWorker(WorkerConfig{PiBin: pitest.Binary(t), WorkDir: t.TempDir(), MockURL: mockURL})
 	if err != nil {
 		t.Fatal(err)
 	}

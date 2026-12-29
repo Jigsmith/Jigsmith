@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,10 +42,7 @@ func TestThinkingLevelFromEnv(t *testing.T) {
 // Read Pi's actual RPC state without making a provider request. In particular,
 // an explicit "off" must override saved thinking just like any other level.
 func TestRealPiThinkingLevelFromEnvironment(t *testing.T) {
-	pi, err := exec.LookPath("pi")
-	if err != nil {
-		t.Skip("pi is not installed")
-	}
+	pi := pitest.Binary(t)
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"id":"artifact","title":"Title","body":"<p>Source</p>","source_revision":"r1","assets":[]}`)

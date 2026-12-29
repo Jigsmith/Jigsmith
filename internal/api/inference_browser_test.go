@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +20,7 @@ import (
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/momja/Jigsmith/internal/inference"
 	"github.com/momja/Jigsmith/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,14 +29,7 @@ func TestInferenceBridgeThroughMockProviderBrowser(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}
-	piBin := os.Getenv("PI_BIN")
-	if piBin == "" {
-		piBin = "pi"
-	}
-	piBin, err := exec.LookPath(piBin)
-	if err != nil {
-		t.Skip("no Pi executable; set PI_BIN to the pinned Pi Bolt binary")
-	}
+	piBin := pitest.Binary(t)
 	var calls atomic.Int32
 	handler := mockllm.Handler()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
