@@ -10,7 +10,7 @@
    Self-contained: all CSS/JS inline, no network references of any kind.
 --------------------------------------------------------------------------- */
 :root{
-	color-scheme:light;
+	color-scheme:light dark;
 
 	/* neutrals */
 	--ink:#111;
@@ -21,12 +21,15 @@
 	--panel:#fff;
 	--hairline:#e6e6e6;
 	--border:#d8d8d8;
+	--stripe:#fafafa;
 
 	/* brand + the two chart series (validated pair: adjacent CVD ΔE 24.6).
 	   Each series is drawn as a 2px line over a wash of its own hue — big
 	   saturated blocks read loud, so saturation stays on the thin marks. */
 	--accent:#23559e;
 	--accent-soft:#eef3fa;
+	--on-accent:#fff;
+	--focus-ring:rgba(35,85,158,.13);
 	--principal:#23559e;
 	--principal-wash:rgba(35,85,158,.15);
 	--interest:#eb6834;
@@ -35,9 +38,41 @@
 	/* chart chrome */
 	--grid:#ececec;
 	--axis:#c9c9c9;
+	--hover-band:rgba(17,17,17,.07);
 
 	--radius:10px;
 	--shadow:0 1px 3px rgba(0,0,0,.07);
+	--tip-shadow:0 4px 16px rgba(0,0,0,.13);
+}
+/* Dark follows the system setting, in the same blues as the widget. */
+@media (prefers-color-scheme:dark){
+	:root{
+		--ink:#e8eaed;
+		--ink-soft:#ccd0d6;
+		--muted:#9aa0a9;
+		--faint:#868c96;
+		--ground:#14171c;
+		--panel:#1d2127;
+		--hairline:#2f333a;
+		--border:#3a3f48;
+		--stripe:#21262d;
+
+		--accent:#7eaaf0;
+		--accent-soft:#1f2c42;
+		--on-accent:#10192a;
+		--focus-ring:rgba(126,170,240,.25);
+		--principal:#7eaaf0;
+		--principal-wash:rgba(126,170,240,.18);
+		--interest:#f0824f;
+		--interest-wash:rgba(240,130,79,.20);
+
+		--grid:#2a2e35;
+		--axis:#4d535e;
+		--hover-band:rgba(232,234,237,.08);
+
+		--shadow:0 1px 3px rgba(0,0,0,.4);
+		--tip-shadow:0 4px 16px rgba(0,0,0,.5);
+	}
 }
 
 *{box-sizing:border-box}
@@ -107,10 +142,10 @@ body{
 
 .control{
 	display:flex;align-items:center;
-	border:1px solid var(--border);border-radius:8px;background:#fff;
+	border:1px solid var(--border);border-radius:8px;background:var(--panel);
 	transition:border-color .12s,box-shadow .12s;
 }
-.control:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(35,85,158,.13)}
+.control:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .control .affix{padding:0 2px 0 11px;color:var(--faint);font-size:13.5px;user-select:none}
 .control .affix.trail{padding:0 11px 0 2px}
 .control input{
@@ -126,17 +161,17 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 input[type=number]::-webkit-outer-spin-button,
 input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 
-.seg{display:flex;flex:none;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff}
+.seg{display:flex;flex:none;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--panel)}
 .seg button{
 	border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;
 	min-width:38px;padding:0 6px;color:var(--muted);cursor:pointer;
 }
 .seg button + button{border-left:1px solid var(--border)}
-.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{
-	border:1px solid var(--border);background:#fff;border-radius:999px;
+	border:1px solid var(--border);background:var(--panel);border-radius:999px;
 	padding:3px 11px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;
 }
 .chip[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
@@ -168,8 +203,8 @@ svg.chart{display:block;width:100%;height:auto;touch-action:none}
 .tip{
 	position:absolute;left:0;top:0;z-index:2;pointer-events:none;opacity:0;
 	transform:translate(-50%,0);
-	background:#fff;border:1px solid var(--border);border-radius:8px;
-	box-shadow:0 4px 16px rgba(0,0,0,.13);
+	background:var(--panel);border:1px solid var(--border);border-radius:8px;
+	box-shadow:var(--tip-shadow);
 	padding:8px 10px;font-size:12px;white-space:nowrap;
 	transition:opacity .1s ease;
 }
@@ -185,11 +220,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:7px 18px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
 thead th{
-	position:sticky;top:0;z-index:1;background:#fff;
+	position:sticky;top:0;z-index:1;background:var(--panel);
 	font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);
 	box-shadow:inset 0 -1px 0 var(--hairline);
 }
-tbody tr:nth-child(even){background:#fafafa}
+tbody tr:nth-child(even){background:var(--stripe)}
 tbody td:first-child{color:var(--muted)}
 
 footer{max-width:1120px;margin:20px auto 0;font-size:12px;color:var(--faint)}
@@ -199,7 +234,7 @@ footer{max-width:1120px;margin:20px auto 0;font-size:12px;color:var(--faint)}
 	<header class="masthead">
 		<div class="mark" aria-hidden="true">
 			<svg width="22" height="22" viewBox="0 0 32 32" fill="none"
-				stroke="#23559e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+				style="stroke:var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 				<path d="M4.4 14.6 16 5.4l11.6 9.2"/>
 				<path d="M7 13.1v13.4h18V13.1"/>
 				<path d="M13.4 26.5v-6.1a2.6 2.6 0 0 1 5.2 0v6.1"/>
@@ -521,7 +556,7 @@ footer{max-width:1120px;margin:20px auto 0;font-size:12px;color:var(--faint)}
 			var labelY = topY - PAD.t >= 24 ? PAD.t + 13 : topY + 17;
 			out.push('<line x1="' + cx.toFixed(1) + '" y1="' + (cy - 8).toFixed(1) + '" x2="' + cx.toFixed(1) +
 				'" y2="' + (labelY + 5).toFixed(1) + '" style="stroke:var(--axis)" stroke-width="1"/>');
-			out.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="3.5" stroke="#fff" stroke-width="2" style="fill:var(--ink)"/>');
+			out.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="3.5" stroke-width="2" style="fill:var(--ink);stroke:var(--panel)"/>');
 			out.push('<text x="' + (cx + (flip ? -8 : 8)).toFixed(1) + '" y="' + labelY.toFixed(1) + '" text-anchor="' + (flip ? 'end' : 'start') +
 				'" font-size="11.5" style="fill:var(--muted)">Principal overtakes interest in year ' + (cross + 1) + '</text>');
 		}
@@ -541,7 +576,7 @@ footer{max-width:1120px;margin:20px auto 0;font-size:12px;color:var(--faint)}
 		});
 
 		// Hover band (filled on pointer move, so it sits above the fills).
-		out.push('<rect id="hover-band" x="0" y="' + PAD.t + '" width="0" height="' + PLOT.h + '" fill="rgba(17,17,17,.07)" pointer-events="none"/>');
+		out.push('<rect id="hover-band" x="0" y="' + PAD.t + '" width="0" height="' + PLOT.h + '" style="fill:var(--hover-band)" pointer-events="none"/>');
 
 		svg.innerHTML = out.join('');
 		svg.setAttribute('aria-label',
