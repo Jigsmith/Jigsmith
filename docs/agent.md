@@ -1703,8 +1703,11 @@ agent suites with the new release:
 ```sh
 sh scripts/build-assets.sh
 make pi
-go test -count=1 ./internal/api ./internal/agent
+env -u PI_BIN go test -count=1 ./internal/api ./internal/agent ./internal/inference
 ```
+
+`-count=1` avoids cached results. Unsetting `PI_BIN` matters because it would
+otherwise keep the tests on whichever release it names.
 
 The real-Pi cases exercise tool calls, guardrail handled input, settlement,
 conversation persistence and resume, platform event redaction, and token
