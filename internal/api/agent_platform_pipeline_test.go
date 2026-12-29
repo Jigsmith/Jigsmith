@@ -179,8 +179,8 @@ func startSessionFor(t *testing.T, r *Router, artifactID string) string {
 }
 
 // collectTurn records what a session broadcasts from now on and delivers it once
-// the turn has settled and the stream has then stayed quiet for a moment, so an
-// event that trails the settlement is still checked. A turn that never settles
+// the turn has settled and the stream has then stayed quiet for two seconds, so
+// an event that trails the settlement is still checked. A turn that never settles
 // is delivered after a long silence, for the caller's assertions to report.
 func collectTurn(s *agent.Session) <-chan []string {
 	events, unsubscribe, _ := s.Subscribe()
@@ -191,10 +191,14 @@ func collectTurn(s *agent.Session) <-chan []string {
 		silence := 30 * time.Second
 		for {
 			select {
-			case line := <-events:
+			case line, open := <-events:
+				if !open { // Pi exited
+					turn <- streamed
+					return
+				}
 				streamed = append(streamed, string(line.Data))
-				if strings.Contains(string(line.Data), "agent_settled") {
-					silence = 500 * time.Millisecond
+				if strings.Contains(string(line.Data), `"type":"agent_settled"`) {
+					silence = 2 * time.Second
 				}
 			case <-time.After(silence):
 				turn <- streamed
