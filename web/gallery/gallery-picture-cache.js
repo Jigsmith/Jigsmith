@@ -41,14 +41,17 @@ function reloadGallery() {
   location.reload();
 }
 
-// A sign-out marker prevents a delayed document from treating an old
-// login as the first one in this browser. Only the server resolves conflicts.
-function rotate(login) {
-  const version = login ? login + '.' + crypto.randomUUID() : 'signed-out';
+function replaceMarker(version) {
   localStorage.removeItem(ready);
   localStorage.setItem(name, version);
   try { indexedDB.deleteDatabase(name); } catch {}
   return version;
+}
+
+// A sign-out marker prevents a delayed document from treating an old
+// login as the first one in this browser. Only the server resolves conflicts.
+function rotate(login) {
+  return replaceMarker(login ? login + '.' + crypto.randomUUID() : 'signed-out');
 }
 
 export function forgetLoginPictures() {
@@ -154,7 +157,7 @@ async function start(resuming = false) {
       const signal = notifications();
       if (!session && !previous && !signal.change && !document.querySelector('meta[name="clerk-publishable-key"]')) return;
       const changed = signal.change || (resuming && signal.client !== client);
-      conflict ||= !session || changed || (previous && !previous.startsWith(session + '.'));
+      conflict ||= !session || changed || (previous && previous !== epoch && !previous.startsWith(session + '.'));
       if (!resuming && !conflict) {
         client = signal.client;
         return applyLogin(session, previous);
@@ -174,18 +177,27 @@ async function start(resuming = false) {
       // A failed check still observed this client marker. Treating the
       // next focus as another login would keep reloading the fallback page.
       client = signal.client;
-      if (signal.change) document.cookie = 'jigsmith_gallery_recheck=; Path=/; Max-Age=0; SameSite=Lax';
-      if (answer !== undefined) return applyLogin(answer, previous);
-
-      // A failed connection by itself is not a change of login. Keep
-      // the admitted page on a routine return and retry when online.
-      if (!conflict && current(epoch)) {
+      let admitted;
+      if (answer !== undefined) {
+        admitted = applyLogin(answer, previous);
+      } else if (!conflict && current(epoch)) {
+        // A failed connection alone need not retire an admitted page.
         window.addEventListener('online', resume, { once: true });
-        return epoch;
+      } else {
+        // A failed check can disable pictures, but it cannot make distinct
+        // logins equivalent. Retire other tabs even during a prolonged outage.
+        // Retrying the same fallback keeps its marker and opens no database.
+        database = undefined;
+        epoch = !changed && previous?.startsWith('unconfirmed.')
+          ? previous : replaceMarker('unconfirmed.' + crypto.randomUUID());
+        if (resuming) reloadGallery();
       }
-      if (previous !== 'signed-out') rotate('');
-      if (resuming && (changed || epoch)) reloadGallery();
-      return;
+      // Publish the new marker before acknowledging the notice. A storage
+      // failure must leave the notice for another tab to process.
+      if (signal.change && notifications().change === signal.change) {
+        document.cookie = 'jigsmith_gallery_recheck=; Path=/; Max-Age=0; SameSite=Lax';
+      }
+      return admitted;
     }
   } catch {
     // Private mode, unavailable storage and insecure origins are ordinary misses.
@@ -237,7 +249,7 @@ if (gallery) {
   // Keep an unchanged page painted during a normal tab switch or hosted
   // token renewal. Conceal a long-suspended local tab while checking for
   // missed notices. An explicit login change always conceals it in start().
-  let away;
+  let away = document.visibilityState === 'hidden' ? Date.now() : undefined;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') {
       away = Date.now();

@@ -794,6 +794,13 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const session = await page.locator('html').getAttribute('data-picture-session');
     expect(session).toBeTruthy();
+    // A lagging wall-clock origin alone must not put another network
+    // check in front of the next matching visit.
+    const checks: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/gallery/session')) checks.push(r.method()); });
+    await page.reload();
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    expect(checks).toEqual([]);
     const other = await context.newPage();
     await other.goto('/profile');
     await other.locator('form[action="/auth/logout"] button').click();
@@ -843,6 +850,9 @@ test('an unavailable session check retires the old gallery and falls back to a f
     await page.addInitScript(() => {
       if (top !== window) return;
       document.cookie = '__client_uat=1; Path=/';
+      window.addEventListener('storage', event => {
+        if (document.documentElement.hasAttribute('data-suspended')) event.stopImmediatePropagation();
+      });
       const put = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
         if (this === sessionStorage) throw new DOMException('Full', 'QuotaExceededError');
@@ -875,7 +885,8 @@ test('an unavailable session check retires the old gallery and falls back to a f
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     expect(checks).toBe(2);
     expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
-    expect(await page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
+    const disabled = await page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'));
+    expect(disabled).toMatch(/^unconfirmed\./);
     // An unchanged hosted client must not trigger another check and
     // reload when focus returns after the fallback.
     expect(await page.evaluate(() => {
@@ -886,6 +897,24 @@ test('an unavailable session check retires the old gallery and falls back to a f
       window.fetch = send;
       return again;
     })).toBe(false);
+    // An unchanged fallback can stay open. A different login must retire
+    // it even if every session HEAD still fails. Suppress the transient
+    // notification and the storage event as they can be missed in sleep.
+    await page.evaluate(() => {
+      document.documentElement.dataset.suspended = '';
+      Object.defineProperty(document, 'cookie', { value: '__client_uat=1' });
+    });
+    await login(context);
+    await other.reload();
+    const last = await other.locator('html').getAttribute('data-picture-session');
+    expect(last).toBeTruthy();
+    expect(last).not.toBe(next);
+    await expect.poll(() => other.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).not.toBe(disabled);
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', last!);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     await other.close();
   });
 
@@ -919,7 +948,9 @@ test('a stalled listing cannot unlock a previous login after the notice has disa
     const first = await page.locator('html').getAttribute('data-picture-session');
     await page.goto('about:blank');
     await page.addInitScript(() => {
-      if (window === top) Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - 65000 });
+      if (window !== top) return;
+      const now = performance.now.bind(performance);
+      Object.defineProperty(performance, 'now', { value: () => now() + 65000 });
     });
     const held = Promise.withResolvers<() => Promise<void>>();
     await page.route('**/search', async route => {

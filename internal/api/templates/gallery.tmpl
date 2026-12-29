@@ -21,7 +21,7 @@ try {
   if (retry) history.replaceState(retry.previous, '');
   // A stalled navigation can predate a login change, even if the browser
   // no longer has the notice. Use elapsed time only to require a check.
-  const delayed = Math.max(performance.now(), Date.now() - performance.timeOrigin) >= 60000;
+  const delayed = performance.now() >= 60000;
   if (session && (delayed || (marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck='))) {
     // Keep a delayed gallery out of view until its login is confirmed. If
     // even the module fails to load, get one fresh authenticated document.

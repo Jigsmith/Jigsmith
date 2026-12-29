@@ -1134,8 +1134,9 @@ to Clerk's client marker prompts a check even if sign-in redirects off
 the app origin. Neither hint authenticates the user. If a hint or the
 storage marker changes while a check is in flight, the app discards the
 answer and checks again. An initial navigation delayed for a minute or
-more requires confirmation even if the browser lost a notice. Elapsed
-time can require a check but never selects a login. The hosted sign-in
+more on the browser’s monotonic clock requires confirmation even if the
+browser lost a notice. Clock differences alone never select a login
+or hold up a fresh visit. The hosted sign-in
 page records a sign-out even when a previous gallery has not yet
 initialized the store.
 A separate HTTP-only flag lets the local sign-in page finish deleting the
@@ -1155,6 +1156,9 @@ browser's back/forward cache or on a mismatch between a fragment request
 and the current login. If a conflicting session cannot be confirmed, the
 gallery retires the store and retries with a new authenticated document.
 If the check still fails, the gallery runs without saved pictures.
+Each new login notice replaces the fallback marker even during a
+continuing outage. Other open galleries must reload for that login,
+while another failure for the same marker leaves the fallback in place.
 If Web Crypto, storage or a valid record is unavailable, the current
 render stays in charge. The previous picture covers a loading card only
 briefly. It never enters the in-memory reuse map or supplies a new
