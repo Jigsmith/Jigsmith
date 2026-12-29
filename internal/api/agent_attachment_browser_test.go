@@ -39,6 +39,7 @@ const (
 // transcript on screen, with one copy of every row and the tool chip completed
 // by the record that finished it.
 func TestLiveAgentAttachmentPreservesTrimmedHistory(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	for _, timing := range []string{settledBeforeTicket, settledBeforeStream} {

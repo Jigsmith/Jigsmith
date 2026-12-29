@@ -64,6 +64,7 @@ func managedSignInFixture(t *testing.T) (*Router, *atomic.Int32) {
 }
 
 func TestConnectionManagedSignInBrowser(t *testing.T) {
+	t.Parallel()
 	ro, opened := managedSignInFixture(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Team planner", "body": "<h1>Team planner</h1>"})
 	request, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), 1, id, "team", "Show team updates.")

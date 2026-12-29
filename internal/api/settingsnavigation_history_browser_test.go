@@ -22,6 +22,7 @@ import (
 // push a duplicate entry for the section already showing, and must keep
 // the source text, its revision and the dirty state exactly as typed.
 func TestSettingsNavigationPreservesEditsAfterSaveAndConflictBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "History tool", "body": "<h1>History</h1>"})
 	app := httptest.NewServer(ro)
@@ -130,6 +131,7 @@ func TestSettingsNavigationPreservesEditsAfterSaveAndConflictBrowser(t *testing.
 // viewport shrinks from desktop after chaining through two sections (the
 // entry behind the current one is another section, not the index).
 func TestSettingsBackAfterResizeLandsOnIndexBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Resize tool", "body": "<h1>Resize</h1>"})
 	app := httptest.NewServer(ro)

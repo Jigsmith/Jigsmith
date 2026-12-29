@@ -28,6 +28,7 @@ import (
 // server's real egress/consent checks. Here the adversary is frame navigation,
 // forged window messages and HTML in an API response.
 func TestRelayBrowserBindsChannelsToDocumentsAndNeverRendersAPIBytes(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

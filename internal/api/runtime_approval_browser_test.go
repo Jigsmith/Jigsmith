@@ -53,6 +53,7 @@ func openUndeclaredBriefing(t *testing.T) (modalBrowser, *fakeInferenceRuntime, 
 // The running artifact can request undeclared capabilities while the owner
 // is opening Review access. Control both response orders without sleeps.
 func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
+	t.Parallel()
 	b, ai, _ := openUndeclaredBriefing(t)
 	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
 	b.eval(`{
@@ -99,6 +100,7 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 // Dropping a private review during an outage must not move its decisions
 // into the runtime prompts when the artifact can reach Jigsmith again.
 func TestMCPReviewOutageBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
 	ro.cfg.Relay.GateFactory = egress.NewForTests
@@ -136,6 +138,7 @@ func TestMCPReviewOutageBrowser(t *testing.T) {
 // to the same HTML and decline it elsewhere. The obsolete Allow button
 // cannot submit a call or silently replace the owner's newer decision.
 func TestMCPStaleRuntimeApprovalBrowser(t *testing.T) {
+	t.Parallel()
 	b := newModalBrowser(t, 390)
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
@@ -203,6 +206,7 @@ func TestMCPStaleRuntimeApprovalBrowser(t *testing.T) {
 // Delay both first-use permission reads until a setup-only edit has reached
 // this page. Keep the working document, but discard the old prompt choices.
 func TestMCPSetupChangeDuringLookupBrowser(t *testing.T) {
+	t.Parallel()
 	b, ai, declare := openUndeclaredBriefing(t)
 	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
 	b.eval(`{

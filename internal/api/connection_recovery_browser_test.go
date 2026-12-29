@@ -12,6 +12,7 @@ import (
 )
 
 func TestRemoveUnavailableConnectionBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{390, 320, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

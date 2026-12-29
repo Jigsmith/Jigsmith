@@ -103,6 +103,7 @@ func (b modalBrowser) dialogCycle(selector, openJS, focusSelector string) {
 }
 
 func TestTagModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
@@ -168,6 +169,7 @@ func TestTagModalBrowser(t *testing.T) {
 }
 
 func TestShareModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
@@ -222,6 +224,7 @@ func TestShareModalBrowser(t *testing.T) {
 }
 
 func TestFilterModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			mux := http.NewServeMux()
@@ -253,6 +256,7 @@ func TestFilterModalBrowser(t *testing.T) {
 }
 
 func TestAdminEntitlementModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			in := newAdminInstance(t)
@@ -294,6 +298,7 @@ func TestAdminEntitlementModalBrowser(t *testing.T) {
 }
 
 func TestAdminPasswordModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			in := newAdminInstance(t)
@@ -360,6 +365,7 @@ func TestAdminPasswordModalBrowser(t *testing.T) {
 }
 
 func TestAdminRoleModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			in := newAdminInstance(t)
@@ -433,6 +439,7 @@ func TestAdminRoleModalBrowser(t *testing.T) {
 }
 
 func TestEditorLeaveModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
@@ -509,6 +516,7 @@ func newPermissionViewer(t *testing.T, width int64) (modalBrowser, string) {
 }
 
 func TestNetworkModalBrowser(t *testing.T) {
+	t.Parallel()
 	{
 		for _, width := range []int64{1280, 390} {
 			t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
@@ -533,6 +541,7 @@ func TestNetworkModalBrowser(t *testing.T) {
 }
 
 func TestDownloadModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b, _ := newPermissionViewer(t, width)
@@ -566,6 +575,7 @@ func TestDownloadModalBrowser(t *testing.T) {
 }
 
 func TestClipboardModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b, _ := newPermissionViewer(t, width)
@@ -598,6 +608,7 @@ func TestClipboardModalBrowser(t *testing.T) {
 }
 
 func TestLinkModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b, _ := newPermissionViewer(t, width)
@@ -628,6 +639,7 @@ func TestLinkModalBrowser(t *testing.T) {
 }
 
 func TestMediaModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b, _ := newPermissionViewer(t, width)
@@ -658,6 +670,7 @@ func TestMediaModalBrowser(t *testing.T) {
 }
 
 func TestLocationModalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b, _ := newPermissionViewer(t, width)
@@ -684,6 +697,7 @@ func TestLocationModalBrowser(t *testing.T) {
 }
 
 func TestDirectOpenModalBrowser(t *testing.T) {
+	t.Parallel()
 	{
 		for _, width := range []int64{1280, 390} {
 			t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
@@ -714,6 +728,7 @@ func TestDirectOpenModalBrowser(t *testing.T) {
 }
 
 func TestPermissionModalStackBrowser(t *testing.T) {
+	t.Parallel()
 	b, _ := newPermissionViewer(t, 390)
 	b.eval(`permissionReport({__avDownload:true,filename:'queued.txt',bytes:new ArrayBuffer(1)});permissionReport({__avClipboard:true,id:'top',op:'read'})`)
 	b.wait(`document.getElementById('dl-modal').open && document.getElementById('clip-modal').open`)
@@ -734,6 +749,7 @@ func TestPermissionModalStackBrowser(t *testing.T) {
 }
 
 func TestDirectOpenPendingBrowser(t *testing.T) {
+	t.Parallel()
 	b, _ := newPermissionViewer(t, 390)
 	b.eval(`window.directResults=[];window.tabs=[];window.open=()=>{const tab={opener:window,location:null,closed:false,close(){this.closed=true}};tabs.push(tab);return tab};document.dispatchEvent(new CustomEvent('jigsmith:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveDirect=resolve),resolve:value=>directResults.push(value)}}))`)
 	b.wait(`document.getElementById('direct-open-modal').open`)

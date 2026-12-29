@@ -23,6 +23,7 @@ import (
 )
 
 func TestHostedActionsBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	r, reg := newScopedTestRouter(t)
@@ -126,6 +127,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 }
 
 func TestHostedActionRecipientDraftBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	r := newTestRouter(t)
@@ -213,6 +215,7 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 }
 
 func TestHeaderSaveSavesOtherSectionsBeforeActionsBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	r, _ := newScopedTestRouter(t)

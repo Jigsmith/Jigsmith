@@ -16,6 +16,7 @@ import (
 // the partial, which the Node suite cannot (it drives the module, not the
 // template).
 func TestAgentSettingsBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

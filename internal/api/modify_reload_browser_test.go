@@ -26,6 +26,7 @@ import (
 // page watches the turn it left, takes the conversation back once it settles,
 // and shows every row once whatever the replay cursor covers (Exh-j8wc).
 func TestModifyConversationReloadBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t, "--disable-back-forward-cache"))
 	require.NoError(t, err)
 	h := newPiHarness(t)

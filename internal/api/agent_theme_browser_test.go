@@ -23,6 +23,7 @@ import (
 )
 
 func TestAgentThemeChoiceBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	renderMux := http.NewServeMux()

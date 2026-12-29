@@ -16,6 +16,7 @@ import (
 // S1: text typed in the glance while Restore default is in flight stays
 // as a dirty draft; the server still ends with the default glance.
 func TestWidgetRestoreKeepsInFlightTypingBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{
 		"title": "Glance", "body": "<html><body>hi</body></html>",
@@ -66,6 +67,7 @@ func TestWidgetRestoreKeepsInFlightTypingBrowser(t *testing.T) {
 // S2: a Home Screen save whose only edit is the compatibility tick
 // finishes clean on the server and on the page.
 func TestHomeConfirmOnlySaveFinishesBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{
 		"title": "Home", "body": "<html><body>v1</body></html>",
@@ -122,6 +124,7 @@ func TestHomeConfirmOnlySaveFinishesBrowser(t *testing.T) {
 // Keep editing my draft stays in the editor with Definition open and
 // the tick visible; a confirm-only draft lands focus on the tick.
 func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	tab, appURL := settingsTab(t, r)
 	page := settingsPage{t, tab}
@@ -206,6 +209,7 @@ func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
 // widget incompatible on the server. The page must read that back,
 // say so, and mark the row Needs review.
 func TestSourceAndHomeSaveReportsIncompatibleBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Both saved", "body": "<html><body><p>both v1</p></body></html>"})
 	putHomeWidget(t, r, id)
@@ -241,6 +245,7 @@ func TestSourceAndHomeSaveReportsIncompatibleBrowser(t *testing.T) {
 
 // B1: newer typing during a Home save is not a failure.
 func TestNewerTypingDuringHomeSaveIsNotFailureBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Newer typing", "body": "<html><body>hi</body></html>"})
 	putHomeWidget(t, r, id)
@@ -287,6 +292,7 @@ func TestNewerTypingDuringHomeSaveIsNotFailureBrowser(t *testing.T) {
 // B2: editing the definition clears the saved result and old check
 // errors at once; a Save after a failed Check shows one error.
 func TestHomeEditClearsStaleResultsBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Stale results", "body": "<html><body>hi</body></html>"})
 	putHomeWidget(t, r, id)
@@ -329,6 +335,7 @@ func TestHomeEditClearsStaleResultsBrowser(t *testing.T) {
 // B7+B9: Stop works before the generate POST returns, and a failed
 // Home generate POST says Couldn't reach Jigsmith, not Failed to fetch.
 func TestHomeStopBeforePostReturnsAndFetchFailureWordingBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	mgr, err := agent.New(agent.Config{WorkRoot: t.TempDir(), Credentials: agentscope.NewRegistry()}, r.cfg.Store)
 	require.NoError(t, err)
@@ -372,6 +379,7 @@ func TestHomeStopBeforePostReturnsAndFetchFailureWordingBrowser(t *testing.T) {
 // Rule 3: the Home Screen row is the server fact on first paint, after a
 // source-only save, after Save and leave, and clears when confirmed.
 func TestHomeCompatibilityRowIsServerFactBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 
 	t.Run("first paint and source-only save", func(t *testing.T) {
@@ -388,6 +396,7 @@ func TestHomeCompatibilityRowIsServerFactBrowser(t *testing.T) {
 }
 
 func TestHomeSourceOnlySaveReadbackBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Source only", "body": "<html><body>s1</body></html>"})
 	putHomeWidget(t, r, id)
@@ -407,6 +416,7 @@ func TestHomeSourceOnlySaveReadbackBrowser(t *testing.T) {
 }
 
 func TestHomeReadbackFailureBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Readback fail", "body": "<html><body>f1</body></html>"})
 	putHomeWidget(t, r, id)
@@ -423,6 +433,7 @@ func TestHomeReadbackFailureBrowser(t *testing.T) {
 }
 
 func TestHomeLateTypingDuringSourceSaveBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Late typing", "body": "<html><body>l1</body></html>"})
 	putHomeWidget(t, r, id)
@@ -453,6 +464,7 @@ func TestHomeLateTypingDuringSourceSaveBrowser(t *testing.T) {
 // another writer's widget: comparison is offered, and the other
 // writer's widget stays on the server until Keep + Save.
 func TestReadbackComparesOtherWritersWidgetBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Concurrent home", "body": "<html><body>water</body></html>"})
 	putHomeWidget(t, r, id)
@@ -500,6 +512,7 @@ func TestReadbackComparesOtherWritersWidgetBrowser(t *testing.T) {
 // value resolves the conflict: the next Save PUTs the draft against
 // the compared definition's revisions and the server ends with it.
 func TestKeepEditingThirdWidgetValueSavesBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	tab, appURL := settingsTab(t, r)
 	page := settingsPage{t, tab}
@@ -537,6 +550,7 @@ func TestKeepEditingThirdWidgetValueSavesBrowser(t *testing.T) {
 // all read whole, with no sideways overflow, and the layout flow
 // leads to the Edit JSON disclosure that carries the last of them.
 func TestHomeCopyAt320Browser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	r.cfg.Agent = &agent.Manager{} // presence only: the allowance note renders
 	enablePlatformMode(r)
@@ -562,6 +576,7 @@ func TestHomeCopyAt320Browser(t *testing.T) {
 // its Save button with the message fully on screen at 320px, and
 // never steals focus from typing in the definition meanwhile.
 func TestLocalHomeSaveFailureFocusBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Local fail focus", "body": "<html><body>water</body></html>"})
 	putHomeWidget(t, r, id)

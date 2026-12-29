@@ -21,6 +21,7 @@ import (
 // No relay, account directory or built-in agent. An eager script cannot
 // trigger a second prompt or spend money when the owner declines.
 func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	ai := withPlatformInference(t, ro)
 	app := serveInferenceBrowser(t, ro, 0)
@@ -134,6 +135,7 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 // A second tab can already have the unopened review in its HTML when the
 // owner chooses Not now. It should go straight to the tool on activation.
 func TestMCPBackgroundReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	withPlatformInference(t, ro)
 	serveInferenceBrowser(t, ro, 0)
@@ -196,6 +198,7 @@ func (b modalBrowser) returnToReviewDuringOutage() {
 }
 
 func TestMCPReviewViewerChangeBrowser(t *testing.T) {
+	t.Parallel()
 	ro, st := newLocalLoginRouter(t)
 	owner := runLocalLogin(t, ro)
 	other, err := st.UpsertUser(t.Context(), "another-viewer", "other@example.test")
@@ -322,6 +325,7 @@ func TestMCPReviewViewerChangeBrowser(t *testing.T) {
 }
 
 func TestMCPCustomDesignAndOptInBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	serveInferenceBrowser(t, ro, 0)
 	h := streamArtifactClient(t, ro, libraryGrantForSave(t, ro))

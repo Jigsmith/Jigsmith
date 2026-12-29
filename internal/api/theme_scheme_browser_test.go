@@ -19,6 +19,7 @@ import (
 // Read the browser's painted colors on a narrow Settings page and from the
 // actual exported HTML. Switching OS appearance must repaint an open document.
 func TestThemeSystemAppearanceBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	artifactID := postMarkedArtifact(t, ro)
 	app := httptest.NewServer(ro)
@@ -134,6 +135,7 @@ func checkExportContrast(t *testing.T, b modalBrowser, look, scheme string) {
 
 // Exercise the phone toolbar separately from the document in its iframe.
 func TestArtifactToolbarAppearanceBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := postMarkedArtifact(t, ro)
 	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
@@ -172,6 +174,7 @@ func TestArtifactToolbarAppearanceBrowser(t *testing.T) {
 
 // A component can opt itself in or inherit the opt-in from a container.
 func TestPortableComponentRootBrowser(t *testing.T) {
+	t.Parallel()
 	b := newModalBrowser(t, 320)
 	body := `<!doctype html><meta charset=utf-8>
 <main class="jigsmith-ui-v1 ex-doc">Document</main>

@@ -17,6 +17,7 @@ import (
 )
 
 func TestGalleryRedesignBrowser(t *testing.T) {
+	t.Parallel()
 	app, in := galleryNavigationApp(t)
 	require.NoError(t, in.ro.cfg.Store.SaveTranscript(t.Context(), in.ownerTwo, store.Transcript{ArtifactID: in.artifactTwo, SessionID: "color-chat", Title: "Make the chart green", SessionFile: piFile}))
 	source := "activity-body"

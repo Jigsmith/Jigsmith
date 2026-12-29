@@ -26,6 +26,7 @@ import (
 )
 
 func TestInferenceBridgeThroughMockProviderBrowser(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}
@@ -131,6 +132,7 @@ func serveInferenceBrowser(t *testing.T, ro *Router, hostDelay time.Duration) *h
 // approval, and the answer reaches the artifact, which saves both results so
 // the test can read them through the state API.
 func TestInferenceBridgeBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -190,6 +192,7 @@ window.jigsmith.ai.available().then(function (a) {
 // "Not now" holds for the page load: a tool that asks again straight away is
 // refused without the dialog coming back, so a loop cannot trap the person.
 func TestInferenceNotNowIsRememberedForTheLoadBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -228,6 +231,7 @@ ask().then(function (first) {
 // structured clone, the host's request and the endpoint, at a size well past
 // what complete() took before images, and arrives as an image part.
 func TestInferenceBridgeCarriesACanvasImageBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -274,6 +278,7 @@ window.jigsmith.ai.available().then(function (a) {
 // file, a key in another case, too many bytes in total as given) is settled
 // by the host as invalid_request in the server's words, and never sent.
 func TestInferenceHostStripsImageMetadataBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -398,6 +403,7 @@ send(tagged).then(function (answer) {
 // The artifact gets invalid_request with a sentence it can act on, not a
 // provider_error (Exh-v81w review).
 func TestInferenceBridgeReportsAnOversizedRequestBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

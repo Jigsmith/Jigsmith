@@ -23,6 +23,7 @@ import (
 // unavailable, a live "Restoring version N...") until it lands, and
 // unlocks on failure with the server's reason.
 func TestVersionRestoreLocksPageBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{
 		"title": "Restore subject", "body": "<html><body><p>restore v1</p></body></html>",
@@ -95,6 +96,7 @@ func TestVersionRestoreLocksPageBrowser(t *testing.T) {
 // section and type; Save stays disabled, the page is not frozen, and
 // text typed meanwhile is still here, unsaved, when the run finishes.
 func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	// Generation buttons render only when an agent manager and a key
 	// exist; the runs themselves are stubbed client-side below, so no
@@ -179,6 +181,7 @@ func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
 // and its text, and exactly one generate POST is made. A successful
 // Check and preview still returns focus to Check.
 func TestGenerationFinishDoesNotStealFocusBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	mgr, err := agent.New(agent.Config{WorkRoot: t.TempDir(), Credentials: agentscope.NewRegistry()}, r.cfg.Store)
 	require.NoError(t, err)
@@ -243,6 +246,7 @@ func TestGenerationFinishDoesNotStealFocusBrowser(t *testing.T) {
 // B9+B10: a malformed export says it could not be read and returns
 // focus to Export; a failed Export returns focus to its button.
 func TestStateExportMalformedAndFocusBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Export read", "body": "<html><body>hi</body></html>"})
 	require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id,
@@ -281,6 +285,7 @@ func TestStateExportMalformedAndFocusBrowser(t *testing.T) {
 // B6: a failed restore while the owner is on the index is reported in
 // the header; the leave dialog names the frozen change, not a generation.
 func TestFailedRestoreOnIndexAndLeaveFrozenTextBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Restore index", "body": "<html><body><p>r1</p></body></html>"})
 	require.Equal(t, 200, doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body><p>r2</p></body></html>"}).Code)
@@ -324,6 +329,7 @@ func TestFailedRestoreOnIndexAndLeaveFrozenTextBrowser(t *testing.T) {
 
 // B10: a failed state import returns focus to the Import button.
 func TestFailedImportReturnsFocusBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Import focus", "body": "<html><body>hi</body></html>"})
 	tab, appURL := settingsTab(t, r)
@@ -350,6 +356,7 @@ func TestFailedImportReturnsFocusBrowser(t *testing.T) {
 }
 
 func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
+	t.Parallel()
 	focusTitle := func(page settingsPage) { typeTitle(page, "Unfinished") }
 
 	t.Run("header Save failing for Home", func(t *testing.T) {
@@ -589,6 +596,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 // Rule 6: the result and its control stay fully on screen together at
 // 320x640, and at 1280 the header notice leaves no empty band.
 func TestRevealKeepsCompanionVisibleBrowser(t *testing.T) {
+	t.Parallel()
 	type box struct {
 		Top, Bottom float64
 	}
@@ -685,6 +693,7 @@ func TestRevealKeepsCompanionVisibleBrowser(t *testing.T) {
 
 // A failed restore reports beside its own row, in view with the button.
 func TestRestoreFailureBesideRowAt320Browser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Many versions", "body": "<html><body>v1</body></html>"})
 	for i := 2; i <= 11; i++ {
@@ -717,6 +726,7 @@ func TestRestoreFailureBesideRowAt320Browser(t *testing.T) {
 // though htmx 4 reports the swap on the triggering button; closing
 // returns focus to that row's View button.
 func TestVersionViewerFocusBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Viewer tool", "body": "<h1>One</h1>"})
 	require.Equal(t, http.StatusOK, doJSON(t, ro, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<h1>Two</h1>"}).Code)
@@ -758,6 +768,7 @@ func TestVersionViewerFocusBrowser(t *testing.T) {
 // rescued to its heading, while a person typing in a control that
 // stays visible keeps their place.
 func TestDesktopBackToDefaultFocusesHeadingBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Back focus", "body": "<html><body><p>x</p></body></html>"})
 	tab, appURL := settingsTab(t, r)
@@ -781,6 +792,7 @@ func TestDesktopBackToDefaultFocusesHeadingBrowser(t *testing.T) {
 // At 320px the version preview title wraps whole rather than
 // truncating, and the Restore button stays on one line.
 func TestVersionViewerAt320Browser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Viewer 320", "body": "<html><body><p>v1</p></body></html>"})
 	bumped := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body><p>v2</p></body></html>"})

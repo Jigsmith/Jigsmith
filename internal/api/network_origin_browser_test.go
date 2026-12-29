@@ -22,6 +22,7 @@ import (
 // both host pages, without a prompt or any saved-data cleanup. A new origin
 // still requires ordinary approval while those connections remain attached.
 func TestNetworkOriginBrowserKeepsApprovedStylesheetAlongsideConnections(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

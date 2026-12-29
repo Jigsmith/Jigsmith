@@ -74,6 +74,7 @@ func galleryNavigationApp(t *testing.T, withoutScripts ...bool) (*httptest.Serve
 }
 
 func TestGallerySpaceNavigationBrowser(t *testing.T) {
+	t.Parallel()
 	for _, phone := range []bool{false, true} {
 		t.Run(fmt.Sprintf("phone=%t", phone), func(t *testing.T) {
 			app, _ := galleryNavigationApp(t)
@@ -146,8 +147,11 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 			}
 			check(`document===original.document && document.querySelector('header')===original.header && document.querySelector('[data-controller="clerk"]')===original.clerk && document.querySelector('[data-clerk-target="mount"] button')===original.button && JSON.stringify(clerkCalls)==='{"load":1,"reload":1,"mount":1,"unmount":0}'`)
 			check(`document.title==='Shared · Jigsmith' && document.querySelector('main h1').textContent==='Shared' && document.querySelector('.card-owner-name') && document.querySelector('[data-duplicate-dialog]')`)
+			// The address can change before the results do, and the old results also
+			// fill a page, so wait for them to leave before paging the new ones.
+			run(`window.previousCard = document.querySelector('.card')`)
 			run(`document.querySelector('[data-gallery-query]').value='chart';document.querySelector('[data-gallery-query]').dispatchEvent(new Event('input',{bubbles:true}))`)
-			poll(`location.search==='?q=chart' && document.querySelectorAll('.card').length>=24`)
+			poll(`!previousCard.isConnected && location.search==='?q=chart' && document.querySelectorAll('.card').length>=24`)
 			run(`document.querySelector('[data-gallery-page]')?.click()`)
 			poll(`document.querySelectorAll('.card').length===30`)
 			visit("/activity")
@@ -191,6 +195,7 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 }
 
 func TestGallerySpaceNavigationRacesBrowser(t *testing.T) {
+	t.Parallel()
 	app, _ := galleryNavigationApp(t)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
@@ -295,6 +300,7 @@ func TestGallerySpaceNavigationRacesBrowser(t *testing.T) {
 }
 
 func TestGallerySpaceNavigationWithoutJSBrowser(t *testing.T) {
+	t.Parallel()
 	app, in := galleryNavigationApp(t, true)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)

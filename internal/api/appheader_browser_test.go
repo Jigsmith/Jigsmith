@@ -23,6 +23,7 @@ import (
 // Exercise actual page styles together: a page sheet must not change the
 // shared bar's dimensions, even when the gallery nests it under a controller.
 func TestAppHeaderBrowser(t *testing.T) {
+	t.Parallel()
 	in := newProfileInstance(t, "header-admin", "header@example.test")
 	seedGalleryFilters(t, in.ro, in.user.ID)
 	id := createArtifact(t, in.ro, map[string]any{
@@ -91,6 +92,7 @@ func TestAppHeaderBrowser(t *testing.T) {
 // provider. Provider mounting and auth behavior have their own integration
 // coverage; these cases exercise the first HTML and anchored failure layout.
 func TestAppHeaderAccountStatesBrowser(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +189,7 @@ func TestEveryAppPageUsesSharedHeader(t *testing.T) {
 }
 
 func TestAuthAppHeaderBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
@@ -257,6 +260,7 @@ document.getElementById('last').addEventListener('focus', function () {
 // frame, the overlay variable reaching the frame, and the accessibility
 // requirements of §6 that need a browser to show.
 func TestFloatingAppHeaderBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	bandID := createArtifact(t, ro, map[string]any{"title": "Floating header", "body": fmt.Sprintf(barTestArtifact, "")})
 	overlayID := createArtifact(t, ro, map[string]any{"title": "Edge to edge", "body": fmt.Sprintf(barTestArtifact, `<meta name="jigsmith-bar" content="overlay">`)})
@@ -451,6 +455,7 @@ func TestFloatingAppHeaderBrowser(t *testing.T) {
 
 // Phones pin the bar to the viewport and the slot reserves the height it gives up (Exh-b6r6).
 func TestPhoneHeaderPinnedBrowser(t *testing.T) {
+	t.Parallel()
 	in := newProfileInstance(t, "header-pinned", "pinned@example.test")
 	id := createArtifact(t, in.ro, map[string]any{
 		"title": "A page tall enough to scroll",

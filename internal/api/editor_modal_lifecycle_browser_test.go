@@ -10,6 +10,7 @@ import (
 // A completed save from a removed dialog must not dismiss a new decision on
 // the same reconnected element. Exercise the real section coordinator/handle.
 func TestEditorModalLifecycleBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := createTestArtifact(t, ro, "Reconnected editor")
 	app := httptest.NewServer(ro)

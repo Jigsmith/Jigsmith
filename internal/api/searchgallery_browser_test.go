@@ -14,6 +14,7 @@ import (
 )
 
 func TestSearchTabBrowser(t *testing.T) {
+	t.Parallel()
 	app, in := galleryNavigationApp(t)
 	require.NoError(t, in.ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerTwo, in.artifactTwo, map[string]any{"title": "Owned chart"}))
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -78,6 +79,7 @@ func TestSearchTabBrowser(t *testing.T) {
 }
 
 func TestSearchPageWithoutScriptsBrowser(t *testing.T) {
+	t.Parallel()
 	app, _ := galleryNavigationApp(t, true)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)

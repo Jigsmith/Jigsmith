@@ -49,7 +49,9 @@ func trackerFrame(t *testing.T, ctx context.Context) *chromedp.Node {
 // top-level document (the exported file).
 func waitRuns(t *testing.T, ctx context.Context, frame *chromedp.Node, n int, why string) {
 	t.Helper()
-	opts := []chromedp.PollOption{chromedp.WithPollingTimeout(5 * time.Second)}
+	// A server's first action compiles its worker, which the server allows more
+	// than 20 seconds for. It takes about 2 on an idle machine and 8 on a busy one.
+	opts := []chromedp.PollOption{chromedp.WithPollingTimeout(30 * time.Second)}
 	if frame != nil {
 		opts = append(opts, chromedp.WithPollingInFrame(frame))
 	}
@@ -68,6 +70,7 @@ func browserTab(t *testing.T, browser *chromium.Browser) context.Context {
 }
 
 func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}
@@ -165,6 +168,7 @@ func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
 // still learns of the change right away: the reload offer appears without a
 // poll, which an own-data artifact never had before.
 func TestAnArtifactThatDoesNotListenIsOfferedAReloadAtOnceBrowser(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}

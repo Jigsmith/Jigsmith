@@ -27,6 +27,7 @@ const previewsShowBothModes = `(() => {
 })()`
 
 func TestSharedAppearanceSettingsBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	// Hold each partial response so clicks can exercise the in-flight state.
 	partialStatus := make(chan int, 1)
@@ -120,6 +121,7 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 // The last theme can start offscreen on phones. The library and editor both
 // reveal their saved choice, even when a closed panel was initially unmeasurable.
 func TestArtifactThemePickerBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := postMarkedArtifact(t, ro)
 	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "nightshade"))
@@ -175,6 +177,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 // A manual source save can change compatibility without a page reload.
 // The picker follows the saved document and must keep working after a swap.
 func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := postMarkedArtifact(t, ro)
 	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, "grove"))
@@ -210,6 +213,7 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 // A source save requests a new Appearance panel. Its old selection must not
 // win over a theme saved while the response was in transit.
 func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := postMarkedArtifact(t, ro)
 	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
@@ -254,6 +258,7 @@ func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
 // An appearance-only save must not change the source revision that hosted
 // actions were approved against. Both panels must survive the editor refresh.
 func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	ro.cfg.Actions = testActionRunner(t)
 	source := strings.Replace(runTrackerSource(t), "<html ", `<html class="jigsmith-ui-v1" `, 1)

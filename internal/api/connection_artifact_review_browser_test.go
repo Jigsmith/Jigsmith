@@ -25,6 +25,7 @@ import (
 // The owner can finish setup after the MCP session has ended, without Pi.
 // Exercise both the saved-account chooser and managed sign-in in one review.
 func TestArtifactConnectionReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro, opened := managedSignInFixture(t)
 	require.Nil(t, ro.cfg.Agent)
 	setup := artifactAccountSetup(t, ro, "team-calendar", "team")
@@ -196,6 +197,7 @@ func TestArtifactConnectionReviewBrowser(t *testing.T) {
 // Direct OAuth temporarily leaves Jigsmith. The return must follow the
 // verified flow even if the provider supplies forged navigation parameters.
 func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
+	t.Parallel()
 	in := newTwoOwnerInstance(t)
 	ro := in.ro
 	st := ro.cfg.Store.(*store.SQLiteStore)

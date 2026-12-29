@@ -17,6 +17,7 @@ import (
 // Exercise both entry points and wait for the real Pi turn to finish without
 // an event stream or a browser to receive its suggestion.
 func TestBackgroundAgentReviewBrowser(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"build", "edit"} {
 		t.Run(mode, func(t *testing.T) {
 			h := newPiHarness(t)
@@ -82,6 +83,7 @@ const observeHiddenSuggestions = `document.addEventListener('htmx:finally:reques
 // reopening it from scratch. Neither the delivery record nor reviewing a
 // saved account confers access.
 func TestAgentReviewOnReturnBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createArtifact(t, ro, map[string]any{"title": "Weekly planner", "body": "<input placeholder=Notes>"})
@@ -166,6 +168,7 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 // A refusal while recording or dismissing a row retires private UI
 // without restarting the running document. Ignore an older visit's refusal.
 func TestAgentReviewRefusalBrowser(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{"PUT", "DELETE"} {
 		t.Run(method, func(t *testing.T) { testAgentReviewRefusal(t, method) })
 	}
@@ -250,6 +253,7 @@ const returnToSuggestions = `delete document.visibilityState; document.dispatchE
 // Reopen while a delete is pending. Release the HTML the server rendered
 // before the delete only after its subsequent status check has finished.
 func TestReopenedReviewDismissalBrowser(t *testing.T) {
+	t.Parallel()
 	ro, _ := managedSignInFixture(t)
 	requests := ro.cfg.Connections.Requests()
 	app := serveInferenceBrowser(t, ro, 0)
@@ -304,6 +308,7 @@ func TestReopenedReviewDismissalBrowser(t *testing.T) {
 }
 
 func TestRefreshedReviewDismissalBrowser(t *testing.T) {
+	t.Parallel()
 	ro, _ := managedSignInFixture(t)
 	id := createOwnArtifact(t, ro)
 	requests := ro.cfg.Connections.Requests()
@@ -336,6 +341,7 @@ func TestRefreshedReviewDismissalBrowser(t *testing.T) {
 // even when the foreground check finished first. A refused directory
 // refresh must not redisplay the previous owner's account labels.
 func TestAgentDismissalOnReturnBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	saveCalendarAccount(t, ro, "private-account", "Private planner")
@@ -394,6 +400,7 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 // The initial Modify list can still be in flight before its first
 // suggestion heading exists. Delay the rendered HTML across a tab change.
 func TestInitialModifySuggestionBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createOwnArtifact(t, ro)
@@ -440,6 +447,7 @@ func TestInitialModifySuggestionBrowser(t *testing.T) {
 }
 
 func TestModifyDismissalDuringReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro, id := newConnectionDirectory(t)
 	requests := ro.cfg.Connections.Requests()
 	for _, service := range []string{"work", "slack"} {
@@ -468,6 +476,7 @@ func TestModifyDismissalDuringReviewBrowser(t *testing.T) {
 // The first dismissal refreshes the directory. Its response can already
 // contain the second suggestion when a subsequent request loses access.
 func TestConnectionDirectoryRefusalBrowser(t *testing.T) {
+	t.Parallel()
 	ro, _ := managedSignInFixture(t)
 	saveCalendarAccount(t, ro, "private-account", "Private planner")
 	requests := ro.cfg.Connections.Requests()
@@ -524,6 +533,7 @@ func TestConnectionDirectoryRefusalBrowser(t *testing.T) {
 // page keeps the selected account and handoff. An expired session at
 // either the foreground check or the grant must remove private details.
 func TestAgentConfirmationViewerBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createOwnArtifact(t, ro)
@@ -573,6 +583,7 @@ func TestAgentConfirmationViewerBrowser(t *testing.T) {
 // An account may stop working between choosing Review and opening its
 // confirmation. The extra Reconnect link still belongs to this request.
 func TestAgentReconnectFromReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createOwnArtifact(t, ro)
@@ -607,6 +618,7 @@ func TestAgentReconnectFromReviewBrowser(t *testing.T) {
 }
 
 func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createOwnArtifact(t, ro)
@@ -649,6 +661,7 @@ func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 // An AI-only declaration has no account rows to refresh at page load.
 // A suggestion queued while hidden belongs in the first visible review.
 func TestAgentSuggestionDuringHeldReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
 	withPlatformInference(t, ro)
@@ -675,6 +688,7 @@ func TestAgentSuggestionDuringHeldReviewBrowser(t *testing.T) {
 // MCP acknowledges the dialog as a whole. With a second, built-in
 // request for the same service, that row still has to come into view.
 func TestMissedSharedServiceBrowser(t *testing.T) {
+	t.Parallel()
 	ro, _ := managedSignInFixture(t)
 	setup := artifactAccountSetup(t, ro, "team-calendar", "team")
 	id := setup.ArtifactID
@@ -703,6 +717,7 @@ func TestMissedSharedServiceBrowser(t *testing.T) {
 // A shared service keeps its MCP confirmation flow. A different suggestion
 // can use managed sign-in without rewriting any of the owner's decisions.
 func TestMixedAgentReviewBrowser(t *testing.T) {
+	t.Parallel()
 	ro, opened := managedSignInFixture(t)
 	setup := artifactAccountSetup(t, ro, "team-calendar")
 	id := setup.ArtifactID

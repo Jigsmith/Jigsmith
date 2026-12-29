@@ -23,6 +23,7 @@ import (
 // assets. Only accounts and saved data are fixtures; no external provider call
 // is needed. Run with: go test -tags screenshot ./internal/api -run '^TestCapturePersonalConnections$' -count=1.
 func TestCapturePersonalConnections(t *testing.T) {
+	t.Parallel()
 	ro, id, connectionID := newPersonalConnectionsFixture(t)
 	// Existing anonymous counters remain visible to the operator even when a
 	// managed account has been removed. No provider calls are made by the fixture.

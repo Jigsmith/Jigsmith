@@ -13,6 +13,7 @@ import (
 )
 
 func TestLostAnswerOutcomesBrowser(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		run  func(t *testing.T, r *Router, page settingsPage, appURL string, width int)
@@ -117,6 +118,7 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, width := range []int{320, 1280} {
 				t.Run(fmt.Sprint(width), func(t *testing.T) {
+					t.Parallel()
 					r, _ := newScopedTestRouter(t)
 					tab, appURL := settingsTab(t, r)
 					page := settingsPage{t, tab}
@@ -132,6 +134,7 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 // writes; Save reads first after a lost answer and then makes one
 // ordinary save; a conflict stays a conflict until the owner reloads.
 func TestLostAnswerThreeRulesBrowser(t *testing.T) {
+	t.Parallel()
 	type scenario struct {
 		name string
 		body string // the source every scenario starts and shape-checks with
@@ -784,6 +787,7 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 			t.Run(sc.name+" "+variant.name, func(t *testing.T) {
 				for _, width := range []int{320, 1280} {
 					t.Run(fmt.Sprint(width), func(t *testing.T) {
+						t.Parallel()
 						r, _ := newScopedTestRouter(t)
 						tab, appURL := settingsTab(t, r)
 						page := settingsPage{t, tab}
@@ -800,6 +804,7 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 // write is first decided by a read (never resent) — a third value
 // refuses the erase and erases nothing.
 func TestEraseAllGuardBrowser(t *testing.T) {
+	t.Parallel()
 	const srcA = "<html><body>alpha</body></html>"
 	cases := []struct {
 		name string
@@ -869,6 +874,7 @@ func TestEraseAllGuardBrowser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, width := range []int{320, 1280} {
 				t.Run(fmt.Sprint(width), func(t *testing.T) {
+					t.Parallel()
 					r, _ := newScopedTestRouter(t)
 					tab, appURL := settingsTab(t, r)
 					page := settingsPage{t, tab}
@@ -881,6 +887,7 @@ func TestEraseAllGuardBrowser(t *testing.T) {
 
 // A failed Agents-privacy save is named Permissions, not the source.
 func TestPrivateFailureNamedPermissionsBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Private fail", "body": "<html><body>hi</body></html>"})
 	tab, appURL := settingsTab(t, r)

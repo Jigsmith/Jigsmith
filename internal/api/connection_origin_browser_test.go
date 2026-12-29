@@ -25,6 +25,7 @@ import (
 // connection land in the list. Both destinations are checked at desktop and
 // phone widths because this is the screen where a person decides.
 func TestConnectionDestinationWarningBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

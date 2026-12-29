@@ -132,6 +132,7 @@ document.querySelector('#summary').onclick=async()=>{
 }
 
 func TestMCPBriefingJourneyBrowser(t *testing.T) {
+	t.Parallel()
 	f := newBriefingFixture(t)
 	h := streamArtifactClient(t, f.ro, f.grant.Token, "complete")
 	call := func(tool string, args map[string]any) string {
