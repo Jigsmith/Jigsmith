@@ -19,6 +19,7 @@ import { msg } from "./messages.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API_JS = path.join(here, "../../internal/api/assets/gallery/api.js");
 const STATE_API_JS = path.join(here, "../../internal/api/assets/gallery/state-api.js");
+const PICTURES_JS = path.join(here, "../../internal/api/assets/gallery/gallery-picture-cache.js");
 const STATE_URL = "/api/artifacts/art-1/state";
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -55,6 +56,23 @@ const SENDER = "X-Jigsmith-Session-User";
 
 const write = { method: "PUT", body: JSON.stringify({ key: "water", value: "4" }) };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test("the hosted login page records sign-out even before the first gallery has opened", async () => {
+  const net = network([401]);
+  const store = new Map();
+  const localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  };
+  const page = loadPageScript([], { fetch: net.fetch, localStorage, crypto: globalThis.crypto, AbortSignal }, {}, {
+    cookie: "", querySelector: sel => ['script[data-sync-gallery-login]', 'meta[name="clerk-publishable-key"]'].includes(sel) ? {} : null,
+  });
+  await (await page.loadModule(PICTURES_JS)).started;
+  assert.equal(net.sent.length, 1);
+  assert.equal(net.sent[0].path, "/gallery/session");
+  assert.equal(store.get("jigsmith-gallery-pictures"), "signed-out");
+});
 
 test("a request refused for an expired hosted session renews it and is sent once more", async () => {
   const net = network([401]);

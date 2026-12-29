@@ -1127,14 +1127,23 @@ write succeeded carries decryption authority.
 If a page and the storage marker disagree, the app checks the current
 cookie with `HEAD /gallery/session`. Only the session gate can settle the
 conflict. Consent and error pages without a login tag use the same check.
-Local and provider session changes set a short-lived, host-only flag.
-That flag or a change to Clerk's client marker prompts a check even if
-sign-in redirects off the app origin. Neither hint authenticates the user.
+Local and provider session changes set a short-lived, host-only cookie
+with a different random value for each change. That cookie or a change
+to Clerk's client marker prompts a check even if sign-in redirects off
+the app origin. Neither hint authenticates the user. If a hint or the
+storage marker changes while a check is in flight, the app discards the
+answer and checks again. The hosted sign-in page records a sign-out
+even when a previous gallery has not yet initialized the store.
 A separate HTTP-only flag lets the local sign-in page finish deleting the
-database after the browser leaves Settings. A gallery returning from the
-background verifies the session in case a notification expired while it
-was suspended. An ordinary visit with a matching login needs no extra
-request.
+database after the browser leaves Settings.
+
+An ordinary visit with a matching login needs no extra request. A gallery
+returning from the background stays hidden while it checks the session in
+case a notification expired during suspension. On hosted installations
+the existing API client can renew an expired token and retry once. When
+there is no sign of a login change, a connection failure leaves the
+already authorized page in place and the gallery checks again on
+reconnection or its next return.
 
 An open gallery reloads on a change of login, on restoration from the
 browser's back/forward cache or on a mismatch between a fragment request

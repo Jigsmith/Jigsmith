@@ -19,7 +19,7 @@ try {
   const marker = session && localStorage.getItem(store);
   const retry = history.state?.galleryLoginRetry;
   if (retry) history.replaceState(retry.previous, '');
-  if (session && ((marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck=1'))) {
+  if (session && ((marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck='))) {
     // Keep a delayed gallery out of view until its login is confirmed. If
     // even the module fails to load, get one fresh authenticated document.
     const root = document.documentElement;

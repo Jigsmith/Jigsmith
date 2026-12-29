@@ -95,67 +95,105 @@ function removeOldest(store, range, count = Infinity) {
   };
 }
 
-// A login can land outside the app. This one-bit notification can only
-// ask for verification, never grant it.
-const recheck = 'jigsmith_gallery_recheck';
-function notified() {
-  return document.cookie.split(';').some(item => item.trim() === recheck + '=1');
+// A login can land outside the app. Both the one-off change notification
+// and Clerk's client update marker can request a check, never authorize it.
+function notifications() {
+  const cookies = document.cookie;
+  return {
+    change: /(?:^|;\s*)jigsmith_gallery_recheck=([^;]+)/.exec(cookies)?.[1],
+    client: /(?:^|;\s*)__client_uat=([^;]*)/.exec(cookies)?.[1],
+  };
 }
 
-async function confirmedLogin() {
-  const response = await fetch('/gallery/session', {
-    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(2000),
+async function confirmedLogin(mayRenew) {
+  // After sleep Clerk's short-lived token may need renewal. Use the same
+  // one-retry client as other hosted API calls. For a conflicting listing
+  // ask the server for the *current* user, independent of the page user.
+  const renew = mayRenew && document.querySelector('meta[name="clerk-session-user"]')?.content && window.apiFetch;
+  const response = await (renew || fetch)('/gallery/session', {
+    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(renew ? 12000 : 2000),
   });
   if (response.status === 401) return null;
   if (response.status !== 204) throw new Error('Session check failed');
   return response.headers.get('X-Jigsmith-Gallery-Session');
 }
 
-// A late response can be older than the cookie even if it started later
-// than the sign-in POST. Only the session gate settles disagreements.
-async function start(recheckLogin = false) {
+let client;
+let checking = true;
+
+// Only call this with a matching listing or a stable server answer.
+function applyLogin(login, previous, marker) {
+  client = marker;
+  window.removeEventListener('online', resume);
+  if (database && login === session && previous === epoch) return epoch;
+  if (login) {
+    epoch = previous?.startsWith(login + '.') ? previous : rotate(login);
+  } else if (previous === 'signed-out') {
+    // WebKit can abandon a deletion requested by a departing page.
+    indexedDB.deleteDatabase(name);
+  } else {
+    rotate('');
+  }
+  if (!gallery) return;
+  if (login !== session) return reloadGallery();
+  database = open().catch(() => undefined);
+  return epoch;
+}
+
+async function start(resuming = false) {
   try {
     if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
-    const previous = localStorage.getItem(name);
-    const check = notified();
-    if (!session && !previous && !check) return;
-    let login = session;
-    // Even a browser with an empty store may have an old first listing
-    // in flight when the user signs out or changes accounts.
-    if (!login || check || recheckLogin || (previous && !previous.startsWith(login + '.'))) {
-      try {
-        login = await confirmedLogin();
-      } catch {
-        // Retire pending writes even if the check is unavailable. The
-        // gallery bootstrap bounds retries on an initial conflict. An
-        // already open gallery must also get a fresh document.
-        if (previous !== 'signed-out' && localStorage.getItem(name) === previous) rotate('');
-        if (recheckLogin && gallery) reloadGallery();
-        return;
-      } finally {
-        if (check) document.cookie = recheck + '=; Path=/; Max-Age=0; SameSite=Lax';
+    let conflict = false;
+    for (;;) {
+      const previous = localStorage.getItem(name);
+      const signal = notifications();
+      if (!session && !previous && !signal.change && !document.querySelector('meta[name="clerk-publishable-key"]')) return;
+      conflict ||= !session || signal.change || (previous && !previous.startsWith(session + '.')) ||
+        (resuming && signal.client !== client);
+      if (!resuming && !conflict) return applyLogin(session, previous, signal.client);
+
+      // An older response must never acknowledge a newer login. Recheck
+      // both storage and cookies before applying any result, even a failure.
+      const answer = await confirmedLogin(!conflict).catch(() => undefined);
+      const latest = notifications();
+      if (latest.change !== signal.change || latest.client !== signal.client || localStorage.getItem(name) !== previous) {
+        conflict = true;
+        continue;
       }
-      if (localStorage.getItem(name) !== previous) return start();
+      if (signal.change) document.cookie = 'jigsmith_gallery_recheck=; Path=/; Max-Age=0; SameSite=Lax';
+      if (answer !== undefined) return applyLogin(answer, previous, signal.client);
+
+      // A failed connection by itself is not a change of login. Keep
+      // the admitted page on a routine return and retry when online.
+      if (!conflict && current(epoch)) {
+        window.addEventListener('online', resume, { once: true });
+        return epoch;
+      }
+      if (previous !== 'signed-out') rotate('');
+      if (resuming && gallery) reloadGallery();
+      return;
     }
-    if (database && login === session && previous === epoch) return epoch;
-    if (!login) {
-      // WebKit can abandon a deletion requested by a departing page.
-      if (previous === 'signed-out') indexedDB.deleteDatabase(name);
-      else rotate('');
-    } else {
-      epoch = previous?.startsWith(login + '.') ? previous : rotate(login);
-    }
-    if (!gallery) return;
-    if (login !== session) return reloadGallery();
-    database = open().catch(() => undefined);
-    return epoch;
   } catch {
     // Private mode, unavailable storage and insecure origins are ordinary misses.
     database = undefined;
   }
 }
 
-export const started = start();
+// A second notification during a check is handled by the same loop.
+export const started = start().finally(() => { checking = false; });
+
+async function resume() {
+  const root = document.documentElement;
+  if (checking || root.hidden) return;
+  checking = true;
+  root.style.visibility = 'hidden';
+  try {
+    await start(true);
+  } finally {
+    checking = false;
+    if (!root.hidden) root.style.visibility = '';
+  }
+}
 
 if (gallery) {
   // A frozen document must get a new authenticated listing before reappearing.
@@ -172,25 +210,17 @@ if (gallery) {
     else reloadGallery();
   });
 
-  // Clerk changes its existing client marker on sign-in. Like our own
-  // redirect hint, this can only request a check against the server.
-  function clerkMarker() {
-    try { return /(?:^|;\s*)__client_uat=([^;]*)/.exec(document.cookie)?.[1]; }
-    catch { return undefined; }
-  }
-  let client = clerkMarker();
   function checkRedirect() {
     try {
-      const previous = client;
-      client = clerkMarker();
-      if (previous !== client || notified()) start(true);
+      const signal = notifications();
+      if (signal.change || signal.client !== client) resume();
     } catch { /* A browser may deny cookie access. */ }
   }
   window.addEventListener('focus', checkRedirect);
   // A suspended tab can outlive a notification. Verify on return even
   // when the redirect never reached an app page in the other tab.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) start(true);
+    if (document.visibilityState === 'visible') return resume();
   });
   if (window.cookieStore) window.cookieStore.addEventListener('change', checkRedirect);
   else setInterval(checkRedirect, 2000);

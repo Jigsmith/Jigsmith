@@ -471,7 +471,11 @@ func TestLoginSignalsOpenGalleriesWithoutExposingTheSession(t *testing.T) {
 	assert.True(t, cookies[sessionCookieName].HttpOnly)
 	hint := cookies["jigsmith_gallery_recheck"]
 	require.NotNil(t, hint)
-	assert.Equal(t, "1", hint.Value)
+	assert.NotEmpty(t, hint.Value)
+	assert.NotEqual(t, cookies[sessionCookieName].Value, hint.Value)
+	next := httptest.NewRecorder()
+	ro.recheckGalleryLogin(next)
+	assert.NotEqual(t, hint.Value, cookiesFrom(next)[hint.Name].Value)
 	assert.True(t, hint.Secure)
 	assert.False(t, hint.HttpOnly)
 	assert.Empty(t, hint.Domain)

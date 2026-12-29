@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -402,11 +403,12 @@ func (ro *Router) startSession(w http.ResponseWriter, r *http.Request, user *sto
 }
 
 // A sign-in can redirect straight to a public share or a download, with
-// no app page to notify open galleries. Only this short-lived boolean is
-// readable by JS. It requests a session check and carries no authority.
+// no app page to notify open galleries. This short-lived, random marker
+// distinguishes successive changes while a check is in flight. It has
+// no connection to the user or session and carries no authority.
 func (ro *Router) recheckGalleryLogin(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
-		Name: "jigsmith_gallery_recheck", Value: "1", Path: "/", MaxAge: 60,
+		Name: "jigsmith_gallery_recheck", Value: rand.Text(), Path: "/", MaxAge: 60,
 		SameSite: http.SameSiteLaxMode, Secure: ro.cookieSecure(),
 	})
 }

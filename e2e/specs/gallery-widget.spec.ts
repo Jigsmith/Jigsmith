@@ -914,14 +914,113 @@ test('a returning gallery checks the login even after the notification expired',
     });
     expect((await checked).status()).toBe(204);
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', first!);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
     // Simulate a suspended tab missing the whole notification window.
     await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '__client_uat=1' }); });
     await login(context);
     await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    // Check synchronously in the same task, before the server can answer.
+    const visibility = await well.locator('.card-widget-snapshot').evaluate(node => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      return getComputedStyle(node).visibility;
+    });
+    expect(visibility).toBe('hidden');
     await expect(page.locator('html')).not.toHaveAttribute('data-picture-session', first!);
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
+  });
+
+test('an older session check cannot consume a second login during the check', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    const settings = await context.newPage();
+    const check = Promise.withResolvers<() => Promise<void>>();
+    await settings.route('**/gallery/session', async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(204);
+      check.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
+    await settings.goto('/settings', { waitUntil: 'domcontentloaded' });
+    const releaseCheck = await check.promise;
+    const first = await settings.locator('html').getAttribute('data-picture-session');
+    const held = Promise.withResolvers<() => Promise<void>>();
+    await page.route('**/search', async route => {
+      const response = await route.fetch();
+      expect(await response.text()).toContain(`data-picture-session="${first}"`);
+      held.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
+    const visiting = page.goto('/search', { waitUntil: 'commit' });
+    const releasePage = await held.promise;
+    // A public redirect may run no app scripts in the signing-in tab.
+    await login(context);
+    const current = (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
+    expect(current).toBeTruthy();
+    expect(current).not.toBe(first);
+    await releaseCheck();
+    await expect.poll(() => settings.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toContain(current);
+    await releasePage();
+    await visiting;
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await settings.close();
+  });
+
+test('a failed connection on return preserves the admitted gallery and retries online', { tag: '@picture' },
+  async ({ page, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    const picture = well.locator('.card-widget-snapshot');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const original = await picture.elementHandle();
+    const stored = await storedPicture(well);
+    await page.route('**/gallery/session', route => route.fulfill({ status: 503 }), { times: 1 });
+    const failed = page.waitForResponse(r => r.url().endsWith('/gallery/session'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect((await failed).status()).toBe(503);
+    await expect(picture).toBeVisible();
+    const retry = page.waitForResponse(r => r.url().endsWith('/gallery/session'));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    expect((await retry).status()).toBe(204);
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate((node, first) => node === first, original)).toBe(true);
+    expect(await storedPicture(well)).toEqual(stored);
+  });
+
+test('a hosted gallery renews an expired token on return without replacing its pictures', { tag: '@picture' },
+  async ({ page, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    const picture = well.locator('.card-widget-snapshot');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const original = await picture.elementHandle();
+    const stored = await storedPicture(well);
+    // Use the same test identity format as api.session.test.mjs. Only the
+    // client sees this value. The fixture's real cookie authorizes the HEAD.
+    await page.evaluate(() => {
+      const meta = document.createElement('meta');
+      meta.name = 'clerk-session-user';
+      meta.content = 'user_a';
+      document.head.append(meta);
+      const identity = btoa(JSON.stringify({ sub: meta.content, sid: 'sess_user_a' }));
+      const value = 'test.' + identity + '.test';
+      Object.defineProperty(document, 'cookie', { value: '__session=' + value });
+      Object.assign(window, { JigsmithClerk: { start: async () => ({
+        session: { getToken: async () => {
+          document.documentElement.dataset.renewed = 'true';
+          return value;
+        } },
+      }) } });
+    });
+    await page.route('**/gallery/session', route => route.fulfill({ status: 401 }), { times: 1 });
+    const renewed = page.waitForResponse(r => r.url().endsWith('/gallery/session') && r.status() === 204);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await renewed;
+    await expect(page.locator('html')).toHaveAttribute('data-renewed', 'true');
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate((node, first) => node === first, original)).toBe(true);
+    expect(await storedPicture(well)).toEqual(stored);
   });
 
 test('a login going straight to the public render origin retires the old gallery', { tag: '@picture' },
