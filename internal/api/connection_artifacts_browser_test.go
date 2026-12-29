@@ -15,6 +15,7 @@ import (
 )
 
 func TestConnectionArtifactPickerBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	account := enablePickerAccount(t, ro)
 	id := createArtifact(t, ro, map[string]any{"title": "Book club calendar", "body": "<h1>Books</h1>"})

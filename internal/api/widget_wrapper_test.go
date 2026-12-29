@@ -90,6 +90,7 @@ func TestRecipientWidgetRefreshRequiresTrustedFrame(t *testing.T) {
 }
 
 func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	ctx := context.Background()
 	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})

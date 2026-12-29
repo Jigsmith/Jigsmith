@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Jigsmith/internal/agent"
 )
 
 // A whole agent turn in platform mode, in process, against a real
@@ -96,22 +98,7 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe, _ := s.Subscribe()
-	defer unsubscribe()
-
-	var streamed []string
-	collected := make(chan struct{})
-	go func() {
-		defer close(collected)
-		for {
-			select {
-			case line := <-events:
-				streamed = append(streamed, string(line.Data))
-			case <-time.After(8 * time.Second):
-				return
-			}
-		}
-	}()
+	turn := collectTurn(s)
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
 		map[string]any{"message": "make the button green"})
@@ -119,7 +106,7 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 	waitForBody(t, r, id, func(b string) bool {
 		return strings.Contains(b, "#22a15c")
 	}, "the agent to finish a turn")
-	<-collected
+	streamed := <-turn
 
 	require.NotEmpty(t, streamed, "no events were broadcast, so nothing was checked")
 	stream := strings.Join(streamed, "\n")
@@ -164,22 +151,7 @@ func TestBYOKStreamStillNamesTheOwnersModel(t *testing.T) {
 	session := startSessionFor(t, r, id)
 	s := r.cfg.Agent.Get(defaultOwnerID, session)
 	require.NotNil(t, s)
-	events, unsubscribe, _ := s.Subscribe()
-	defer unsubscribe()
-
-	var streamed []string
-	collected := make(chan struct{})
-	go func() {
-		defer close(collected)
-		for {
-			select {
-			case line := <-events:
-				streamed = append(streamed, string(line.Data))
-			case <-time.After(8 * time.Second):
-				return
-			}
-		}
-	}()
+	turn := collectTurn(s)
 
 	w := doJSON(t, r, "POST", "/api/agent/sessions/"+session+"/prompt",
 		map[string]any{"message": "make the button green"})
@@ -187,7 +159,7 @@ func TestBYOKStreamStillNamesTheOwnersModel(t *testing.T) {
 	waitForBody(t, r, id, func(b string) bool {
 		return strings.Contains(b, "#22a15c")
 	}, "the agent to finish a turn")
-	<-collected
+	streamed := <-turn
 
 	assert.Contains(t, strings.Join(streamed, "\n"), "jigsmith-mock",
 		"BYOK must be unchanged: Pi still reports the key the owner entered")
@@ -204,6 +176,38 @@ func startSessionFor(t *testing.T, r *Router, artifactID string) string {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &session))
 	t.Cleanup(func() { r.cfg.Agent.Close(defaultOwnerID, session.ID) })
 	return session.ID
+}
+
+// collectTurn records what a session broadcasts from now on and delivers it once
+// the turn has settled and the stream has then stayed quiet for two seconds, so
+// an event that trails the settlement is still checked. A turn that never settles
+// is delivered after a long silence, for the caller's assertions to report.
+func collectTurn(s *agent.Session) <-chan []string {
+	events, unsubscribe, _ := s.Subscribe()
+	turn := make(chan []string, 1)
+	go func() {
+		defer unsubscribe()
+		var streamed []string
+		silence := 30 * time.Second
+		for {
+			select {
+			case line, open := <-events:
+				if !open { // Pi exited
+					turn <- streamed
+					return
+				}
+				streamed = append(streamed, string(line.Data))
+				var event struct{ Type string }
+				if json.Unmarshal(line.Data, &event) == nil && event.Type == "agent_settled" {
+					silence = 2 * time.Second
+				}
+			case <-time.After(silence):
+				turn <- streamed
+				return
+			}
+		}
+	}()
+	return turn
 }
 
 // waitForTranscript reads an artifact's kept conversation back through the API,

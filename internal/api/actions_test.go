@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -26,7 +27,23 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	limitParallelBrowsers()
 	os.Exit(m.Run())
+}
+
+// limitParallelBrowsers runs two parallel tests at a time unless -parallel says
+// otherwise. They are the browser tests, which mostly wait, but each has a
+// Chromium of its own: on a 4-core, 4 GB machine four at a time took longer than
+// two and used up its memory.
+func limitParallelBrowsers() {
+	flag.Parse()
+	chosen := false
+	flag.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "test.parallel" })
+	if !chosen {
+		if err := flag.Set("test.parallel", "2"); err != nil {
+			panic(err)
+		}
+	}
 }
 
 func testActionRunner(t *testing.T) *actionworker.Runner {

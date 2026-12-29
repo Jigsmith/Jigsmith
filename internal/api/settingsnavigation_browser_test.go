@@ -21,6 +21,7 @@ import (
 // alternates between the return destination and the index, drafts survive
 // moving around, and a wide screen keeps the index beside the section.
 func TestSettingsNavigationBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{390, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

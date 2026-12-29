@@ -92,6 +92,7 @@ func agentBrowserStream(router *Router, session string) (http.Handler, chan []by
 // themselves, and the person's own words are never treated as markup. The saved
 // half is TestTranscriptBrowserInModify below.
 func TestModifyMarkdownBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -183,6 +184,7 @@ func TestModifyMarkdownBrowser(t *testing.T) {
 // always had, and that none of it touches the live frame the person is working
 // in.
 func TestTranscriptBrowserInModify(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

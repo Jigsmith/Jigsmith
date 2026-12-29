@@ -15,6 +15,7 @@ import (
 )
 
 func TestGalleryFilterBrowser(t *testing.T) {
+	t.Parallel()
 	for _, phone := range []bool{true, false} {
 		name := "desktop"
 		if phone {

@@ -80,6 +80,7 @@ func TestConnectionChatChecksLinkAndSiteOnEntry(t *testing.T) {
 }
 
 func TestConnectionsToChatBrowser(t *testing.T) {
+	t.Parallel()
 	ro, id := newConnectionDirectory(t)
 	app := httptest.NewServer(ro)
 	defer app.Close()

@@ -68,6 +68,7 @@ func browserTab(t *testing.T, browser *chromium.Browser) context.Context {
 }
 
 func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}
@@ -165,6 +166,7 @@ func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
 // still learns of the change right away: the reload offer appears without a
 // poll, which an own-data artifact never had before.
 func TestAnArtifactThatDoesNotListenIsOfferedAReloadAtOnceBrowser(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("Chromium integration disabled in short test runs")
 	}

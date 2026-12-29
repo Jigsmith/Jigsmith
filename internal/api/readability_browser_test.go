@@ -19,6 +19,7 @@ import (
 // Use the shipped pages and computed colors: palette regressions can affect
 // labels on the ground, selected controls, or hover fills as well as cards.
 func TestReadabilityBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	for _, title := range []string{
 		"A long primary title that should fade on one line alongside card metadata controls",
@@ -155,6 +156,7 @@ const readabilityLayoutChecks = `(() => {
 // entry that would start one is not what this test is about — the layout is,
 // and the stylesheet keys it off exactly that attribute.
 func TestEnlargedFieldsBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	id := createTestArtifact(t, ro, "Enlarged fields")
 	ro.cfg.Agent = &agent.Manager{} // Presence only: the pill renders, no sidecar starts.

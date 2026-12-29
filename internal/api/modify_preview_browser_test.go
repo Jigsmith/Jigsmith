@@ -26,6 +26,7 @@ import (
 // real. In particular, a new tab would issue another detail request even if
 // the original page appeared unchanged.
 func TestModifyPreviewRefreshBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	t.Run("desktop", func(t *testing.T) {

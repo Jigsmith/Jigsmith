@@ -24,6 +24,7 @@ import (
 // alone is scripted. In particular the request and decision are not inserted
 // into the DOM by the test, and the embedded artifact is served separately.
 func TestModifyPermissionBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	ro := h.router
 	id := createArtifact(t, ro, map[string]any{
@@ -305,6 +306,7 @@ func permissionFixture(page connectionBrowser, action string) string {
 // The owner can approve the saved version before the preview switches to it.
 // The old frame must not receive that grant. The new one must see it on first use.
 func TestModifyPermissionAfterEditBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	ro := h.router
 	id := createArtifact(t, ro, map[string]any{
@@ -378,6 +380,7 @@ func TestModifyPermissionAfterEditBrowser(t *testing.T) {
 // A permission changes policy, not the user's draft. Exercise an actual
 // request through the still-running frame and a local TLS fixture.
 func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	ro := h.router
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

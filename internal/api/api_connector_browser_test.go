@@ -22,6 +22,7 @@ import (
 )
 
 func TestAPIConnectorApprovalBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	h.router.cfg.AppOrigin = app.URL
@@ -101,6 +102,7 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 // Continue must use the current revision and send the saved outcome without
 // another credential field, approval or decline.
 func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	session, artifact, requestID, _, unsubscribe := askMockAPIConnector(t, h)
 	defer unsubscribe()

@@ -23,6 +23,7 @@ import (
 )
 
 func TestNewPageChooserBrowser(t *testing.T) {
+	t.Parallel()
 	r := newTestRouter(t)
 	// An agent-capable instance: these tests drive the brief, and Build is the
 	// control a server without an agent deliberately turns off (Exh-xj41).
@@ -110,6 +111,7 @@ func TestNewPageChooserBrowser(t *testing.T) {
 }
 
 func TestNewPageModeSwitchBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{390, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			r := newTestRouter(t)

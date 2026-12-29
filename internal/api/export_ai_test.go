@@ -208,6 +208,7 @@ func (l *requestLog) requests() []string {
 }
 
 func TestHTMLExportDisablesAIBrowser(t *testing.T) {
+	t.Parallel()
 	ro, id := newAIExportRouter(t)
 	w := exportGet(t, ro, id)
 	require.Equal(t, http.StatusOK, w.Code)
@@ -232,6 +233,7 @@ func TestHTMLExportDisablesAIBrowser(t *testing.T) {
 }
 
 func TestRelayBundleExportDisablesAIBrowser(t *testing.T) {
+	t.Parallel()
 	ro, id := newAIExportRouter(t)
 	w := doJSON(t, ro, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil)
 	require.Equal(t, http.StatusOK, w.Code)
@@ -258,6 +260,7 @@ func TestRelayBundleExportDisablesAIBrowser(t *testing.T) {
 }
 
 func TestTriageExampleExportsDisableAIBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ro, _ := newAIExportRouter(t)

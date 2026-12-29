@@ -32,6 +32,7 @@ func awaitLoginStyled(t *testing.T, ctx context.Context) {
 }
 
 func TestLoginDescentBrowser(t *testing.T) {
+	t.Parallel()
 	for _, motion := range []string{"no-preference", "reduce"} {
 		t.Run(motion, func(t *testing.T) {
 			ro, _ := newLocalLoginRouter(t)
@@ -135,6 +136,7 @@ func TestLoginDescentBrowser(t *testing.T) {
 // If the layers cannot be had in time, the page stays on the static composite
 // and never starts the animation.
 func TestLoginDescentSkippedWhenLayersAreLate(t *testing.T) {
+	t.Parallel()
 	ro, _ := newLocalLoginRouter(t)
 	// Hold the sky until the page has made its fallback decision.
 	releaseSky := make(chan struct{})
@@ -178,6 +180,7 @@ func TestLoginDescentSkippedWhenLayersAreLate(t *testing.T) {
 // Reduced motion switched on mid-run cancels the descent for good: the layers
 // go, the composite is shown, and switching back does not restart anything.
 func TestLoginDescentCancelledByReducedMotionMidRun(t *testing.T) {
+	t.Parallel()
 	ro, _ := newLocalLoginRouter(t)
 	app := httptest.NewServer(ro)
 	defer app.Close()

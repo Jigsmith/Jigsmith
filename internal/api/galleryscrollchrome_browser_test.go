@@ -23,6 +23,7 @@ import (
 // scroll-chrome.test.mjs; this covers what only a browser shows: where the bars
 // end up, focus, a space switch replacing the tabs, and desktop ignoring it.
 func TestGalleryPhoneChromeBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())

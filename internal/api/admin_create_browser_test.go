@@ -18,6 +18,7 @@ import (
 // An account request that gets no answer has to end: the page says the outcome
 // is unknown, offers the account list and lets the admin try again.
 func TestAdminCreateAccountOfflineBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			in := newAdminInstance(t)
@@ -90,6 +91,7 @@ func TestAdminCreateAccountOfflineBrowser(t *testing.T) {
 // Enter in either text field of the new account form creates the account, and
 // a repeat while that request is still out sends nothing.
 func TestAdminCreateAccountEnterBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		for _, field := range []string{"new-username", "new-password"} {
 			t.Run(fmt.Sprintf("%d/%s", width, field), func(t *testing.T) {

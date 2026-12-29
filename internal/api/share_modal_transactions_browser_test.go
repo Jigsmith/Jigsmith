@@ -10,6 +10,7 @@ import (
 )
 
 func TestShareModalTransactionsBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	seedLocalAccount(t, ro, "alice")
 	id := createTestArtifact(t, ro, "Sharing transactions")

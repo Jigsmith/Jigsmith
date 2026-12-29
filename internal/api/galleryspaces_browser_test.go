@@ -21,6 +21,7 @@ import (
 )
 
 func TestGallerySpacesBrowser(t *testing.T) {
+	t.Parallel()
 	for _, viewport := range []struct {
 		name          string
 		width, height int64
@@ -124,6 +125,7 @@ func TestGallerySpacesBrowser(t *testing.T) {
 // The zero-count destinations use the same htmx navigation and read-only
 // boundary as populated spaces, including after the final grant is revoked.
 func TestGalleryEmptyPresentationBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	require.NoError(t, ro.cfg.Store.CreateTag(t.Context(), &store.Tag{ID: "empty-presentation", OwnerID: defaultOwnerID, Name: "Empty", Color: "#377a64"}))
 	app := httptest.NewServer(ro)
@@ -173,6 +175,7 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 }
 
 func TestGalleryEmptySpacesBrowser(t *testing.T) {
+	t.Parallel()
 	in := newTwoOwnerInstance(t)
 	app := httptest.NewServer(in.ro)
 	defer app.Close()

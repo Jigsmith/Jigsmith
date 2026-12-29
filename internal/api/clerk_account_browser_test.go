@@ -22,6 +22,7 @@ import (
 )
 
 func TestClerkLoginFitsAfterProviderCardGrows(t *testing.T) {
+	t.Parallel()
 	t.Run("default", func(t *testing.T) { testClerkLoginFit(t, false) })
 	t.Run("iOS toolbar", func(t *testing.T) { testClerkLoginFit(t, true) })
 }
@@ -100,6 +101,7 @@ func testClerkLoginFit(t *testing.T, iosLayout bool) {
 // Stub only the provider UI boundary. Use the real Settings page, authenticated
 // routes, Stimulus, and deletion to exercise the single account-menu entry point.
 func TestClerkAccountBrowser(t *testing.T) {
+	t.Parallel()
 	t.Run("complete", func(t *testing.T) { testClerkAccountBrowser(t, false) })
 	t.Run("provider retry", func(t *testing.T) { testClerkAccountBrowser(t, true) })
 }

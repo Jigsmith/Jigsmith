@@ -21,6 +21,7 @@ import (
 // Reload into a settled session long enough to overflow, then send from
 // partway up the transcript. Only the Pi subprocess is scripted.
 func TestAgentConversationScrollBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	r := newTestRouter(t)

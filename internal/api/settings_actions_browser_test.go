@@ -16,6 +16,7 @@ import (
 // S3: ticking an Actions grant, then saving source with no actions:
 // the pending choice is dropped (said once) and the page goes clean.
 func TestActionsPendingDroppedWhenManifestGoesBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 
@@ -64,6 +65,7 @@ func TestActionsPendingDroppedWhenManifestGoesBrowser(t *testing.T) {
 // protection arriving from elsewhere shows the server value, keeps
 // Discard, and never presents a draft as saved.
 func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id,
@@ -155,6 +157,7 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 // unsaved work), no stale running notice in the header. The refusal
 // here is a definite 400: a 5xx is not a refusal (see the next test).
 func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	tab, appURL := settingsTab(t, r)
@@ -190,6 +193,7 @@ func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
 // stay unresolved, Apply is held, Retry offers a re-read, and unticking
 // afterwards is still unsaved work against the landed state.
 func TestApproval503AfterCommitKeepsAccessUnresolvedBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	tab, appURL := settingsTab(t, r)
@@ -242,6 +246,7 @@ func TestApproval503AfterCommitKeepsAccessUnresolvedBrowser(t *testing.T) {
 // and after a successful approval PUT the saved data is protected at
 // once. A delayed success lands normally. The server is the proof.
 func TestActionsRefreshFailureKeepsLastKnownPolicyBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	// One tab per sub-case: a tab's context is time-boxed, and nine
 	// sub-cases on one tab would outlive it.
@@ -357,6 +362,7 @@ func TestActionsRefreshFailureKeepsLastKnownPolicyBrowser(t *testing.T) {
 // B4+B8: a single vanished grant is noticed beside the Actions
 // heading, and the notice clears on the next navigation.
 func TestVanishedGrantNoticeBesideHeadingBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	r.cfg.MCPURL = "https://agents.example.test/mcp"
@@ -391,6 +397,7 @@ func TestVanishedGrantNoticeBesideHeadingBrowser(t *testing.T) {
 // Rule 2: approve, fail the refresh, untick Modify — the untick is unsaved
 // work that survives Retry and applies once the owner presses the button.
 func TestActionsApprovalLostRevocationBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"demo": `"v"`}, true))
@@ -432,6 +439,7 @@ func TestActionsApprovalLostRevocationBrowser(t *testing.T) {
 // offers the re-read Retry, never a re-PUT: the server really holds
 // the ticked choice, and the re-read settles against it.
 func TestActionsLostApprovalResponseBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	tab, appURL := settingsTab(t, r)
@@ -461,6 +469,7 @@ func TestActionsLostApprovalResponseBrowser(t *testing.T) {
 }
 
 func TestAccessChoicesPerControlBrowser(t *testing.T) {
+	t.Parallel()
 	grantBox := func(id string) string {
 		return `#actions-panel input[name="grant"][value="` + id + `"]`
 	}
@@ -625,6 +634,7 @@ func TestAccessChoicesPerControlBrowser(t *testing.T) {
 // A delayed policy refresh must land before the protection report,
 // and discarding the protected draft withdraws the notice everywhere.
 func TestDelayedPolicyRefreshThenDiscardBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"CONFIRMED"`}, true))
@@ -653,6 +663,7 @@ func TestDelayedPolicyRefreshThenDiscardBrowser(t *testing.T) {
 // A policy refresh held past the 10s timeout is aborted for real and
 // offers Retry; the late answer lands nothing and repeats nothing.
 func TestPolicyRefreshTimeoutAbortsBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	tab, appURL := settingsTab(t, r)

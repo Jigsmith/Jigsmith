@@ -17,6 +17,7 @@ import (
 // first-use memory are shared, so this follows one of each through Chromium.
 
 func TestModifyHelpTipsBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390, 320} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
@@ -86,6 +87,7 @@ func TestModifyHelpTipsBrowser(t *testing.T) {
 }
 
 func TestEditHelpTipsBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390, 320} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

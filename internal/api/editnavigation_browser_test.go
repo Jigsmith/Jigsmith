@@ -17,6 +17,7 @@ import (
 )
 
 func TestEditNavigationBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
@@ -168,6 +169,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 }
 
 func TestEditNavigationPermissionSavesBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

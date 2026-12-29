@@ -17,6 +17,7 @@ import (
 )
 
 func TestModifyHistoryLatestIntentBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())

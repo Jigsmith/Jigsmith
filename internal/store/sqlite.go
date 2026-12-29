@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -105,7 +106,14 @@ func openReads(path string) (*sql.DB, error) {
 	return reads, nil
 }
 
+// migrating lets one database migrate at a time. Goose keeps its settings and
+// its registered Go migrations in package variables, and rewrites both on every
+// run, so stores opened at once would race on them.
+var migrating sync.Mutex
+
 func (s *SQLiteStore) migrate() error {
+	migrating.Lock()
+	defer migrating.Unlock()
 	// Three databases exist in the wild whose ledger disagrees with this
 	// repo's numbering; migration_repair.go says which and why. All of it is a
 	// no-op on a database with no such history — nothing below defines schema.

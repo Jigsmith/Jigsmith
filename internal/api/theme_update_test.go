@@ -80,6 +80,7 @@ func TestThemeUpdateGrantOnlyEditsBoundSource(t *testing.T) {
 }
 
 func TestThemeUpdateBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	t.Cleanup(app.Close)
@@ -104,6 +105,7 @@ func TestThemeUpdateBrowser(t *testing.T) {
 
 // Even a successful agent turn can end without a usable theme marker.
 func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	t.Cleanup(app.Close)
@@ -141,6 +143,7 @@ func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
 // The job outlives the page: another tab, or the same person coming back,
 // follows it to its result instead of starting a second one.
 func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	step, finish := holdModel(t, h)
 	app := httptest.NewServer(h.router)
@@ -221,6 +224,7 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 // A controller taken out of the page loses its stream. Put back, it asks the
 // server rather than claiming the agent is still at work.
 func TestThemeUpdateReconnectBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	_, finish := holdModel(t, h)
 	app := httptest.NewServer(h.router)
@@ -240,6 +244,7 @@ func TestThemeUpdateReconnectBrowser(t *testing.T) {
 // The server can accept a job whose answer never arrives. The page follows it
 // instead of offering Update again.
 func TestThemeUpdateLostAnswerBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	_, finish := holdModel(t, h)
 	app := httptest.NewServer(h.router)
@@ -276,6 +281,7 @@ func TestThemeUpdateLostAnswerBrowser(t *testing.T) {
 // A connection that keeps dropping, or a server that cannot be reached, must
 // neither retry forever nor offer Update while the job may still be running.
 func TestThemeUpdateLostContactBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	_, finish := holdModel(t, h)
 	app := httptest.NewServer(h.router)

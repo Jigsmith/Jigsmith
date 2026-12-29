@@ -21,6 +21,7 @@ import (
 // its waiting tool, on desktop and in the phone's scrollable chat pane. The
 // conversation lives on the artifact page's Modify surface (Exh-xj41).
 func TestAgentQuestionsBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -208,6 +209,7 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 // Start in a fresh document with no original tab, no saved turn and no live
 // process. History must be sufficient to answer and finish the same request.
 func TestContinueIdleQuestionFromHistory(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	id := createArtifact(t, h.router, map[string]any{"title": "Meal planner", "body": counterBody})
 	session := startSessionFor(t, h.router, id)

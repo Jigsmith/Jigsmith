@@ -17,6 +17,7 @@ import (
 // The missing-key notice shares a stack that takes clicks only while it shows
 // something, so hiding it has to give the artifact its clicks back (Exh-z0gc).
 func TestModifyKeyNoticeBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	r := newTestRouter(t)

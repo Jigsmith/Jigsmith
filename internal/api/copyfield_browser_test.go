@@ -21,6 +21,7 @@ import (
 )
 
 func TestCopyFieldBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -167,6 +168,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 // Exercise consumers in their actual pages: token values are browser-only,
 // and sharing fields reconnect after the real htmx link replacement.
 func TestCopyFieldTokenBrowser(t *testing.T) {
+	t.Parallel()
 	ro := newTestRouter(t)
 	ro.cfg.MCPURL = "https://agents.example.test/mcp"
 	app := httptest.NewServer(ro)
@@ -184,6 +186,7 @@ func TestCopyFieldTokenBrowser(t *testing.T) {
 }
 
 func TestShareCopyFieldsBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 320} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)

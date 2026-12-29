@@ -61,6 +61,7 @@ func scriptCalendarSuggestion(h *piHarness, departed <-chan struct{}) {
 }
 
 func TestAgentConnectionSuggestionBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	ro := h.router
 	enableCalendarConnections(ro)

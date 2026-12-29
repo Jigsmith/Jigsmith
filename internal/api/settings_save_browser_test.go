@@ -17,6 +17,7 @@ import (
 // deletion behind it must never reach the server, the header carries the
 // one report, and focus lands in the failing section.
 func TestHeaderSaveStopsAtFirstFailureBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{
 		"title": "Round trip", "body": "<html><body><p>one</p></body></html>",
@@ -71,6 +72,7 @@ func TestHeaderSaveStopsAtFirstFailureBrowser(t *testing.T) {
 // a Home failure stops the run (nothing after it is written) and the
 // retry then lands everything.
 func TestSaveOrderHomeBeforeArtifactBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{
 		"title": "Order", "body": "<html><body><p>source v1</p></body></html>",
@@ -127,6 +129,7 @@ func TestSaveOrderHomeBeforeArtifactBrowser(t *testing.T) {
 // A1, continued: a first layout and a compatibility tick each save
 // together with a source edit in the same header Save.
 func TestSaveOrderFirstLayoutAndCompatTickBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 
 	// First layout + source edit.
@@ -183,6 +186,7 @@ func TestSaveOrderFirstLayoutAndCompatTickBrowser(t *testing.T) {
 
 // B9: a failed block reset stands alone in the header.
 func TestFailedBlockResetStandsAloneBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Block reset", "body": "<html><body>hi</body></html>"})
 	require.NoError(t, r.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id,
@@ -207,6 +211,7 @@ func TestFailedBlockResetStandsAloneBrowser(t *testing.T) {
 }
 
 func TestHomeCombinedSaveLeaveAndConfirmBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Combined leave", "body": "<html><body>c1</body></html>"})
 	putHomeWidget(t, r, id)
@@ -241,6 +246,7 @@ func TestHomeCombinedSaveLeaveAndConfirmBrowser(t *testing.T) {
 
 // Rule 4: a failed restore outranks an older save issue in the header.
 func TestRestoreFailureOutranksOlderSaveIssueBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Masked restore", "body": "<html><body>m1</body></html>"})
 	require.Equal(t, 200, doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body>m2</body></html>"}).Code)
@@ -271,6 +277,7 @@ func TestRestoreFailureOutranksOlderSaveIssueBrowser(t *testing.T) {
 // replaces the conflict as the one report (in the header under a
 // shared Save, not repeated beside the rows).
 func TestProtectionArrivalReplacesSaveFailureBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
 	require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"CONFIRMED"`}, true))
@@ -294,6 +301,7 @@ func TestProtectionArrivalReplacesSaveFailureBrowser(t *testing.T) {
 
 // Rule 5: with no agent, the server's explanation survives widget load.
 func TestUnavailableAgentNoteStandsBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	empty := createArtifact(t, r, map[string]any{"title": "No agent empty", "body": "<html><body>hi</body></html>"})
 	existing := createArtifact(t, r, map[string]any{"title": "No agent existing", "body": "<html><body>hi</body></html>"})
@@ -318,6 +326,7 @@ func TestUnavailableAgentNoteStandsBrowser(t *testing.T) {
 // footprint) must survive it: only a save that concerned the
 // source may replace the pending warnings.
 func TestTitleSaveKeepsPendingSourceReviewBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{320, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			r, _ := newScopedTestRouter(t)
@@ -341,6 +350,7 @@ func TestTitleSaveKeepsPendingSourceReviewBrowser(t *testing.T) {
 // A held Home read-back belongs to the artifact save: the header stays
 // Saving and Save and leave waits for it, then still leaves.
 func TestHeldReadbackBlocksSavedAndLeaveBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Held readback", "body": "<html><body>s1</body></html>"})
 	putHomeWidget(t, r, id)
@@ -367,6 +377,7 @@ func TestHeldReadbackBlocksSavedAndLeaveBrowser(t *testing.T) {
 // A running theme job outranks "Not supported" in the index row from
 // the moment it starts.
 func TestRunningThemeJobInIndexRowBrowser(t *testing.T) {
+	t.Parallel()
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
 	t.Cleanup(app.Close)
@@ -404,6 +415,7 @@ func TestRunningThemeJobInIndexRowBrowser(t *testing.T) {
 // save writes nothing, the draft stays, and the server keeps the
 // new source without the grant.
 func TestPermissionSaveFencedByReviewedSourceBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Fenced", "body": "<html><body><p>reviewed</p></body></html>"})
 	tab, appURL := settingsTab(t, r)
@@ -430,6 +442,7 @@ func TestPermissionSaveFencedByReviewedSourceBrowser(t *testing.T) {
 // made before the approval: the server ends with the confirmed
 // list, and the page stays unsaved with the removal and addition.
 func TestApproveOriginsKeepsPendingPermissionsEditsBrowser(t *testing.T) {
+	t.Parallel()
 	r, _ := newScopedTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Approve keeps", "body": "<html><body><p>plain</p></body></html>"})
 	granted := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"network_allowlist": []string{"https://a.example.com"}})
@@ -466,6 +479,7 @@ func TestApproveOriginsKeepsPendingPermissionsEditsBrowser(t *testing.T) {
 // not read as Saved after Continue: the next Save reads first and
 // sends the draft, removing the landed site from the server list.
 func TestLandedLostApprovalContinueThenSaveBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{320, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			r, _ := newScopedTestRouter(t)

@@ -17,6 +17,7 @@ import (
 )
 
 func TestMobileConsentBrowser(t *testing.T) {
+	t.Parallel()
 	in := newTwoOwnerInstance(t)
 	in.ro.cfg.AppOrigin = "https://jigsmith.example.org"
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +53,7 @@ func TestMobileConsentBrowser(t *testing.T) {
 // Check the real clickable boxes, not just their glyphs. A click near an edge
 // must open the intended control rather than the card's delegated navigation.
 func TestMobileTargetsBrowser(t *testing.T) {
+	t.Parallel()
 	in := newProfileInstance(t, "targets-admin", "targets@example.test")
 	seedGalleryFilters(t, in.ro, in.user.ID)
 	id := createArtifact(t, in.ro, map[string]any{"title": "A long title that must leave room for independent card actions", "body": "<!doctype html><h1>Targets</h1>"})

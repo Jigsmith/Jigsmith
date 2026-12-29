@@ -109,6 +109,7 @@ const clerkPlaceholderGeometry = `(() => [...document.querySelectorAll(
  box:el.getBoundingClientRect().toJSON()})))()`
 
 func TestClerkPlaceholderBrowser(t *testing.T) {
+	t.Parallel()
 	app := clerkPlaceholderApp(t)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
@@ -176,6 +177,7 @@ func TestClerkPlaceholderBrowser(t *testing.T) {
 }
 
 func TestClerkPlaceholderFailureBrowser(t *testing.T) {
+	t.Parallel()
 	app := clerkPlaceholderApp(t)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
@@ -252,6 +254,7 @@ func TestClerkPlaceholderFailureBrowser(t *testing.T) {
 }
 
 func TestClerkPlaceholderReconnectBrowser(t *testing.T) {
+	t.Parallel()
 	app := clerkPlaceholderApp(t)
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)

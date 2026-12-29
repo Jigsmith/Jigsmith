@@ -19,6 +19,7 @@ import (
 // generic `:is(button, a, textarea, [tabindex]):focus-visible` rule used to
 // reach the textarea and cut a hard rectangle across the 24px-radius field.
 func TestModifyComposerFocusRingBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())

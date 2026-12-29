@@ -96,6 +96,7 @@ func TestInlineSVGRefusesWhatItCannotInline(t *testing.T) {
 // probes either side of every step; the live pass watches it run for real.
 // Both places run on Modify's real templates and stylesheets.
 func TestBoilingIndicatorBrowser(t *testing.T) {
+	t.Parallel()
 	conversation, err := renderPage(messages.EnglishUS, "modifyConversation", detailPageData{ID: "boil-artifact"})
 	require.NoError(t, err)
 	notice, err := renderPage(messages.EnglishUS, "modifyNotice", nil)

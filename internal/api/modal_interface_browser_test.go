@@ -13,6 +13,7 @@ import (
 // Exercise the same handle features import, with actual native dialogs and the
 // registered Stimulus lifecycle. No application/controller internals are used.
 func TestModalInterfaceBrowser(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {

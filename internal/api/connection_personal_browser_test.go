@@ -75,6 +75,7 @@ func followConnectionStep(t *testing.T, ctx context.Context, selector string) {
 // A saved account can use the same sign-in method as a completely different
 // service. Check the path from that choice through new account setup and review.
 func TestCustomConnectionSuggestionBrowser(t *testing.T) {
+	t.Parallel()
 	ro, _, existing := newPersonalConnectionsFixture(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Events", "body": "<h1>Next up</h1>"})
 	st := ro.cfg.Store.(*store.SQLiteStore)
@@ -123,6 +124,7 @@ func TestCustomConnectionSuggestionBrowser(t *testing.T) {
 }
 
 func TestPersonalConnectionsBrowser(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro, id, connectionID := newPersonalConnectionsFixture(t)

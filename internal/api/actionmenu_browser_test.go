@@ -22,6 +22,7 @@ import (
 // event propagation. Run the actual partial, vendored Stimulus, and htmx in the
 // same Chromium test infrastructure already used by other browser consumers.
 func TestActionMenuBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
@@ -178,6 +179,7 @@ for (const name of ['example:duplicate', 'example:rename', 'example:sort']) {
 }
 
 func TestGalleryActionMenuDuplicationBrowser(t *testing.T) {
+	t.Parallel()
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, cancel, err := browser.Tab(context.Background())
