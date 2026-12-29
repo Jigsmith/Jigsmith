@@ -112,8 +112,11 @@ live frame across use and Modify. Keep [app controls](artifact-bar.md#8a-as-buil
 the host. [Gallery glances](widgets.md#what-a-widget-is) use isolated SVG
 images for supported static HTML. Other glances first run in read-only frames
 on the render origin. The gallery can replace a compatible frame with a
-picture for the current visit. Reuse requires a fresh access check. Pulling
-down on a phone or reloading the page fetches current values.
+picture for the current visit. Reuse requires a fresh access check. On a
+new visit the authenticated listing can unlock an encrypted picture from
+the same login for up to seven days. It covers the card while the normal
+sandbox fetches current values. Pulling down on a phone clears the pictures
+and reloads the current search.
 
 ### 3.6 Optional services
 

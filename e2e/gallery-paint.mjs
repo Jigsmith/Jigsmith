@@ -18,7 +18,7 @@ const reusable = mode !== 'legacy' && mode !== 'fragment';
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
 const navigation = process.env.GALLERY_NAVIGATION || 'independent';
-assert(['independent', 'repeat', 'return', 'scroll'].includes(navigation));
+assert(['independent', 'warm', 'repeat', 'return', 'scroll'].includes(navigation));
 const scrollBack = navigation === 'scroll';
 const revisit = navigation === 'return' || scrollBack;
 const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800) };
@@ -57,7 +57,7 @@ async function fixture(name, port) {
   });
   const context = await browser.newContext({ viewport, timezoneId: 'UTC' });
   const ids = [];
-  const subject = { name, origin, api, ids, context, times: [], paints: [] };
+  const subject = { name, origin, api, ids, context, times: [], updates: [], paints: [] };
   fixtures.push(subject);
   const login = await context.request.post(origin + '/auth/local', {
     form: { username: 'admin', password: 'changeme', next: '/' },
@@ -94,12 +94,13 @@ async function fixture(name, port) {
     // Measure only the gallery and leave guest frame timing untouched.
     if (window !== window.top) return;
     window.measureGallery = (start = 0) => new Promise(resolve => {
+      let firstScreen;
       async function check() {
         const wells = [...document.querySelectorAll('[data-gallery-widget]')];
         const visible = wells.filter(w => w.getBoundingClientRect().top < innerHeight);
         if (wells.length === 24 && visible.length && visible.every(w => {
           const image = w.querySelector('img.card-widget-image');
-          return image ? image.complete && image.naturalWidth > 0 : w.querySelector('.widget-ready');
+          return image ? image.complete && image.naturalWidth > 0 : w.querySelector('.widget-ready, .card-widget-previous');
         })) {
           const images = visible.flatMap(w => [...w.querySelectorAll('img.card-widget-image')]);
           try {
@@ -107,12 +108,19 @@ async function fixture(name, port) {
           } catch {
             return resolve({ error: 'glance image failed to decode' });
           }
-          // One more animation frame allows a paint after the last ready tile.
-          requestAnimationFrame(() => resolve({
-            ms: Math.round(performance.now() - start), visible: visible.length,
-            images: images.length,
-            ...(start ? { snapshots: visible.filter(w => w.querySelector('.card-widget-snapshot')).length } : {}),
-          }));
+          // Credit a previous picture for paint only. Keep measuring through
+          // its replacement, including when every frame has reported health.
+          const previous = visible.filter(w => w.querySelector('.card-widget-previous')).length;
+          requestAnimationFrame(() => {
+            const elapsed = Math.round(performance.now() - start);
+            firstScreen ??= { ms: elapsed, previous };
+            if (previous && elapsed < 10000) return check();
+            if (previous) return resolve({ error: 'previous pictures were never replaced' });
+            resolve({
+              ...firstScreen, updated: elapsed, visible: visible.length, images: images.length,
+              ...(start ? { snapshots: visible.filter(w => w.querySelector('.card-widget-snapshot')).length } : {}),
+            });
+          });
         } else if (performance.now() - start > 10000) resolve({ error: 'missing or failed previews' });
         else requestAnimationFrame(check);
       }
@@ -122,17 +130,19 @@ async function fixture(name, port) {
   });
 }
 
+async function waitForPictures(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
+    .filter(w => w.getBoundingClientRect().top < innerHeight)
+    .every(w => w.querySelector('.card-widget-snapshot, img')));
+}
+
 // Fully unmount the cards, then time a return through a fresh listing or
 // individual viewport checks. Count only requests for the visible cards.
 async function measureReturn(page, name) {
   await page.waitForLoadState('load');
   const initial = await page.evaluateHandle(() => document);
   const canReuse = name === 'candidate' && reusable;
-  if (canReuse) {
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
-      .filter(w => w.getBoundingClientRect().top < innerHeight)
-      .every(w => w.querySelector('canvas, img')));
-  }
+  if (canReuse) await waitForPictures(page);
   if (scrollBack) {
     await page.evaluate(() => {
       document.body.style.minHeight = (document.body.scrollHeight + innerHeight + 900) + 'px';
@@ -193,7 +203,7 @@ try {
   let visibleCount;
   for (let i = 0; i <= runs; i++) {
     for (const subject of i % 2 ? fixtures : fixtures.toReversed()) {
-      const { name, context, origin, times, paints } = subject;
+      const { name, context, origin, times, updates, paints } = subject;
       // Keep the authenticated session and resource cache warm in both modes.
       // Independent visits discard the old renderer. Repeat visits deliberately
       // keep it alive to expose the cost of rapid successive navigations.
@@ -216,13 +226,26 @@ try {
         result.fcp = await fcp.jsonValue();
         await fcp.dispose();
         result.ms = Math.max(result.ms, result.fcp);
+        result.updated = Math.max(result.updated, result.fcp);
       }
       console.log(name, i || 'warmup', result);
       if (i) {
         times.push(result.ms);
+        updates.push(result.updated);
         if (!revisit) paints.push(result.fcp);
       } else if (process.env.SCREENSHOTS) {
         await page.screenshot({ path: process.env.SCREENSHOTS + '/' + name + '-' + mode + '.png' });
+      }
+      if (navigation === 'warm') {
+        // Let the asynchronously encoded pictures commit outside the sample.
+        if (name === 'candidate' && reusable) await waitForPictures(page);
+        await page.waitForTimeout(250);
+      } else if (navigation === 'independent') {
+        // Keep HTTP resources and the login warm, but start without pictures.
+        await page.goto('about:blank');
+        const session = await context.newCDPSession(page);
+        await session.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb,local_storage' });
+        await session.detach();
       }
       if (navigation === 'repeat') {
         await page.goto('about:blank');
@@ -233,9 +256,9 @@ try {
     }
   }
   const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  for (const { name, times, paints } of fixtures) {
+  for (const { name, times, updates, paints } of fixtures) {
     console.log(browser.version(), gallery, navigation, mode, name, 'median ms', median(times),
-      ...(revisit ? [] : ['shell FCP', median(paints)]));
+      ...(revisit ? [] : ['updated', median(updates), 'shell FCP', median(paints)]));
   }
 } finally {
   await browser.close();

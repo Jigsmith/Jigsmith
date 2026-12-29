@@ -245,7 +245,7 @@
      templates stay inert until the card approaches the viewport. Mark
      images lazy too so Firefox's preload scanner skips distant cards.
      Data: widgetView. */}}
-{{define "cardWidget"}}<div class="card-widget{{if and .URL (not .ReloadURL)}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget hx-get="{{.ReloadURL}}"{{if .PreviewID}} data-widget-key="{{.PreviewID}}"{{end}} hx-trigger="jigsmith:widget-refresh" hx-swap="outerHTML"{{end}}>
+{{define "cardWidget"}}<div class="card-widget{{if and .URL (not .ReloadURL)}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget hx-get="{{.ReloadURL}}"{{if .PreviewID}} data-widget-key="{{.PreviewID}}"{{end}}{{if .PictureKey}} data-picture-key="{{.PictureKey}}"{{end}} hx-trigger="jigsmith:widget-refresh" hx-swap="outerHTML"{{end}}>
   <div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>
   {{if .ReloadURL}}<template data-widget-preview>{{end}}
   {{if .Image}}<img class="card-widget-image" src="{{.URL}}" decoding="async" loading="lazy" fetchpriority="low" referrerpolicy="origin" draggable="false" alt="{{msg "templates.partials.widgetTitle" "title" .Title}}">

@@ -33,8 +33,9 @@ Each has its own revision. Editing or removing one leaves the other in place.
   Select the card to open the artifact.
 - **Refresh.** On a phone, pull down from the top of the gallery and release
   when prompted. The gallery reloads the first page with the current search
-  and filters and clears the pictures for other spaces. On any device, you
-  can also reload the page in your browser.
+  and filters and clears the pictures for all spaces. A browser reload also
+  fetches current data. It can briefly show a picture from an earlier visit
+  while the glance loads.
 - **Permissions.** A glance inherits the artifact’s network settings. It
   runs in an opaque-origin sandbox without download, clipboard, file picker
   or element picker bridges. Its `Permissions-Policy` denies camera,
@@ -132,12 +133,25 @@ original frame. If a layout is unsupported, capture fails or the browser
 cannot transfer the picture, the working frame stays visible.
 
 A visit lasts for the current gallery document. Scrolling, filtering and
-switching between gallery spaces can reuse pictures. A new document or a
-manual refresh starts over. A change in card size, display scale, color
-scheme or forced colors invalidates the affected bitmap. The gallery keeps
-at most 256 detached pictures, with a budget of 16 megapixels. Older cards
-render again after eviction. Nothing is written to persistent browser storage
-or sent back to the server.
+switching between gallery spaces can reuse pictures. A change in card size,
+display scale, color scheme or forced colors invalidates the affected bitmap.
+The gallery keeps at most 256 detached pictures in memory, with a budget of
+16 megapixels. Older cards render again after eviction.
+
+During a login the browser can also keep encrypted pictures for up to
+seven days. On a new visit the server first checks access to each card.
+Only a matching picture can appear while the regular sandbox loads the
+latest data. A previous picture disappears on completion, failure or
+timeout. It never becomes the new picture. Pulling to refresh clears
+both stores and skips the previous picture. Signing out or switching
+accounts retires the saved pictures. A resize that requires a fresh frame
+can leave the next visit without a matching picture. Only gallery listings
+can supply keys for new captures.
+
+This optimization requires a secure browser context with Web Crypto and
+IndexedDB. It applies to compatible scripted glances. Static images load
+directly from the render origin. Connection-protected glances always use
+the protected frame. No pictures are uploaded or available offline.
 
 An image names the glance but cannot expose the document's text and headings
 to a screen reader. Each image card has a **Read glance** button immediately

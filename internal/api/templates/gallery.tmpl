@@ -1,8 +1,33 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}">
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{else}} data-clear-pictures{{end}}>
 <head>
 <meta charset="utf-8">
+{{/* Start reading pictures on a return visit while styles are loading.
+      First visits start saving later, when the gallery controller connects. */}}
+{{if .Grid.HasPictureKeys}}
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-picture-cache.js"}}">
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/event-scope.js"}}">
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-previews.js"}}">
+{{end}}
+<script>
+let galleryPictures;
+try {
+  const session = document.documentElement.dataset.pictureSession;
+  const marker = localStorage.getItem('jigsmith-gallery-pictures');
+  const since = Number(marker?.split('.')[1]);
+  if (session && marker?.startsWith(session + '.')) {
+    if (localStorage.getItem('jigsmith-gallery-pictures-ready') === marker) {
+      import({{asset "gallery/gallery-picture-cache.js"}}).catch(() => {});
+      galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
+    }
+  } else if (since > performance.timeOrigin && since <= Date.now()) {
+    // Another tab changed accounts before this navigation completed.
+    document.documentElement.hidden = true;
+    location.reload();
+  }
+} catch {}
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{msg "templates.gallery.spaceTitle" "space" .Grid.Title}}{{else}}Jigsmith{{end}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
@@ -28,7 +53,7 @@
      form's source field, which moved to /new with it. */}}
 <script>
 {{/* Start visible previews before the page scripts below can block parsing. */}}
-document.dispatchEvent(new Event('jigsmith:gallery-parsed'));
+document.dispatchEvent(new CustomEvent('jigsmith:gallery-parsed', { detail: galleryPictures }));
 const TOKEN = {{.Token}};
 {{/* READ_ONLY and TOKEN are one decision, made server-side per request
      (av-5imk, pagecredential.go): a session-authenticated browser gets no

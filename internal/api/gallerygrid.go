@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
@@ -50,6 +51,9 @@ type galleryEmptyState struct {
 }
 
 type galleryGridData struct {
+	PictureTime    int64
+	HasPictureKeys bool
+
 	HideSearch   bool
 	Activity     *activityFeed
 	PagePath     string
@@ -90,7 +94,8 @@ func (grid galleryGridData) EmptyState() galleryEmptyState {
 // ownership rules.
 func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, offset int) (galleryGridData, error) {
 	grid := galleryGridData{
-		HideSearch: gallery.HideSearch, ResetURL: gallery.PagePath,
+		PictureTime: time.Now().UnixMilli(),
+		HideSearch:  gallery.HideSearch, ResetURL: gallery.PagePath,
 		PagePath: gallery.PagePath, SearchPage: gallery.SearchPage, Title: gallery.Title, ID: gallery.ID, FragmentPath: gallery.FragmentPath,
 		Query: strings.TrimSpace(r.URL.Query().Get("q")), Offset: offset,
 		Empty: gallery.Empty,
@@ -143,7 +148,15 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		cards = cards[:limit]
 		grid.NextURL = grid.url(gallery.FragmentPath, offset+limit)
 	}
+	session := ro.galleryPictureSession(r)
 	for i := range cards {
+		// Only selected, unwrapped frames may produce a bitmap. A fresh
+		// listing supplies its key alongside the normal render credential.
+		widget := &cards[i].Widget
+		if session != "" && widget.PreviewID != "" && !widget.Image {
+			grid.HasPictureKeys = true
+			widget.PictureKey = ro.tokens.GalleryPictureKey(session, widget.PreviewID, ownerIDFromCtx(r.Context()))
+		}
 		for j := range cards[i].Actions.Items {
 			item := &cards[i].Actions.Items[j]
 			if item.Href == "/artifacts/"+cards[i].ArtifactID+"/edit" {

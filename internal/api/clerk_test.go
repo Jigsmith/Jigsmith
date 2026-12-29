@@ -22,6 +22,7 @@ type hostedLoginStub struct{}
 
 func (hostedLoginStub) Middleware(next http.Handler) http.Handler { return next }
 func (hostedLoginStub) Subject(r *http.Request) string            { return r.Header.Get("Test-Clerk-Subject") }
+func (hostedLoginStub) SessionID(r *http.Request) string          { return r.Header.Get("Test-Clerk-Session") }
 func (hostedLoginStub) SessionExpiresIn(r *http.Request) time.Duration {
 	if r.Header.Get("Test-Clerk-Subject") == "" {
 		return 0

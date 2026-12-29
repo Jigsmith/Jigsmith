@@ -75,6 +75,7 @@ func TestRecipientWidgetRefreshKeepsConnectionDataProtected(t *testing.T) {
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "data-widget-wrapper")
 	assert.NotContains(t, page.Body.String(), "data-widget-key")
+	assert.NotContains(t, page.Body.String(), "data-picture-key")
 	reload := in.get(t, "/artifacts/"+in.granted+"/widget/viewer/open", in.cookieTwo)
 	require.Equal(t, http.StatusOK, reload.Code, reload.Body.String())
 	assert.Empty(t, reload.Header().Get("Location"))

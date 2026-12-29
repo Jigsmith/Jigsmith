@@ -39,6 +39,8 @@ func TestGalleryWidgetImage(t *testing.T) {
 	ro.ServeHTTP(response, webkit)
 	assert.Contains(t, response.Body.String(), "card-widget-frame")
 	assert.Contains(t, response.Body.String(), "data-widget-description hidden")
+	assert.NotContains(t, response.Body.String(), "data-picture-session")
+	assert.NotContains(t, response.Body.String(), "data-picture-key")
 	assert.Contains(t, getPage(t, ro, "/partials/card-widget?artifact="+id), "card-widget-frame")
 
 	request := func(target, dest, referrer string) *httptest.ResponseRecorder {
@@ -303,4 +305,92 @@ func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	gone := refresh(true)
 	assert.Equal(t, http.StatusNotFound, gone.Code)
 	assert.NotContains(t, gone.Body.String(), "data-widget-key")
+}
+
+func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro, id := in.ro, in.granted
+	save := func(body string) {
+		t.Helper()
+		_, err := ro.storeVersionContent(t.Context(), in.ownerOne, id, "<!doctype html>"+body, true,
+			store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+		require.NoError(t, err)
+	}
+	const script = "<p>Report</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>"
+	save(script)
+
+	key := func(path string, cookie *http.Cookie) string {
+		t.Helper()
+		page := in.get(t, path, cookie)
+		require.Equal(t, http.StatusOK, page.Code)
+		require.Equal(t, "no-store", page.Header().Get("Cache-Control"))
+		m := regexp.MustCompile(`data-picture-key="([A-Za-z0-9_-]{43})"`).FindStringSubmatch(page.Body.String())
+		require.Len(t, m, 2)
+		require.NotContains(t, page.Body.String(), cookie.Value)
+		return m[1]
+	}
+	first := key("/shared", in.cookieTwo)
+	assert.Equal(t, first, key("/partials/gallery-grid/shared", in.cookieTwo))
+	require.NoError(t, ro.cfg.Store.SetState(t.Context(), store.OwnerID(in.ownerOne), id, store.ViewerID(in.ownerTwo), "note", "modified"))
+	assert.Equal(t, first, key("/shared", in.cookieTwo))
+	assert.NotEqual(t, first, key("/search", in.cookieOne))
+	second := sessionCookieFor(t, ro.cfg.Store, in.ownerTwo, "another-recipient-login")
+	assert.NotEqual(t, first, key("/shared", second))
+
+	page := in.get(t, "/shared", in.cookieTwo).Body.String()
+	assert.NotContains(t, page, "data-widget-key=\""+first+"\"")
+	assert.NotContains(t, page, "data-picture-session=\""+first+"\"")
+	render := regexp.MustCompile(`class="card-widget-frame" src="([^"]+)"`).FindStringSubmatch(page)
+	require.Len(t, render, 2)
+	url := html.UnescapeString(render[1])
+	assert.NotContains(t, url, first)
+	assert.NotContains(t, renderGet(t, ro, url).Body.String(), first)
+	_, err := ro.tokens.Verify(first, id)
+	assert.Error(t, err)
+	save(script + "<!-- revision -->")
+	assert.NotEqual(t, first, key("/shared", in.cookieTwo))
+	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
+	assert.NotContains(t, in.get(t, "/shared", in.cookieTwo).Body.String(), "data-picture-key")
+	save("<p>Eligible static</p>")
+	assert.NotContains(t, in.get(t, "/search", in.cookieOne).Body.String(), "data-picture-key")
+}
+
+func TestGalleryPictureKeysFollowTheClerkSession(t *testing.T) {
+	ro, _ := newLoginTestRouter(t, nil, nil, func(c *Config) { c.Clerk = hostedLoginStub{} })
+	req := httptest.NewRequest("GET", "https://app.test/search", nil)
+	req.Header.Set("Test-Clerk-Subject", "clerk:viewer")
+	owner, ok := ro.clerkSessionUser(req)
+	require.True(t, ok)
+	seedOwnedArtifact(t, ro, owner, "report", "Report", "Value", "saved")
+	serve := func(session string) *httptest.ResponseRecorder {
+		t.Helper()
+		req.Header.Set("Test-Clerk-Session", session)
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		return w
+	}
+	key := func(session string) string {
+		t.Helper()
+		page := serve(session)
+		require.Equal(t, http.StatusOK, page.Code)
+		m := regexp.MustCompile(`data-picture-key="([^"]+)"`).FindStringSubmatch(page.Body.String())
+		require.Len(t, m, 2)
+		return m[1]
+	}
+	first := key("sess_one")
+	req.AddCookie(&http.Cookie{Name: "__session", Value: "renewed-token"})
+	assert.Equal(t, first, key("sess_one"))
+	assert.NotEqual(t, first, key("sess_two"))
+	assert.NotContains(t, serve("").Body.String(), "data-picture-key")
+
+	page := serve("sess_one").Body.String()
+	m := regexp.MustCompile(`data-picture-session="([^"]+)"`).FindStringSubmatch(page)
+	require.Len(t, m, 2)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("X-Jigsmith-Gallery-Session", m[1])
+	assert.Equal(t, http.StatusOK, serve("sess_one").Code)
+	switched := serve("sess_two")
+	assert.Equal(t, http.StatusUnauthorized, switched.Code)
+	assert.Equal(t, "true", switched.Header().Get("HX-Refresh"))
+	assert.NotContains(t, switched.Body.String(), "data-picture-key")
 }

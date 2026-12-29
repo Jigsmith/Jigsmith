@@ -173,7 +173,7 @@
 
   // The page signals as soon as the grid is parsed. Read the visible
   // positions together before inserting any images or frame documents.
-  document.addEventListener('jigsmith:gallery-parsed', function() {
+  document.addEventListener('jigsmith:gallery-parsed', function(event) {
     // Leave unsupported images inert. The controller requests ordinary
     // frames as each card approaches the viewport.
     if (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)')) {
@@ -185,12 +185,28 @@
       var box = template.parentNode.getBoundingClientRect();
       return box.bottom > 0 && box.top < innerHeight;
     });
-    visible.forEach(function(template) {
-      // The visibility check already excludes offscreen frames.
+    function mount(template) {
+      if (!template.isConnected) return;
       template.content.firstElementChild.loading = 'eager';
       template.parentNode.classList.add('has-frame');
       template.replaceWith(template.content);
+    }
+    // Give a saved picture a short head start. Starting every iframe first
+    // can starve IndexedDB and decoding until the fresh render is finished.
+    // Static images, protected frames and first visits never wait on storage.
+    var waiting = [];
+    visible.forEach(function(template) {
+      var well = template.parentNode;
+      if (event.detail && well.dataset.pictureKey) {
+        waiting.push({ template: template, well: well, frame: template.content.firstElementChild });
+      } else mount(template);
     });
+    if (waiting.length) {
+      var start = function() { waiting.forEach(function(item) { mount(item.template); }); };
+      var timer = setTimeout(start, 140);
+      event.detail.then(function(module) { return module?.firstScreen(waiting, mount); })
+        .catch(function() {}).finally(function() { clearTimeout(timer); start(); });
+    }
   }, { once: true });
 
   function watchAll(root) {

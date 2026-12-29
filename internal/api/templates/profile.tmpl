@@ -2,7 +2,7 @@
      profile and security; this page owns storage, connected agents and library deletion. All
      data is resolved from the session owner, never an account ID in the URL. */}}
 {{define "profile"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.LibraryLook}}">
+<html lang="{{lang}}" data-gallery-theme="{{.LibraryLook}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

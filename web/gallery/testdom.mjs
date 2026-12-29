@@ -286,6 +286,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
       return modules.get(filename);
     };
     const entry = readModule(resolve(modulePath));
+    // An earlier entry may already have imported this module.
+    if (entry.status === 'evaluated') return entry.namespace;
     await entry.link((specifier, referencing) => {
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         throw new Error('Page modules must use relative imports: ' + specifier);

@@ -47,6 +47,8 @@ type HostedLogin interface {
 	DeleteUser(context.Context, string) error
 	// SessionExpiresIn is how long the request's session token has left.
 	SessionExpiresIn(*http.Request) time.Duration
+	// SessionID is stable across token renewals, but changes on a new login.
+	SessionID(*http.Request) string
 }
 
 // Store is the API persistence composite pending further handler separation.

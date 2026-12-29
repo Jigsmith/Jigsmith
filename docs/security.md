@@ -1086,7 +1086,7 @@ a non-interactive canvas and removes the frame. The reply remains untrusted.
 No guest markup, URL or instruction is interpreted by the app. Disposing the
 mount or reaching the timeout closes the channel.
 
-Pictures are held in memory for the gallery document. When a card returns,
+The gallery keeps detached pictures in memory for a visit. When a card returns,
 the normal listing or owner/recipient refresh route must still authorize it.
 Only an eligible well from that response can select a picture. The comparison
 key covers the viewer, owner, artifact, immutable source and glance revisions,
@@ -1095,6 +1095,42 @@ label and conveys no render or API authority. A changed glance cannot fill
 an old entry because the renderer derives its own key from the artifact it
 actually reads. Saved values can stay stale until a manual refresh. A
 connection-protected well never receives a key or a capture helper.
+
+**Pictures across visits.** A signed-in gallery listing can return a
+separate key for each authorized, unprotected frame. The signer uses distinct
+HMAC labels for the login partition and the 256-bit picture key. The inputs
+bind the verified local or Clerk session, viewer and comparison key above.
+Renewing a Clerk token preserves its session. A new login gets different
+keys. Public pages, bearer tokens, login-free installs, static images and
+connection-protected frames receive no decryption key. A fresh listing
+requires the ordinary access checks and uses `Cache-Control: no-store`.
+There is no offline path. The app imports keys as non-extractable Web Crypto
+keys and keeps them out of storage, URLs and guest messages.
+
+The app encodes only checked canvas pixels as PNG and encrypts each write
+with AES-GCM and a fresh random 96-bit IV. IndexedDB holds an opaque preview
+ID, timestamp, IV and ciphertext including the authentication tag. Associated
+data binds the login and refresh generation, preview ID, viewport, display
+scale, color preferences and timestamp. The browser checks age and size
+before decryption and checks the decoded dimensions and current mount before
+display. Reading a picture never renews its seven-day lifetime. Server time
+on the listing anchors the age check, including time spent waiting for the
+page to load. The store holds up to 128 ciphertexts of at most 256 KiB each.
+Expired ciphertext may remain while the browser is closed. The gallery
+sweeps it on opening the store and hourly while it stays open.
+
+A pull, sign-out or change of login retires the local storage marker and
+requests deletion of the database. Pending encodes check that marker before
+writing. The marker and a hint that a write succeeded carry no decryption
+authority. Pages compare navigation start times so a delayed response cannot
+reinstate a previous login after a newer one has loaded. An open gallery
+reloads on a change of login, on restoration from the browser's back/forward
+cache and when an authenticated fragment request carries a different login
+partition from the current session. A denied storage operation,
+corrupt record or missing key leaves the current render in charge. A previous
+picture can only cover a loading card briefly and never enters the in-memory
+reuse map or supplies a new encrypted record. Encryption protects the stored
+copy. A compromised app origin can still see what an authorized page shows.
 
 The **Read glance** button requests the regular frame through the same
 owner or recipient refresh route. It exposes the document's accessibility

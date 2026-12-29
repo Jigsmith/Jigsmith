@@ -517,6 +517,18 @@ func (s *Signer) GalleryPreviewID(revision string, viewerID int64) string {
 	return s.viewerTag("jigsmith-gallery-preview", revision, viewerID)
 }
 
+// GallerySession is an opaque partition for the browser's picture store.
+// Neither this tag nor the public preview ID can derive a picture key.
+func (s *Signer) GallerySession(session string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-session-v1", session, viewerID)
+}
+
+// GalleryPictureKey issues 256 bits for one authorized picture in one login.
+// This value belongs only in the app response, never in a URL or guest.
+func (s *Signer) GalleryPictureKey(sessionTag, previewID string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-picture-v1", sessionTag+"."+previewID, viewerID)
+}
+
 func (s *Signer) viewerTag(label, value string, viewerID int64) string {
 	mac := hmac.New(sha256.New, s.key[:])
 	mac.Write([]byte(label))

@@ -1,6 +1,6 @@
 import { eventScope } from './event-scope.js';
 import { focusAndReveal } from './focus-reveal.js';
-import { capturePreview, fitsPreview, keepPreview, previewKey, previewMedia, takePreview } from './gallery-previews.js';
+import { capturePreview, claimPreview, fitsPreview, keepPreview, preparePreview, previewKey, previewMedia, takePreview } from './gallery-previews.js';
 
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
@@ -73,7 +73,7 @@ export function initializeGalleryWidgets(root) {
     return true;
   }
 
-  function mount(widget) {
+  function mount(widget, initialPaint = false) {
     const { well, node } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
     if (widget.fallback || !node) {
@@ -83,6 +83,7 @@ export function initializeGalleryWidgets(root) {
     if (restore(widget, node)) return;
     well.classList.add('has-frame');
     well.append(node);
+    if (initialPaint) preparePreview(node, well);
     node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
   }
 
@@ -194,6 +195,7 @@ export function initializeGalleryWidgets(root) {
     if (node?.tagName === 'IMG') {
       button.hidden = framesOnly;
     } else if (node && key) {
+      if (node.parentNode === well) preparePreview(node, well);
       button.hidden = true;
       const capture = () => {
         if (node.parentNode !== well || !node.classList.contains('widget-ready')) return;
@@ -227,6 +229,7 @@ export function initializeGalleryWidgets(root) {
     const template = well.querySelector('template[data-widget-preview]');
     const node = template?.content.firstElementChild || well.querySelector('.card-widget-frame, .card-widget-image');
     template?.remove();
+    claimPreview(node, well);
     // A controller can reconnect to the same DOM after disconnect removed
     // its previews. The well still has its server-owned refresh URL.
     const image = node?.tagName === 'IMG';
@@ -293,7 +296,7 @@ export function initializeGalleryWidgets(root) {
     pending.delete(well);
     widget.visible = true;
     widget.node.loading = 'eager';
-    mount(widget);
+    mount(widget, true);
     visibility.observe(well);
   }
   if (pending.size) {

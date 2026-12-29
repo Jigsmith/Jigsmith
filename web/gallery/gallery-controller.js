@@ -47,6 +47,9 @@ export default class extends Controller {
   beforeRequest(event) {
     const { ctx } = event.detail;
     if (!this.element.contains(ctx.sourceElement)) return;
+    // Never splice the next login's cards into this gallery document.
+    const session = document.documentElement.dataset.pictureSession;
+    if (session) ctx.request.headers['X-Jigsmith-Gallery-Session'] = session;
     const path = new URL(ctx.request.action, location.href).pathname;
     const navigation = spacePaths.has(path);
     if (navigation) {

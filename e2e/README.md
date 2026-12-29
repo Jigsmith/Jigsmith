@@ -173,7 +173,11 @@ and measure the Starred home page. It creates 24 artifacts per server, warms
 both pages once, alternates build order for 11 navigations and deletes its
 artifacts. Set `RUNS=21` to collect 21 navigations per build. Each visit opens
 a fresh tab in the same authenticated browser context, with the resource cache
-still warm. Also run with `GALLERY_NAVIGATION=repeat` to stress the same tab
+still warm. The default clears picture storage between samples. Use
+`GALLERY_NAVIGATION=warm` to keep encrypted pictures between fresh tabs
+and give the background writes time to finish. The output reports the
+number of previous pictures at first paint and the time until all visible
+pictures have been replaced. Run with `GALLERY_NAVIGATION=repeat` to stress the same tab
 by navigating away and immediately returning after each measurement. Rapid
 reloads can accumulate SVG documents between browser garbage collections.
 Neither mode forces collection or includes tab setup in the measurement.

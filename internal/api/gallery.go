@@ -1086,6 +1086,8 @@ type widgetView struct {
 	Image bool
 	// PreviewID is set only for gallery previews that can be reused.
 	PreviewID string
+	// PictureKey unlocks a previous bitmap for this login on the app origin.
+	PictureKey string
 	// ReloadURL marks gallery widgets whose live documents are unloaded away
 	// from the viewport. Re-entry mints a fresh render credential here.
 	ReloadURL string

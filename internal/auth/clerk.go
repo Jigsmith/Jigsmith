@@ -150,6 +150,15 @@ func (c *Clerk) SessionExpiresIn(r *http.Request) time.Duration {
 	return max(time.Until(time.Unix(*claims.Expiry, 0)), 0)
 }
 
+// SessionID returns the verified provider session, never the rotating JWT.
+func (c *Clerk) SessionID(r *http.Request) string {
+	if c.Subject(r) == "" {
+		return ""
+	}
+	claims, _ := clerk.SessionClaimsFromContext(r.Context())
+	return claims.SessionID
+}
+
 func (c *Clerk) Subject(r *http.Request) string {
 	claims, ok := clerk.SessionClaimsFromContext(r.Context())
 	if !ok || claims.Issuer != c.FrontendAPI || claims.Subject == "" || claims.SessionID == "" || claims.Expiry == nil {

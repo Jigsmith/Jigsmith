@@ -1,5 +1,6 @@
-import type { ElementHandle, Locator, Route } from '@playwright/test';
-import { test as base, expect } from '../fixtures';
+import type { ElementHandle, Locator, Page, Route } from '@playwright/test';
+import { test as base, expect, login } from '../fixtures';
+import { owner } from '../environment';
 
 type GlancePair = { preview: Locator; reference: Locator };
 type Touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x?: number) => Promise<void>;
@@ -653,6 +654,234 @@ test('a scripted glance keeps its first saved values until a pull to refresh', {
   await expect(read).toHaveCount(0);
   await expect(picture).toHaveCount(0);
 });
+
+async function storedPicture(well: Locator, alter?: 'date' | 'ciphertext') {
+  return well.evaluate(async (element, field) => {
+    const result = <T,>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const db = await result(indexedDB.open('jigsmith-gallery-pictures'));
+    try {
+      const id = element.getAttribute('data-widget-key')!;
+      const store = db.transaction('pictures', field ? 'readwrite' : 'readonly').objectStore('pictures');
+      const record = await result(store.get(id));
+      if (!record) return null;
+      if (field) {
+        if (field === 'date') record.created--;
+        else new Uint8Array(record.data)[0] ^= 1;
+        await result(store.put(record, id));
+      }
+      return { fields: Object.keys(record).sort(), created: record.created,
+        iv: [...record.iv], signature: [...new Uint8Array(record.data, 0, 8)] };
+    } finally { db.close(); }
+  }, alter);
+}
+
+const day = 24 * 60 * 60 * 1000;
+
+// Advance only the listing clock. Intercepting the whole page in Chromium
+// changes the document's network policy for the isolated render origin.
+async function setListingTime(page: Page, time: number, delayed = 0) {
+  await page.addInitScript(({ time, delayed }) => {
+    if (window !== top) return;
+    if (delayed) Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - delayed });
+    const watch = new MutationObserver(advance);
+    function advance() {
+      if (!document.documentElement?.hasAttribute('data-picture-time')) return;
+      document.documentElement.dataset.pictureTime = String(time);
+      watch.disconnect();
+    }
+    watch.observe(document, { childList: true, subtree: true });
+    advance();
+  }, { time, delayed });
+}
+
+test('encrypted gallery pictures paint the last visit while the sandbox refreshes', { tag: '@picture' },
+  async ({ page, api, artifacts, phoneTouch }) => {
+    const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
+    const set = async (value: string) => {
+      expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'balance', value } })).status()).toBe(204);
+    };
+    const body = finishedGlance(`<style>:root{color-scheme:light dark}</style><p>Balance</p>
+      <script>document.body.style.background = localStorage.getItem('balance') === 'old' ? '#b53030' : '#168044'</script>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    await set('old');
+    const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    const previous = well.locator('.card-widget-previous');
+    const fresh = well.locator('.card-widget-snapshot');
+    const pixel = (canvas: Locator) => canvas.evaluate((c: HTMLCanvasElement) =>
+      [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
+    await page.goto('/search');
+    await expect(fresh).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const old = (await storedPicture(well))!;
+    expect(old.fields).toEqual(['created', 'data', 'iv']);
+    expect(old.iv.length).toBe(12);
+    expect(old.signature).not.toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    await expect(page.locator('[data-picture-key]')).toHaveCount(0);
+    await set('new');
+    await setListingTime(page, old.created + 6 * day);
+    const hold = async () => {
+      const pending = Promise.withResolvers<Route>();
+      await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+      return pending;
+    };
+    const reload = await hold();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const render = await reload.promise;
+    await expect(previous).toBeVisible();
+    expect(await pixel(previous)).toEqual([181, 48, 48, 255]);
+    expect(await storedPicture(well)).toEqual(old);
+    await expect(well.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
+    await render.continue();
+    await expect(fresh).toBeVisible();
+    await expect(previous).toHaveCount(0);
+    expect(await pixel(fresh)).toEqual([22, 128, 68, 255]);
+    await expect.poll(async () => (await storedPicture(well))?.iv || old.iv).not.toEqual(old.iv);
+    const pull = await hold();
+    await pullToRefresh(phoneTouch);
+    const next = await pull.promise;
+    await expect(previous).toHaveCount(0);
+    await expect.poll(() => storedPicture(well)).toBeNull();
+    await next.continue();
+    await expect(fresh).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+  });
+
+// Exercise expiration at the boundary with the timestamp from the authorized
+// listing. The dates and ciphertext on disk are never trusted.
+test('expired or altered gallery pictures cannot cover a fresh frame', { tag: '@picture' },
+  async ({ page, glance }) => {
+    const well = await glance(finishedGlance('<h2>Reading list</h2>'));
+    await page.addInitScript(() => {
+      if (top !== window) return;
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
+            document.documentElement.dataset.previousShown = 'true';
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/search');
+    const picture = well.locator('.card-widget-snapshot');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    for (const change of ['ciphertext', 'date', 'size', 'week'] as const) {
+      const first = (await storedPicture(well))!;
+      // The response was issued just before expiry but arrived after it.
+      if (change === 'week') await setListingTime(page, first.created + 7 * day - 5000, 5000);
+      else if (change === 'size') await page.setViewportSize({ width: 390, height: 844 });
+      else await storedPicture(well, change);
+      await page.reload();
+      await expect(picture, change).toBeVisible();
+      await expect.poll(async () => (await storedPicture(well))?.iv || first.iv).not.toEqual(first.iv);
+      expect(await page.locator('html').getAttribute('data-previous-shown'), change).toBeNull();
+    }
+  });
+
+test('a new login and logout clear gallery pictures across tabs', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const session = await page.locator('html').getAttribute('data-picture-session');
+    expect(session).toBeTruthy();
+    const other = await context.newPage();
+    await other.goto('/profile');
+    await other.locator('form[action="/auth/logout"] button').click();
+    await expect(page).toHaveURL(/auth\/login/);
+    expect(await other.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toMatch(/^\.\d+\.$/);
+    await expect.poll(() => other.evaluate(async () => (await indexedDB.databases())
+      .some(d => d.name === 'jigsmith-gallery-pictures'))).toBe(false);
+    await login(context);
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    expect(await page.locator('html').getAttribute('data-picture-session')).not.toBe(session);
+    await other.close();
+  });
+
+test('a delayed gallery cannot take over a newer login that landed on Settings', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const first = await page.locator('html').getAttribute('data-picture-session');
+    const late = await context.newPage();
+    const release = Promise.withResolvers<() => Promise<void>>();
+    await late.route('**/search', async route => {
+      const response = await route.fetch();
+      expect(await response.text()).toContain(`data-picture-session="${first}"`);
+      release.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
+    const visiting = late.goto('/search', { waitUntil: 'commit' });
+    const resume = await release.promise;
+
+    const settings = await context.newPage();
+    await settings.goto('/auth/login?next=/settings');
+    await settings.locator('#username').fill(owner.username);
+    await settings.locator('#password').fill(owner.password);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings).toHaveURL(/\/settings$/);
+    const next = await settings.locator('html').getAttribute('data-picture-session');
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(first);
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
+    const marker = await settings.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'));
+    expect(marker).toContain(next);
+    await resume();
+    await visiting;
+    await expect(late.locator('html')).toHaveAttribute('data-picture-session', next!);
+    await expect(late.locator('.card-widget-snapshot')).toBeVisible();
+    expect(await settings.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe(marker);
+    await late.close();
+    await settings.close();
+  });
+
+test('Back from an artifact rechecks the gallery and updates the picture', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const { id } = await artifacts.create('<p>Account</p>', 'Account');
+    const body = finishedGlance(`<p>Account</p><script>
+      document.body.style.background = localStorage.getItem('updated') ? '#168044' : '#b53030'
+    </script>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    const card = page.locator(`[data-href="/artifacts/${id}"]`);
+    const picture = card.locator('.card-widget-snapshot');
+    const sample = () => picture.evaluate((canvas: HTMLCanvasElement) =>
+      [...canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
+    await page.goto('/search');
+    await expect(picture).toBeVisible();
+    expect(await sample()).toEqual([181, 48, 48, 255]);
+    await expect.poll(() => storedPicture(card.locator('.card-widget'))).toBeTruthy();
+    await card.getByRole('link', { name: 'Account', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/artifacts/' + id));
+    expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'updated', value: 'yes' } })).status()).toBe(204);
+    const response = page.waitForResponse(r => r.request().isNavigationRequest() && new URL(r.url()).pathname === '/search');
+    await page.goBack({ waitUntil: 'commit' });
+    expect((await response).status()).toBe(200);
+    await expect(picture).toBeVisible();
+    await expect.poll(sample).toEqual([22, 128, 68, 255]);
+  });
+
+test('blocked picture storage keeps the live gallery and manual refresh working', { tag: '@picture' },
+  async ({ page, glance, phoneTouch }) => {
+    const well = await glance(finishedGlance('<p>Live</p>'));
+    await page.addInitScript(() => {
+      if (window === top) Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Unavailable'); } });
+    });
+    await page.goto('/search');
+    const picture = well.locator('.card-widget-snapshot');
+    await expect(picture).toBeVisible();
+    const first = await picture.elementHandle();
+    await pullToRefresh(phoneTouch);
+    await expect.poll(() => first!.evaluate(el => el.isConnected)).toBe(false);
+    await expect(picture).toBeVisible();
+    await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+  });
 
 function finishedGlance(markup: string) {
   return `<!doctype html>${markup}<script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`;

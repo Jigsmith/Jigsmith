@@ -7,9 +7,10 @@
 {{end}}{{end}}
 
 {{define "clerkLogin"}}<!DOCTYPE html>
-<html lang="{{lang}}">
+<html lang="{{lang}}"{{if ne .Mode "logout"}} data-clear-pictures{{end}}>
 <head>
 <meta charset="utf-8">
+<script type="module" src="{{asset "gallery/gallery-picture-cache.js"}}"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{msg "templates.clerk.pageTitle" "page" .Header.Title}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
