@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,16 +13,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Exercise the materialized extension through Pi's actual tool protocol.
 // An HTTP error that only reached the UI would leave the model guessing.
 func TestRealPiHostedActionConflict(t *testing.T) {
-	pi, err := exec.LookPath("pi")
-	if err != nil {
-		t.Skip("pi is not installed")
-	}
+	pi := pitest.Binary(t)
 	m := newLimitedManager(t)
 	m.cfg.PiBin = pi
 	var calls atomic.Int32

@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,10 +21,7 @@ import (
 // Real Pi 1.3: exercise context projection, RPC compaction, durable custom
 // entries, and resume through the same materialized modules production uses.
 func TestRealPiPreparedSourceLifecycle(t *testing.T) {
-	pi, err := exec.LookPath("pi")
-	if err != nil {
-		t.Skip("pi is not installed")
-	}
+	pi := pitest.Binary(t)
 	m := newLimitedManager(t)
 	m.cfg.PiBin = pi
 	var mu sync.Mutex

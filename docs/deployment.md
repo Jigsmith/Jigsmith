@@ -812,7 +812,7 @@ screen what the agent writes back, or what it saves into an artifact.
 
 The image ships Pi Bolt 1.6.0 (Pi 1.10.0), with the unchanged Jigsmith extensions
 loaded at runtime. It needs no Node installation. Linux amd64 and arm64 archive
-hashes are pinned in the Dockerfile. For source installation, pin updates and
+hashes are pinned in `scripts/install-pi-bolt.sh`. For source installation, pin updates and
 rollback, see [Pi runtime compatibility](agent.md#pi-runtime-compatibility).
 
 The server still starts without `pi` on `PATH`, logs

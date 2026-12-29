@@ -77,7 +77,7 @@ on most systems:
 |------|---------|-----|
 | [Go](https://go.dev/dl/) | 1.25+ | Compiles the server. |
 | [Node.js](https://nodejs.org/) + npm | 22+ | Bundles assets (such as [CodeMirror](https://codemirror.net/), [Phosphor](https://phosphoricons.com/)) at build time via `make assets`. |
-| [Pi Bolt](https://github.com/opensec-git/Pi-Bolt) | see `PI_BOLT_VERSION` in the `Dockerfile` | Native Pi agent spawned per chat session; no Node runtime required. Install the matching release and set `PI_BIN=pi-bolt` if it is not named `pi`. The Docker image supplies both names. Without it the server starts but every agent feature fails. |
+| [Pi Bolt](https://github.com/opensec-git/Pi-Bolt) | pinned in `scripts/install-pi-bolt.sh` | Native Pi agent spawned per chat session; no Node runtime required. Run `make pi` and set `PI_BIN` to the `pi` in the directory it prints. The Docker image supplies both names. Without it the server starts but every agent feature fails. |
 
 `make` is also required.
 

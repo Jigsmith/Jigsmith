@@ -1,4 +1,4 @@
-.PHONY: build test run clean assets lint e2e e2e-ui
+.PHONY: build pi test run clean assets lint e2e e2e-ui
 
 build: assets
 	go build -o bin/server ./cmd/server
@@ -10,6 +10,11 @@ build: assets
 # still needs no Node and no network.
 assets:
 	sh scripts/build-assets.sh
+
+# Install the Pi Bolt release the image ships, for local servers and the tests
+# that run a real Pi. Repeat it after the pin in the script changes.
+pi:
+	sh scripts/install-pi-bolt.sh
 
 test:
 	go test ./...

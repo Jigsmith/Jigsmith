@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/pitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -255,10 +255,7 @@ func newPiHarnessMode(t *testing.T, platform bool) *piHarness {
 // (av-gust) loaded into every session.
 func newPiHarnessWith(t *testing.T, platform bool, guardrail *agent.Guardrail) *piHarness {
 	t.Helper()
-	piBin, err := exec.LookPath("pi")
-	if err != nil {
-		t.Skip("pi binary not installed; skipping the agent pipeline test")
-	}
+	piBin := pitest.Binary(t)
 
 	r := newTestRouter(t)
 	app := httptest.NewServer(r)
