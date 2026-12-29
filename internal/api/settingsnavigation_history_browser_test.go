@@ -87,9 +87,9 @@ func TestSettingsNavigationPreservesEditsAfterSaveAndConflictBrowser(t *testing.
 	eval(`document.getElementById('save-button').click()`)
 	wait(`document.getElementById('scan-result').style.display === 'block' && document.querySelector('#scan-result .al-origin[value="https://history.example.test"]')`)
 	// While the review is pending the page must not say both Saved and
-	// Unsaved: the header carries the one Needs review state.
-	check(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review' && document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Review network access')`,
-		"a pending review reads as Needs review in the one header report")
+	// Unsaved: the header carries the one Needs review state. The review
+	// panel draws before the save settles and the header speaks, so wait.
+	wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review' && document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Review network access')`)
 	eval(`document.querySelector('#scan-result button[onclick="approveOrigins(event)"]').click()`)
 	wait(`document.getElementById('scan-result').style.display === 'none' && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 	require.Equal(t, beforeSave, entries(), "showing the section already showing pushes no duplicate entry")
