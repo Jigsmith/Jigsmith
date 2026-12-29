@@ -636,9 +636,13 @@ func TestDeleteAccountRefusesTheLastEnabledAdmin(t *testing.T) {
 // A deletion a logged-in tab survives is not a deletion.
 func TestDeleteAccountSignsTheBrowserOut(t *testing.T) {
 	in := newDeleteInstance(t)
+	in.ro.cfg.LocalUsers = true
 	w := in.deleteAccount(t)
 	require.Equal(t, http.StatusNoContent, w.Code)
 
+	cleanup := cookiesFrom(w)[signedOutCookie]
+	require.NotNil(t, cleanup)
+	assert.Contains(t, getLogin(in.ro, cleanup).Body.String(), "data-sync-gallery-login")
 	cookie := cookiesFrom(w)[sessionCookieName]
 	require.NotNil(t, cookie, "the session cookie must be cleared")
 	assert.Equal(t, "", cookie.Value)

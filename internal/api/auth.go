@@ -396,8 +396,19 @@ func (ro *Router) startSession(w http.ResponseWriter, r *http.Request, user *sto
 		return err
 	}
 	ro.setCookie(w, sessionCookieName, sid, ro.sessionTTL())
+	ro.recheckGalleryLogin(w)
 	slog.Info("login", slog.Int64("user_id", user.ID), slog.String("method", method))
 	return nil
+}
+
+// A sign-in can redirect straight to a public share or a download, with
+// no app page to notify open galleries. Only this short-lived boolean is
+// readable by JS. It requests a session check and carries no authority.
+func (ro *Router) recheckGalleryLogin(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: "jigsmith_gallery_recheck", Value: "1", Path: "/", MaxAge: 60,
+		SameSite: http.SameSiteLaxMode, Secure: ro.cookieSecure(),
+	})
 }
 
 // authLogout revokes the session server-side. Dropping the cookie alone would
@@ -416,12 +427,19 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	ro.clearBrowserSession(w)
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// Both logout and account deletion end the browser session. A departing
+// page may be gone before its IndexedDB deletion request can finish.
+func (ro *Router) clearBrowserSession(w http.ResponseWriter) {
 	ro.clearCookie(w, sessionCookieName)
 	ro.clearCookie(w, descentCookieName)
+	ro.recheckGalleryLogin(w)
 	if ro.localLoginEnabled() {
 		ro.setCookie(w, signedOutCookie, "1", time.Minute)
 	}
-	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 // loginPageData feeds the login page. Username and Error are echoed back into

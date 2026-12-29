@@ -1,6 +1,6 @@
 import type { ElementHandle, Locator, Page, Route } from '@playwright/test';
 import { test as base, expect, login } from '../fixtures';
-import { owner } from '../environment';
+import { owner, renderOrigin } from '../environment';
 
 type GlancePair = { preview: Locator; reference: Locator };
 type Touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x?: number) => Promise<void>;
@@ -802,10 +802,91 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     await expect.poll(() => other.evaluate(async () => (await indexedDB.databases())
       .some(d => d.name === 'jigsmith-gallery-pictures'))).toBe(false);
     await login(context);
-    await page.goto('/search');
+    // If the frame finishes before the login check, the first visit
+    // should still save its picture once the browser confirms the login.
+    const check = Promise.withResolvers<Route>();
+    await page.route('**/gallery/session', route => check.resolve(route), { times: 1 });
+    await page.goto('/search', { waitUntil: 'domcontentloaded' });
+    await expect(well.locator('.card-widget-snapshot')).toBeAttached();
+    await (await check.promise).continue();
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     expect(await page.locator('html').getAttribute('data-picture-session')).not.toBe(session);
+    await other.close();
+  });
+
+test('a browser without secure storage keeps the live gallery on every login', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.addInitScript(() => {
+      if (top !== window) return;
+      Object.defineProperty(crypto, 'subtle', { value: undefined });
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined });
+    });
+    const checks: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/gallery/session')) checks.push(r.method()); });
+    await page.goto('/profile');
+    await page.evaluate(() => localStorage.setItem('jigsmith-gallery-pictures', 'signed-out'));
+    await page.locator('form[action="/auth/logout"] button').click();
+    await expect(page).toHaveURL(/auth\/login/);
+    await login(context);
+    for (let i = 0; i < 2; i++) {
+      await page.goto('/search');
+      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(page.locator('[data-picture-key]')).toHaveCount(0);
+    }
+    expect(checks).toEqual([]);
+  });
+
+test('an unavailable session check retires the old gallery and falls back to a fresh listing', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const first = await page.locator('html').getAttribute('data-picture-session');
+    // Simulate a tab that missed the brief sign-in notification. The
+    // destination page still needs to retire the old gallery on failure.
+    await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '' }); });
+    await login(context);
+    const other = await context.newPage();
+    await other.route('**/gallery/session', route => route.fulfill({ status: 503 }));
+    // Keep the first recheck stalled. If the next check also fails, give
+    // the user the new authenticated document without restoring pictures.
+    let checks = 0;
+    await page.route('**/gallery/session', route => {
+      if (++checks > 1) return route.fulfill({ status: 503 });
+    });
+    await other.goto('/settings');
+    const next = await other.locator('html').getAttribute('data-picture-session');
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(first);
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+    expect(checks).toBe(2);
+    expect(await page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
+    await other.close();
+  });
+
+test('a login going straight to the public render origin retires the old gallery', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const first = await page.locator('html').getAttribute('data-picture-session');
+    const other = await context.newPage();
+    await other.goto('/auth/login?next=/s/unknown');
+    await other.locator('#username').fill(owner.username);
+    await other.locator('#password').fill(owner.password);
+    await other.locator('button[type="submit"]').click();
+    await expect(other).toHaveURL(renderOrigin + '/s/unknown');
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).not.toContain(first);
+    await expect(page.locator('html')).not.toHaveAttribute('data-picture-session', first!);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
     await other.close();
   });
 

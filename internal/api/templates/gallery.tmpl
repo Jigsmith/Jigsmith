@@ -13,15 +13,33 @@
 <script>
 let galleryPictures;
 try {
-  const session = document.documentElement.dataset.pictureSession;
-  const marker = localStorage.getItem('jigsmith-gallery-pictures');
-  if (session && marker && !marker.startsWith(session + '.')) {
-    // Keep a delayed gallery out of view until its login is confirmed.
+  const session = window.crypto?.subtle && document.documentElement.dataset.pictureSession;
+  const store = 'jigsmith-gallery-pictures';
+  const marker = session && localStorage.getItem(store);
+  if (marker && (!marker.startsWith(session + '.') || document.cookie.includes('jigsmith_gallery_recheck=1'))) {
+    // Keep a delayed gallery out of view until its login is confirmed. If
+    // even the module fails to load, get one fresh authenticated document.
     const root = document.documentElement;
-    root.style.visibility = 'hidden';
-    import({{asset "gallery/gallery-picture-cache.js"}})
-      .then(cache => cache.started).finally(() => { root.style.visibility = ''; }).catch(() => {});
-  } else if (session && marker && localStorage.getItem('jigsmith-gallery-pictures-ready') === marker) {
+    const retry = store + '-retry';
+    if (sessionStorage.getItem(retry) === session) {
+      sessionStorage.removeItem(retry);
+    } else {
+      root.style.visibility = 'hidden';
+      const finish = confirmed => {
+        clearTimeout(timer);
+        if (root.hidden) return;
+        if (confirmed) root.style.visibility = '';
+        else {
+          root.hidden = true;
+          sessionStorage.setItem(retry, session);
+          location.reload();
+        }
+      };
+      const timer = setTimeout(finish, 3000);
+      import({{asset "gallery/gallery-picture-cache.js"}})
+        .then(cache => cache.started).then(finish, () => finish(false));
+    }
+  } else if (marker && localStorage.getItem(store + '-ready') === marker) {
     import({{asset "gallery/gallery-picture-cache.js"}}).catch(() => {});
     galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
   }

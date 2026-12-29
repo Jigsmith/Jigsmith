@@ -461,3 +461,21 @@ func TestLoginPageIsReachableUnauthenticated(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code, path)
 	}
 }
+
+func TestLoginSignalsOpenGalleriesWithoutExposingTheSession(t *testing.T) {
+	ro, _ := newLocalLoginRouter(t)
+	ro.cfg.AppOrigin = "https://app.example"
+	w := submitLogin(t, ro, testUsername, testPassword, "/s/public")
+	require.Equal(t, http.StatusFound, w.Code)
+	cookies := cookiesFrom(w)
+	assert.True(t, cookies[sessionCookieName].HttpOnly)
+	hint := cookies["jigsmith_gallery_recheck"]
+	require.NotNil(t, hint)
+	assert.Equal(t, "1", hint.Value)
+	assert.True(t, hint.Secure)
+	assert.False(t, hint.HttpOnly)
+	assert.Empty(t, hint.Domain)
+	assert.Equal(t, "/", hint.Path)
+	assert.Equal(t, http.SameSiteLaxMode, hint.SameSite)
+	assert.Equal(t, 60, hint.MaxAge)
+}

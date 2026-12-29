@@ -375,7 +375,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// The rows are gone, which took the sessions with them (ON DELETE CASCADE
 	// on sessions.user_id) — so the browser is already signed out server-side.
 	// Clearing the cookie stops it presenting a credential no row backs.
-	ro.clearCookie(w, sessionCookieName)
+	ro.clearBrowserSession(w)
 
 	slog.InfoContext(ctx, "account deleted",
 		slog.Int64("user_id", ownerID), slog.Int("blobs", len(queued)))

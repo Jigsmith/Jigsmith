@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
+import { forgetLoginPictures } from './gallery-picture-cache.js';
 
 const confirmation = 'delete my library';
 
@@ -48,6 +49,7 @@ export default class extends Controller {
       const response = await apiFetch('/api/account', {
         method: 'DELETE', body: JSON.stringify({ confirm: confirmation }),
       });
+      if (response.ok) forgetLoginPictures();
       if (!this.element.isConnected) return;
       if (!response.ok) {
         const body = await response.text();

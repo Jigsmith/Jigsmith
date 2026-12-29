@@ -93,13 +93,12 @@ function canvasFor(bitmap, well, size) {
 // can save a fresh capture, but must never disclose old pixels on its own.
 export function claimPreview(frame, well) {
   if (frame?.tagName !== 'IFRAME' || !well.dataset.pictureKey) return;
-  const access = pictureAccess(well);
-  if (access) accessByFrame.set(frame, access);
+  accessByFrame.set(frame, pictureAccess(well));
 }
 
-export function preparePreview(frame, well, template) {
+export async function preparePreview(frame, well, template) {
   claimPreview(frame, well);
-  const access = accessByFrame.get(frame);
+  const access = await accessByFrame.get(frame);
   if (!access || access.started || frame.classList.contains('widget-ready')) return;
   access.started = true;
   const size = viewport(well);

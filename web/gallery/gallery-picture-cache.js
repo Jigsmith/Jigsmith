@@ -8,9 +8,10 @@ const lifetime = 7 * 24 * 60 * 60 * 1000;
 const maxBytes = 256 * 1024;
 const maxEntries = 128;
 const page = document.documentElement?.dataset;
-const session = page?.pictureSession;
+const enabled = Boolean(window.crypto?.subtle);
+const session = enabled && page?.pictureSession;
 const issued = Number(page?.pictureTime);
-const gallery = Number.isSafeInteger(issued) && issued > 0;
+const gallery = enabled && Number.isSafeInteger(issued) && issued > 0;
 // Age includes navigation and delayed module loading. Creation excludes
 // that interval so a slow load can never timestamp new pixels in the future.
 const boot = gallery && performance.now();
@@ -94,26 +95,48 @@ function removeOldest(store, range, count = Infinity) {
   };
 }
 
-// A late navigation can be older than the cookie even if it started
-// later than the sign-in POST. Consult the session gate on conflicts and
-// on sign-in destinations without a session tag. A normal visit needs no
-// extra request. A check that another tab superseded cannot change storage.
-async function start() {
+// A login can land outside the app. This one-bit notification can only
+// ask for verification, never grant it.
+const recheck = 'jigsmith_gallery_recheck';
+function notified() {
+  return document.cookie.split(';').some(item => item.trim() === recheck + '=1');
+}
+
+async function confirmedLogin() {
+  const response = await fetch('/gallery/session', {
+    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(2000),
+  });
+  if (response.status === 401) return null;
+  if (response.status !== 204) throw new Error('Session check failed');
+  return response.headers.get('X-Jigsmith-Gallery-Session');
+}
+
+// A late response can be older than the cookie even if it started later
+// than the sign-in POST. Only the session gate settles disagreements.
+async function start(recheckLogin = false) {
   try {
-    if (!session && !document.querySelector?.('script[data-sync-gallery-login]')) return;
+    if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
     const previous = localStorage.getItem(name);
+    if (!session && !previous) return;
+    const check = notified();
+    if (check) document.cookie = recheck + '=; Path=/; Max-Age=0; SameSite=Lax';
     let login = session;
-    if (!login || (previous && !previous.startsWith(login + '.'))) {
-      const response = await fetch('/gallery/session', {
-        method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000),
-      });
-      if (response.status !== 204 && response.status !== 401) return;
-      login = response.headers.get('X-Jigsmith-Gallery-Session');
+    if (!login || recheckLogin || (previous && (check || !previous.startsWith(login + '.')))) {
+      try {
+        login = await confirmedLogin();
+      } catch {
+        // Retire pending writes even if the check is unavailable. The
+        // gallery bootstrap bounds retries on an initial conflict. An
+        // already open gallery must also get a fresh document.
+        if (previous && previous !== 'signed-out' && localStorage.getItem(name) === previous) rotate('');
+        if (recheckLogin && gallery) reloadGallery();
+        return;
+      }
       if (localStorage.getItem(name) !== previous) return start();
     }
+    if (database && login === session && previous === epoch) return epoch;
     if (!login) {
-      // A deletion requested from a departing page can be abandoned by
-      // WebKit. Finish it on the sign-out redirect, after the cookie is gone.
+      // WebKit can abandon a deletion requested by a departing page.
       if (previous === 'signed-out') indexedDB.deleteDatabase(name);
       else rotate('');
     } else {
@@ -121,7 +144,8 @@ async function start() {
     }
     if (!gallery) return;
     if (login !== session) return reloadGallery();
-    if (crypto.subtle) database = open().catch(() => undefined);
+    database = open().catch(() => undefined);
+    return epoch;
   } catch {
     // Private mode, unavailable storage and insecure origins are ordinary misses.
     database = undefined;
@@ -138,12 +162,31 @@ if (gallery) {
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   window.addEventListener('storage', event => {
-    if (!epoch || (event.key !== name && event.key !== null)) return;
+    if (event.key !== name && event.key !== null) return;
     if (event.storageArea !== localStorage || current(epoch)) return;
     placeholders?.abort();
     if (localStorage.getItem(name)?.startsWith(session + '.')) start();
     else reloadGallery();
   });
+
+  // Clerk changes its existing client marker on sign-in. Like our own
+  // redirect hint, this can only request a check against the server.
+  function clerkMarker() {
+    try { return /(?:^|;\s*)__client_uat=([^;]*)/.exec(document.cookie)?.[1]; }
+    catch { return undefined; }
+  }
+  let client = clerkMarker();
+  function checkRedirect() {
+    try {
+      const previous = client;
+      client = clerkMarker();
+      if (previous !== client || notified()) start(true);
+    } catch { /* A browser may deny cookie access. */ }
+  }
+  window.addEventListener('focus', checkRedirect);
+  document.addEventListener('visibilitychange', checkRedirect);
+  if (window.cookieStore) window.cookieStore.addEventListener('change', checkRedirect);
+  else setInterval(checkRedirect, 2000);
 }
 
 export function clearSavedPictures() {
@@ -157,14 +200,18 @@ export function clearSavedPictures() {
 
 // Only a listing can supply the key. Import it without export permission,
 // then keep it out of the DOM, History API and the render-origin iframe.
-export function pictureAccess(well) {
+export async function pictureAccess(well) {
   const secret = well.dataset.pictureKey;
   delete well.dataset.pictureKey;
-  if (!database || !secret || !well.dataset.widgetKey) return;
+  if (!gallery || !secret || !well.dataset.widgetKey) return;
+  const created = issued + Math.floor(performance.now() - boot);
   try {
     const key = crypto.subtle.importKey('jwk', { kty: 'oct', k: secret },
       'AES-GCM', false, ['encrypt', 'decrypt']).catch(() => undefined);
-    return { id: well.dataset.widgetKey, version: epoch, key, created: issued + Math.floor(performance.now() - boot) };
+    // A new login can still be confirming while the first frames finish.
+    // Hold only the imported key in memory until this document is admitted.
+    const version = database ? epoch : await started;
+    if (version) return { id: well.dataset.widgetKey, version, key, created };
   } catch { /* Unavailable crypto is an ordinary miss. */ }
 }
 
@@ -201,7 +248,8 @@ export async function loadPicture(access, viewport) {
   bitmap.close();
 }
 
-export async function savePicture(access, canvas) {
+export async function savePicture(permission, canvas) {
+  const access = await permission;
   if (!access || !current(access.version)) return;
   const { created } = access;
   const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
