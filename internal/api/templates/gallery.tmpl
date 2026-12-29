@@ -13,25 +13,27 @@
 <script>
 let galleryPictures;
 try {
-  const session = window.crypto?.subtle && document.documentElement.dataset.pictureSession;
+  const session = window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout &&
+    document.documentElement.dataset.pictureSession;
   const store = 'jigsmith-gallery-pictures';
   const marker = session && localStorage.getItem(store);
-  if (marker && (!marker.startsWith(session + '.') || document.cookie.includes('jigsmith_gallery_recheck=1'))) {
+  const retry = history.state?.galleryLoginRetry;
+  if (retry) history.replaceState(retry.previous, '');
+  if (session && ((marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck=1'))) {
     // Keep a delayed gallery out of view until its login is confirmed. If
     // even the module fails to load, get one fresh authenticated document.
     const root = document.documentElement;
-    const retry = store + '-retry';
-    if (sessionStorage.getItem(retry) === session) {
-      sessionStorage.removeItem(retry);
-    } else {
+    if (!retry) {
       root.style.visibility = 'hidden';
       const finish = confirmed => {
         clearTimeout(timer);
         if (root.hidden) return;
         if (confirmed) root.style.visibility = '';
         else {
+          // Tie the retry to this navigation. It carries no login or key
+          // and works even when session storage is full.
+          history.replaceState({ galleryLoginRetry: { previous: history.state } }, '');
           root.hidden = true;
-          sessionStorage.setItem(retry, session);
           location.reload();
         }
       };

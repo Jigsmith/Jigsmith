@@ -1119,29 +1119,33 @@ page to load. The store holds up to 128 ciphertexts of at most 256 KiB each.
 Expired ciphertext may remain while the browser is closed. The gallery
 sweeps it on opening the store and hourly while it stays open.
 
-A pull, sign-out, account deletion or change of login retires the local storage marker and
-requests deletion of the database. Pending encodes check that marker before
-writing. The marker and a hint that a write succeeded carry no decryption
-authority. If a page and the storage marker disagree, the app checks the
-current cookie with `HEAD /gallery/session`. Only the session gate can settle
-the conflict. A normal gallery visit needs no extra request. Pages without
-a login tag, such as consent and error pages, use the same check. A
-short-lived, host-only boolean on local and provider session changes or a
-change to Clerk's client marker asks open galleries to recheck even when
+A pull, sign-out, account deletion or change of login retires the local
+storage marker and requests deletion of the database. Pending encodes
+check the marker before writing. Neither the marker nor the hint that a
+write succeeded carries decryption authority.
+
+If a page and the storage marker disagree, the app checks the current
+cookie with `HEAD /gallery/session`. Only the session gate can settle the
+conflict. Consent and error pages without a login tag use the same check.
+Local and provider session changes set a short-lived, host-only flag.
+That flag or a change to Clerk's client marker prompts a check even if
 sign-in redirects off the app origin. Neither hint authenticates the user.
 A separate HTTP-only flag lets the local sign-in page finish deleting the
-database after the browser leaves Settings.
+database after the browser leaves Settings. A gallery returning from the
+background verifies the session in case a notification expired while it
+was suspended. An ordinary visit with a matching login needs no extra
+request.
 
 An open gallery reloads on a change of login, on restoration from the
 browser's back/forward cache or on a mismatch between a fragment request
 and the current login. If a conflicting session cannot be confirmed, the
 gallery retires the store and retries with a new authenticated document.
 If the check still fails, the gallery runs without saved pictures.
-Unavailable Web Crypto, denied storage, a corrupt record or a missing key
-leaves the current render in charge. A previous
-picture can only cover a loading card briefly and never enters the in-memory
-reuse map or supplies a new encrypted record. Encryption protects the stored
-copy. A compromised app origin can still see what an authorized page shows.
+If Web Crypto, storage or a valid record is unavailable, the current
+render stays in charge. The previous picture covers a loading card only
+briefly. It never enters the in-memory reuse map or supplies a new
+encrypted record. Encryption protects the stored copy. A compromised app
+origin can still see what an authorized page shows.
 
 The **Read glance** button requests the regular frame through the same
 owner or recipient refresh route. It exposes the document's accessibility

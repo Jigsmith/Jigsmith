@@ -840,6 +840,14 @@ test('a browser without secure storage keeps the live gallery on every login', {
 
 test('an unavailable session check retires the old gallery and falls back to a fresh listing', { tag: '@picture' },
   async ({ page, context, glance }) => {
+    await page.addInitScript(() => {
+      if (top !== window) return;
+      const put = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === sessionStorage) throw new DOMException('Full', 'QuotaExceededError');
+        put.call(this, key, value);
+      };
+    });
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
@@ -865,8 +873,55 @@ test('an unavailable session check retires the old gallery and falls back to a f
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     expect(checks).toBe(2);
+    expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
     expect(await page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
     await other.close();
+  });
+
+test('logout overtakes a delayed first gallery even with an empty picture store', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    await glance(finishedGlance('<h2>Private</h2>'));
+    const held = Promise.withResolvers<() => Promise<void>>();
+    await page.route('**/search', async route => {
+      const response = await route.fetch();
+      expect(await response.text()).toContain('data-picture-session');
+      held.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
+    const visiting = page.goto('/search', { waitUntil: 'commit' });
+    const release = await held.promise;
+    // No app document has run yet. Only the server's sign-out notification
+    // can tell this response that it no longer belongs to the browser.
+    const out = await context.request.post('/auth/logout', { maxRedirects: 0 });
+    expect(out.status()).toBe(302);
+    await release();
+    await visiting;
+    await expect(page).toHaveURL(/auth\/login/);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
+  });
+
+test('a returning gallery checks the login even after the notification expired', { tag: '@picture' },
+  async ({ page, context, glance }) => {
+    const well = await glance(finishedGlance('<h2>Private</h2>'));
+    await page.goto('/search');
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    const first = await page.locator('html').getAttribute('data-picture-session');
+    // A change to the hosted login hint only triggers a server check.
+    // The server still confirms this browser has the same session.
+    const checked = page.waitForResponse(r => r.url().endsWith('/gallery/session'));
+    await page.evaluate(() => {
+      document.cookie = '__client_uat=1; Path=/';
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect((await checked).status()).toBe(204);
+    await expect(page.locator('html')).toHaveAttribute('data-picture-session', first!);
+    // Simulate a suspended tab missing the whole notification window.
+    await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '__client_uat=1' }); });
+    await login(context);
+    await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('html')).not.toHaveAttribute('data-picture-session', first!);
+    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
   });
 
 test('a login going straight to the public render origin retires the old gallery', { tag: '@picture' },

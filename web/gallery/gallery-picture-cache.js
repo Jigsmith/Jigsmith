@@ -8,7 +8,7 @@ const lifetime = 7 * 24 * 60 * 60 * 1000;
 const maxBytes = 256 * 1024;
 const maxEntries = 128;
 const page = document.documentElement?.dataset;
-const enabled = Boolean(window.crypto?.subtle);
+const enabled = Boolean(window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout);
 const session = enabled && page?.pictureSession;
 const issued = Number(page?.pictureTime);
 const gallery = enabled && Number.isSafeInteger(issued) && issued > 0;
@@ -117,20 +117,23 @@ async function start(recheckLogin = false) {
   try {
     if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
     const previous = localStorage.getItem(name);
-    if (!session && !previous) return;
     const check = notified();
-    if (check) document.cookie = recheck + '=; Path=/; Max-Age=0; SameSite=Lax';
+    if (!session && !previous && !check) return;
     let login = session;
-    if (!login || recheckLogin || (previous && (check || !previous.startsWith(login + '.')))) {
+    // Even a browser with an empty store may have an old first listing
+    // in flight when the user signs out or changes accounts.
+    if (!login || check || recheckLogin || (previous && !previous.startsWith(login + '.'))) {
       try {
         login = await confirmedLogin();
       } catch {
         // Retire pending writes even if the check is unavailable. The
         // gallery bootstrap bounds retries on an initial conflict. An
         // already open gallery must also get a fresh document.
-        if (previous && previous !== 'signed-out' && localStorage.getItem(name) === previous) rotate('');
+        if (previous !== 'signed-out' && localStorage.getItem(name) === previous) rotate('');
         if (recheckLogin && gallery) reloadGallery();
         return;
+      } finally {
+        if (check) document.cookie = recheck + '=; Path=/; Max-Age=0; SameSite=Lax';
       }
       if (localStorage.getItem(name) !== previous) return start();
     }
@@ -184,7 +187,11 @@ if (gallery) {
     } catch { /* A browser may deny cookie access. */ }
   }
   window.addEventListener('focus', checkRedirect);
-  document.addEventListener('visibilitychange', checkRedirect);
+  // A suspended tab can outlive a notification. Verify on return even
+  // when the redirect never reached an app page in the other tab.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) start(true);
+  });
   if (window.cookieStore) window.cookieStore.addEventListener('change', checkRedirect);
   else setInterval(checkRedirect, 2000);
 }
