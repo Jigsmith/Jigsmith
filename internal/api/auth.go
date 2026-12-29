@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ const (
 	// a row can be deleted, so logout takes effect on the next request
 	// rather than whenever a token would have expired.
 	sessionCookieName = "jigsmith_session"
+	// One bit on the sign-out redirect. Only that visit to local sign-in
+	// needs to finish clearing pictures in a browser that left Settings.
+	signedOutCookie = "jigsmith_signed_out"
 	// The login-flow cookies, alive only for the round trip to the provider.
 	stateCookieName    = "jigsmith_auth_state"
 	verifierCookieName = "jigsmith_auth_verifier"
@@ -393,8 +397,20 @@ func (ro *Router) startSession(w http.ResponseWriter, r *http.Request, user *sto
 		return err
 	}
 	ro.setCookie(w, sessionCookieName, sid, ro.sessionTTL())
+	ro.recheckGalleryLogin(w)
 	slog.Info("login", slog.Int64("user_id", user.ID), slog.String("method", method))
 	return nil
+}
+
+// A sign-in can redirect straight to a public share or a download, with
+// no app page to notify open galleries. Keep the notice until an app
+// page acknowledges it or the last possible saved picture has expired.
+// Each change gets a distinct value with no user or session authority.
+func (ro *Router) recheckGalleryLogin(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: "jigsmith_gallery_recheck", Value: rand.Text(), Path: "/", MaxAge: 7 * 24 * 60 * 60,
+		SameSite: http.SameSiteLaxMode, Secure: ro.cookieSecure(),
+	})
 }
 
 // authLogout revokes the session server-side. Dropping the cookie alone would
@@ -413,9 +429,19 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	ro.clearBrowserSession(w)
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// Both logout and account deletion end the browser session. A departing
+// page may be gone before its IndexedDB deletion request can finish.
+func (ro *Router) clearBrowserSession(w http.ResponseWriter) {
 	ro.clearCookie(w, sessionCookieName)
 	ro.clearCookie(w, descentCookieName)
-	http.Redirect(w, r, "/", http.StatusFound)
+	ro.recheckGalleryLogin(w)
+	if ro.localLoginEnabled() {
+		ro.setCookie(w, signedOutCookie, "1", time.Minute)
+	}
 }
 
 // loginPageData feeds the login page. Username and Error are echoed back into
@@ -433,7 +459,8 @@ type loginPageData struct {
 	SSO      bool
 	SSOHref  string
 	// Descend asks the page to play the sign-in descent (Exh-vsw0).
-	Descend bool
+	Descend   bool
+	SignedOut bool
 }
 
 // renderLogin writes the login page. next must already have been through
@@ -448,6 +475,10 @@ func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int
 		SSO:      ro.identityEnabled(),
 		SSOHref:  "/auth/sso",
 		Descend:  ro.playsDescent(w, r),
+	}
+	if _, err := r.Cookie(signedOutCookie); err == nil {
+		ro.clearCookie(w, signedOutCookie)
+		data.SignedOut = true
 	}
 	if data.SSO && next != "" {
 		data.SSOHref += "?next=" + url.QueryEscape(next)

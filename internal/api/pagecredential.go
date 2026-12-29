@@ -41,6 +41,10 @@ import (
 type pageCredentials struct {
 	Clerk *clerkView
 
+	// Opaque login partition. A successful sign-in can land on any app
+	// page, including Settings, while a previous gallery remains open.
+	PictureSession string
+
 	// Token is the bearer credential the page's fetches carry, or "" when the
 	// visitor already has one (a session cookie the browser attaches
 	// automatically) or is entitled to none.
@@ -130,6 +134,7 @@ func (ro *Router) pageCredentials(r *http.Request) pageCredentials {
 	readOnly := p.ReadOnly
 	return pageCredentials{
 		Clerk:              ro.clerkView(r),
+		PictureSession:     ro.galleryPictureSession(r),
 		Token:              ro.pageToken(ctx, anonymous),
 		RelayEnabled:       ro.cfg.Relay.Enabled && !anonymous,
 		ConnectionsEnabled: ro.cfg.Connections != nil && !anonymous,
@@ -192,4 +197,21 @@ func (ro *Router) pageToken(ctx context.Context, anonymous bool) string {
 		return ""
 	}
 	return ro.cfg.AuthToken
+}
+
+// Only a verified login has a lifetime suitable for saved gallery pictures.
+// Ignore stray cookies on public, bearer and login-free requests.
+func (ro *Router) galleryPictureSession(r *http.Request) string {
+	if !sessionAuthed(r.Context()) {
+		return ""
+	}
+	viewer := ownerIDFromCtx(r.Context())
+	if ro.cfg.Clerk != nil {
+		if id := ro.cfg.Clerk.SessionID(r); id != "" {
+			return ro.tokens.GallerySession("clerk:"+id, viewer)
+		}
+	} else if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
+		return ro.tokens.GallerySession("local:"+cookie.Value, viewer)
+	}
+	return ""
 }

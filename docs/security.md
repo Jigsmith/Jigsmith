@@ -1051,7 +1051,130 @@ The capability-registry work (av-u0vc) covers the **capability-bridge family
 only**; storage adapters and polyfills are orthogonal axes it does not touch.
 Bare "shim" never means the whole preamble — say "render preamble."
 
-**Widget renders take a narrowed preamble** (av-fafu). A gallery card's widget
+**Static gallery images.** An eligible glance can render through
+`/w/:artifactID/image` on the render origin. Its signed image scope cannot
+open a document. The handler checks the current owner and connection policy,
+the browser's image destination and the app-origin referrer. Missing browser
+metadata fails closed. Protected glances retain the path-pinned wrapper.
+
+The renderer rechecks the current blob on every request. Only presentational
+elements and attributes are serialized. The renderer escapes XML text and
+attributes, and emits stylesheets as CDATA only when they contain no closing
+delimiter. The browser's
+[SVG image processing mode](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode)
+isolates the result. The response also carries a sandbox CSP with no scripts,
+network, base URL, framing or forms, permits inline styles, denies device
+permissions and uses `no-store`. It contains no saved state, bridges or
+credentials. The eligibility hint never authorizes a request.
+
+**Gallery pictures for the current visit.** A small, unprotected gallery
+document containing the literal completion event name can include a
+presentation helper. It runs inside the same opaque frame after the
+ordinary render and state checks. The renderer skips declarative shadow
+markup. The helper tracks whether the document calls `attachShadow`
+successfully, including for closed roots. It retains only a boolean and
+leaves the frame in place in that case. It uses the existing image policy
+to draw eligible layouts to a canvas through a local SVG. No server runs
+guest code.
+The gallery sends an empty `MessageChannel` port to that exact frame after
+its health report and the author's `jigsmith:glance-ready` event. They can
+arrive in either order. The latter is only a presentation hint and cannot
+clear a failed health check. The helper accepts the request from its app-origin parent
+only. The host accepts a single bounded `ImageBitmap` with the expected
+comparison key, card dimensions and current mount. It draws the pixels into
+a non-interactive canvas and removes the frame. The reply remains untrusted.
+No guest markup, URL or instruction is interpreted by the app. Disposing the
+mount or reaching the timeout closes the channel.
+
+The gallery keeps detached pictures in memory for a visit. When a card returns,
+the normal listing or owner/recipient refresh route must still authorize it.
+Only an eligible well from that response can select a picture. The comparison
+key covers the viewer, owner, artifact, immutable source and glance revisions,
+state-sharing mode, look and network settings. It uses a separate signing
+label and conveys no render or API authority. A changed glance cannot fill
+an old entry because the renderer derives its own key from the artifact it
+actually reads. Saved values can stay stale until a manual refresh. A
+connection-protected well never receives a key or a capture helper.
+
+**Pictures across visits.** A signed-in gallery listing can return a
+separate key for each authorized, unprotected frame. The signer uses distinct
+HMAC labels for the login partition and the 256-bit picture key. The inputs
+bind the verified local or Clerk session, viewer and comparison key above.
+Renewing a Clerk token preserves its session. A new login gets different
+keys. Public pages, bearer tokens, login-free installs, static images and
+connection-protected frames receive no decryption key. A fresh listing
+requires the ordinary access checks and uses `Cache-Control: no-store`.
+There is no offline path. The app imports keys as non-extractable Web Crypto
+keys and keeps them out of storage, URLs and guest messages.
+
+The app encodes only checked canvas pixels as PNG and encrypts each write
+with AES-GCM and a fresh random 96-bit IV. IndexedDB holds an opaque preview
+ID, timestamp, IV and ciphertext including the authentication tag. Associated
+data binds the login and refresh generation, preview ID, viewport, display
+scale, color preferences and timestamp. The browser checks age and size
+before decryption and checks the decoded dimensions and current mount before
+display. Reading a picture never renews its seven-day lifetime. Server time
+on the listing anchors the age check, including time spent waiting for the
+page to load. The store holds up to 128 ciphertexts of at most 256 KiB each.
+Expired ciphertext may remain while the browser is closed. The gallery
+sweeps it on opening the store and hourly while it stays open.
+
+A pull, sign-out, account deletion or change of login retires the local
+storage marker and requests deletion of the database. Pending encodes
+check the marker before writing. Neither the marker nor the hint that a
+write succeeded carries decryption authority.
+
+If a page and the storage marker disagree, the app checks the current
+cookie with `HEAD /gallery/session`. Only the session gate can settle the
+conflict. Consent and error pages without a login tag use the same check.
+Local and provider session changes set a host-only cookie with a different
+random value for each change. It lasts until the app acknowledges the
+change or seven days have passed. That cookie or a change
+to Clerk's client marker prompts a check even if sign-in redirects off
+the app origin. Neither hint authenticates the user. If a hint or the
+storage marker changes while a check is in flight, the app discards the
+answer and checks again. An initial navigation delayed for a minute or
+more on the browser’s monotonic clock requires confirmation even if the
+browser lost a notice. Clock differences alone never select a login
+or hold up a fresh visit. The hosted sign-in
+page records a sign-out even when a previous gallery has not yet
+initialized the store.
+A separate HTTP-only flag lets the local sign-in page finish deleting the
+database after the browser leaves Settings.
+
+An ordinary visit with a matching login needs no extra request. Returning
+from the background checks the session again. A login change hides the
+gallery during that check, as does a local or OIDC session returning
+after a minute or more away. On hosted installations the existing API
+client can renew an expired token and retry once while the unchanged
+gallery stays visible. When there is no sign of a login change, a
+connection failure leaves the already authorized page in place and the
+gallery checks again on reconnection or its next return.
+
+An open gallery reloads on a change of login, on restoration from the
+browser's back/forward cache or on a mismatch between a fragment request
+and the current login. If a conflicting session cannot be confirmed, the
+gallery retires the store and retries with a new authenticated document.
+If the check still fails, the gallery runs without saved pictures only
+when the marker and login hints stayed unchanged through the retry.
+A new login during the navigation or its check requires a new listing.
+Each new login notice replaces the fallback marker even during a
+continuing outage. Other open galleries must reload for that login,
+while another failure for the same marker leaves the fallback in place.
+Storage failures cannot prevent a confirmed login change from retiring
+the old gallery. A tab that cannot publish the change leaves the notice
+for other tabs. If Web Crypto, storage or a valid record is unavailable,
+the current render stays in charge. The previous picture covers a loading card only
+briefly. It never enters the in-memory reuse map or supplies a new
+encrypted record. Encryption protects the stored copy. A compromised app
+origin can still see what an authorized page shows.
+
+The **Read glance** button requests the regular frame through the same
+owner or recipient refresh route. It exposes the document's accessibility
+tree under its original sandbox and keeps keyboard focus in the gallery.
+The app does not extract text from the guest or read its DOM.
+
+**Live widget renders take a narrowed preamble** (av-fafu). A gallery card's widget
 is served from the same render surface under the *artifact's* CSP, so its
 network reach is identical — but it gets the storage adapter with writes
 short-circuited, and **no capability bridges and no polyfills at all** (not

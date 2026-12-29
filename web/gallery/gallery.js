@@ -1,6 +1,7 @@
 // Shared behavior for server-defined galleries. Endpoints and paging URLs live
 // in their templates; this module owns only typing, shortcuts and request races.
 import { eventScope } from './event-scope.js';
+import { initializeGalleryRefresh } from './gallery-refresh.js';
 
 export function initializeGallery(root) {
   const events = eventScope();
@@ -28,6 +29,10 @@ export function initializeGallery(root) {
   }
 
   if (form) {
+    initializeGalleryRefresh(root, form, events, () => {
+      revision++;
+      search();
+    });
     events.on(input, 'input', () => {
       syncClear();
       if (query === input.value.trim()) return;
@@ -71,6 +76,12 @@ export function initializeGallery(root) {
     const { ctx } = event.detail;
     if (ctx.sourceElement.closest('[data-gallery]') !== root) return;
     if (ctx.target?.id === 'gallery-content') return;
+    // Card fallback URLs carry only the artifact ID. Keep the same
+    // revision guard so a new search still invalidates in-flight replies.
+    if (ctx.sourceElement.closest('[data-gallery-widget]')) {
+      requests.set(ctx, revision);
+      return;
+    }
     const requestQuery = (new URL(ctx.request.action, window.location.href).searchParams.get('q') || '').trim();
     if (requestQuery !== query) {
       event.preventDefault();
@@ -84,12 +95,20 @@ export function initializeGallery(root) {
   for (const name of ['htmx:before:response', 'htmx:after:request', 'htmx:before:swap']) {
     events.on(root, name, (event) => {
       const { ctx } = event.detail;
-      if (requests.has(ctx) && requests.get(ctx) !== revision) event.preventDefault();
+      if (requests.has(ctx) && requests.get(ctx) !== revision) {
+        event.preventDefault();
+      } else if (name === 'htmx:before:swap' && ctx.sourceElement === form && ctx.response?.status >= 500) {
+        // Keep the last successful page through temporary failures, including
+        // repeated Try again submissions. htmx handles HX-Refresh first.
+        event.preventDefault();
+        if (searchError) searchError.hidden = false;
+      }
     });
   }
   events.on(root, 'htmx:error', (event) => {
     const { ctx } = event.detail;
     if (!requests.has(ctx) || requests.get(ctx) !== revision || ctx.request.signal.aborted) return;
+    if (ctx.sourceElement.closest('[data-gallery-widget]')) return;
     const more = ctx.sourceElement.closest('.gallery-more');
     const button = more?.querySelector('[data-gallery-page]');
     if (button) button.textContent = button.dataset.retryLabel;

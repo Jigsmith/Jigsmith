@@ -12,7 +12,7 @@
      template values, where html/template's contextual escaping keeps them
      text. */}}
 {{define "admin"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}">
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

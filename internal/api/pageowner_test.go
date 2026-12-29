@@ -343,7 +343,7 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 	require.NoError(t, ro.cfg.Blob.Put(ctx, blobID,
 		strings.NewReader("<html><body><h1>"+bodyMarker+"</h1><script>fetch('https://"+id+".example/data')</script></body></html>")))
 	require.NoError(t, ro.cfg.Blob.Put(ctx, widgetBlobID,
-		strings.NewReader("<html><body>"+bodyMarker+" tile</body></html>")))
+		strings.NewReader("<html><body>"+bodyMarker+" tile<script>void 0</script></body></html>")))
 	require.NoError(t, ro.cfg.Store.PutArtifact(ctx, &store.Artifact{
 		ID: id, OwnerID: owner, Title: title,
 		SourceBlobID: blobID, WidgetBlobID: widgetBlobID,
@@ -396,48 +396,48 @@ func responseText(w *httptest.ResponseRecorder) string {
 	return w.Body.String() + "\n" + w.Header().Get("Location")
 }
 
-// renderURLPattern finds the render-origin URLs a page points its frames and
-// redirects at. It stops at "&" so a cache-busting parameter (rendered as
+// renderURLPattern finds the render-origin URLs used for frames, images
+// and redirects. It stops at "&" so a cache-busting parameter (rendered as
 // "&amp;" in markup) is not swallowed into the token.
-//
-// An earlier version's document (av-vw7r) is /a/<id>/versions/<seq>, and is
-// matched too: a pattern that only knew the live shapes would walk straight past
-// the one render URL whose token is scoped differently, and say nothing.
 var renderURLPattern = regexp.MustCompile(
-	`https://render\.test/([aw])/([^/?"'\s&]+)(?:/versions/(\d+))?\?` + rendertoken.Param + `=([^"'\s&]+)`)
+	`https://render\.test/[aw]/([^/?"'\s&]+)(/versions/\d+|/image)?\?` + rendertoken.Param + `=([^"'\s&]+)`)
 
 type renderCredential struct {
 	url        string
 	artifactID string
-	// version is the version a document shows, "" for the live document. It
-	// decides what the token is verified against: a version's token is scoped to
-	// that version, not to the artifact.
-	version string
-	token   string
+	suffix     string
+	token      string
 }
 
 // scope is what the credential's token was minted for.
 func (c renderCredential) scope() string {
-	if c.version == "" {
-		return c.artifactID
+	if c.suffix == "/image" {
+		return rendertoken.WidgetImageScope(c.artifactID)
 	}
-	seq, _ := strconv.Atoi(c.version)
-	return rendertoken.VersionScope(c.artifactID, seq)
+	if version, ok := strings.CutPrefix(c.suffix, "/versions/"); ok {
+		seq, _ := strconv.Atoi(version)
+		return rendertoken.VersionScope(c.artifactID, seq)
+	}
+	return c.artifactID
+}
+
+func (c renderCredential) fetch(t *testing.T, ro *Router) *httptest.ResponseRecorder {
+	t.Helper()
+	if c.suffix != "/image" {
+		return renderGet(t, ro, c.url)
+	}
+	req := httptest.NewRequest(http.MethodGet, c.url, nil)
+	req.Header.Set("Sec-Fetch-Dest", "image")
+	req.Header.Set("Referer", ro.cfg.AppOrigin+"/")
+	w := httptest.NewRecorder()
+	ro.RenderHandler(testRenderStore(ro)).ServeHTTP(w, req)
+	return w
 }
 
 func renderCredentialsIn(text string) []renderCredential {
 	var out []renderCredential
 	for _, m := range renderURLPattern.FindAllStringSubmatch(text, -1) {
-		path := m[1] + "/" + m[2]
-		if m[3] != "" {
-			path += "/versions/" + m[3]
-		}
-		out = append(out, renderCredential{
-			url:        "https://render.test/" + path + "?" + rendertoken.Param + "=" + m[4],
-			artifactID: m[2],
-			version:    m[3],
-			token:      m[4],
-		})
+		out = append(out, renderCredential{url: m[0], artifactID: m[1], suffix: m[2], token: m[3]})
 	}
 	return out
 }
@@ -600,7 +600,7 @@ func TestNoRenderURLOnASecondOwnersPageServesAnotherOwnersArtifactOrState(t *tes
 		page := in.get(t, path, in.cookieTwo)
 		for _, c := range renderCredentialsIn(responseText(page)) {
 			followed++
-			doc := renderGet(t, in.ro, c.url)
+			doc := c.fetch(t, in.ro)
 			assert.NotContains(t, doc.Body.String(), ownerOneBody,
 				"a frame URL on GET %s rendered another owner's artifact body", path)
 			assert.NotContains(t, doc.Body.String(), ownerOneState,

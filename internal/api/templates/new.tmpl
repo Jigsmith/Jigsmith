@@ -15,7 +15,7 @@
      to that artifact's own page, in Modify. The brief itself crosses in
      tab-local storage, never in this HTML and never in the URL. */}}
 {{define "new"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}">
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

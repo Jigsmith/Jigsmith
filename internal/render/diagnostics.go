@@ -13,6 +13,7 @@ var diagnosticsJS string
 // and optional relay) from edits that can occur between two scripts.
 type previewDocument struct {
 	channel    string
+	glanceID   string
 	version    int
 	extraLines int
 	rewrites   [2]*lineChange

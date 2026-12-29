@@ -19,6 +19,7 @@ import (
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/momja/Jigsmith/internal/connectors"
 	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -30,16 +31,27 @@ func TestPrivateWidgetWrapperPinsOnePathAndKeepsFreshReloadWrapped(t *testing.T)
 	assert.NotContains(t, widgetFrameDocument(messages.EnglishUS, "https://render.example/w/app-1?t=secret"), "<script")
 	ro := newTestRouter(t)
 	id := createOwnArtifact(t, ro)
-	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<p>Account balance</p>").Code)
+	require.Equal(t, http.StatusOK, putWidgetReq(t, ro, id, "<!doctype html><p>Account balance</p>").Code)
+	imageToken := ro.tokens.Mint(rendertoken.WidgetImageScope(id), defaultOwnerID)
 	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
 	ro.cfg.ConnectionPolicy = service
 	c, err := service.Create(context.Background(), 1, connectors.CreateRequest{Name: "Account", Recipe: "bearer", Origin: "https://api.example.test", Secret: "private-key"}, connectors.UnlimitedLimits())
 	require.NoError(t, err)
 	_, err = service.Grant(context.Background(), 1, id, connectors.GrantRequest{ConnectionID: c.ID})
 	require.NoError(t, err)
+	// The policy changed between listing the gallery and fetching its image.
+	req := httptest.NewRequest("GET", "/w/"+id+"/image?t="+imageToken, nil)
+	req.Header.Set("Sec-Fetch-Dest", "image")
+	req.Header.Set("Referer", ro.cfg.AppOrigin+"/")
+	image := httptest.NewRecorder()
+	ro.RenderHandler(testRenderStore(ro)).ServeHTTP(image, req)
+	require.Equal(t, http.StatusForbidden, image.Code)
+	assert.NotContains(t, image.Body.String(), "Account balance")
 	for _, path := range []string{"/search", "/partials/card-widget?artifact=" + id, "/artifacts/" + id + "/edit"} {
 		page := getPage(t, ro, path)
 		assert.Contains(t, page, "data-widget-wrapper", path)
+		assert.NotContains(t, page, "data-widget-key", path)
+		assert.NotContains(t, page, "preview=1", path)
 		assert.Contains(t, page, `sandbox="allow-scripts allow-same-origin"`, path)
 	}
 	w := doJSON(t, ro, http.MethodGet, "/artifacts/"+id+"/widget/open", nil)
@@ -62,6 +74,8 @@ func TestRecipientWidgetRefreshKeepsConnectionDataProtected(t *testing.T) {
 	page := in.get(t, "/shared", in.cookieTwo)
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "data-widget-wrapper")
+	assert.NotContains(t, page.Body.String(), "data-widget-key")
+	assert.NotContains(t, page.Body.String(), "data-picture-key")
 	reload := in.get(t, "/artifacts/"+in.granted+"/widget/viewer/open", in.cookieTwo)
 	require.Equal(t, http.StatusOK, reload.Code, reload.Body.String())
 	assert.Empty(t, reload.Header().Get("Location"))
@@ -179,4 +193,69 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 		assert.Zero(t, forbiddenHits.Load(), destination)
 		assert.Equal(t, beforeRender, renderHits.Load(), "another viewer or anonymous token cannot bypass the private policy path")
 	}
+}
+
+func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
+	for _, glance := range []struct{ name, html, ready string }{
+		{"image", "<!doctype html><p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
+		{"snapshot", "<!doctype html><p>Account balance</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
+	} {
+		t.Run(glance.name, func(t *testing.T) { testGalleryPreviewBecomesProtected(t, glance.html, glance.ready) })
+	}
+}
+
+func testGalleryPreviewBecomesProtected(t *testing.T, body, ready string) {
+	ro := newTestRouter(t)
+	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
+	ro.cfg.ConnectionPolicy = service
+	id := createOwnArtifact(t, ro)
+	require.Equal(t, 200, putWidgetReq(t, ro, id, body).Code)
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
+	defer render.Close()
+	ro.cfg.RenderOrigin = render.URL
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, closeTab, err := browser.Tab(t.Context())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	run := func(action chromedp.Action[chromedp.Void]) {
+		_, err := chromedp.Run(ctx, action)
+		require.NoError(t, err)
+	}
+	run(chromedp.Navigate(app.URL + "/search"))
+	run(chromedp.Poll[chromedp.Void](ready))
+	run(chromedp.Evaluate[chromedp.Void](`document.body.style.minHeight='4000px';scrollTo(0,2500)`))
+	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image, .card-widget-snapshot')`))
+
+	connection, err := service.Create(ctx, 1, connectors.CreateRequest{Name: "Account", Recipe: "bearer", Origin: "https://api.example.test", Secret: "private-key"}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	_, err = service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: connection.ID})
+	require.NoError(t, err)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('iframe[data-widget-wrapper].widget-ready')?.contentDocument?.querySelector('iframe')?.getAttribute('sandbox') === 'allow-scripts'`))
+
+	// On every re-entry use the current wrapper policy in both directions.
+	// Removing access alone retains provenance until the data is cleared.
+	leave := func() {
+		run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,2500)`))
+		run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-frame')`))
+	}
+	leave()
+	require.NoError(t, service.Ungrant(ctx, 1, id, connection.ID))
+	require.NoError(t, service.ClearData(ctx, 1, id))
+	require.Equal(t, 200, putWidgetReq(t, ro, id, "<p>Live balance</p><script>void 0</script>").Code)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('.card-widget-frame.widget-ready:not([data-widget-wrapper])')?.getAttribute('sandbox') === 'allow-scripts'`))
+
+	leave()
+	_, err = service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: connection.ID})
+	require.NoError(t, err)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('iframe[data-widget-wrapper].widget-ready')?.contentDocument?.querySelector('iframe')?.getAttribute('sandbox') === 'allow-scripts'`))
 }

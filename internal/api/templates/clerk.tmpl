@@ -10,6 +10,7 @@
 <html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
+{{if ne .Mode "logout"}}{{template "syncGalleryLogin"}}{{end}}
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{msg "templates.clerk.pageTitle" "page" .Header.Title}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">

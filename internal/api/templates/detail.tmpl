@@ -1,6 +1,6 @@
 {{/* Artifact detail (viewer) page. Data: detailPageData (gallery.go). */}}
 {{define "detail"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.Theme}}">
+<html lang="{{lang}}" data-gallery-theme="{{.Theme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

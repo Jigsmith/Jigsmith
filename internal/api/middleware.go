@@ -563,8 +563,14 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 		}
 		if ownerID, ok := ro.sessionUser(r); ok {
 			ctx := withPrincipal(r.Context(), Principal{OwnerID: ownerID, Kind: PrincipalSession})
-			next.ServeHTTP(w, r.WithContext(ctx))
-			return
+			r = r.WithContext(ctx)
+			// A gallery may still be open while a different login replaces
+			// its cookie. Use the normal htmx reload path in that case.
+			expected := r.Header.Get("X-Jigsmith-Gallery-Session")
+			if expected == "" || expected == ro.galleryPictureSession(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		// Only a top-level navigation can survive a trip to the provider.
 		// A fetch (htmx fragment, page JS) gets a status its caller can

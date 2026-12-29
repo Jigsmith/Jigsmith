@@ -23,6 +23,7 @@ import (
 	"github.com/momja/Jigsmith/internal/color"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/render"
 	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/momja/Jigsmith/internal/scanner"
 	"github.com/momja/Jigsmith/internal/store"
@@ -71,8 +72,8 @@ type renderURLs struct {
 	navigationWithoutCredential bool
 	// The callback is request-scoped like the minted viewer credential. A
 	// failed policy read selects the protective wrapper, never an open frame.
-	widgetProtected func(string) (bool, error)
-	documentPolicy  func(string) (string, bool, error)
+	documentPolicy func(string) (string, bool, error)
+	imageEligible  func(string) bool
 }
 
 // renderURLs relies on ro.tokens being non-nil (see the signer field's
@@ -87,9 +88,7 @@ func (ro *Router) renderURLs(r *http.Request) renderURLs {
 		viewerID:                    viewer,
 		anonymous:                   publicVisitor(r.Context()),
 		navigationWithoutCredential: publicVisitor(r.Context()) || (!ro.loginEnabled() && ro.cfg.AuthToken == ""),
-		widgetProtected: func(artifact string) (bool, error) {
-			return ro.hasConnectionDataPolicies(r.Context(), viewer, artifact)
-		},
+		imageEligible:               ro.galleryImageEligibility(r),
 		documentPolicy: func(artifact string) (string, bool, error) {
 			return ro.renderDocumentPolicy(r.Context(), viewer, artifact)
 		},
@@ -191,17 +190,30 @@ func (u renderURLs) version(id string, seq int) string {
 	return u.origin + "/a/" + id + policySuffix(policy) + "/versions/" + strconv.Itoa(seq) + "?" + rendertoken.Param + "=" + u.signer.Mint(scope, u.ownerID)
 }
 
+func (u renderURLs) widgetImage(id string) string {
+	// Two partial renders can mint the same credential within one second.
+	// Give each a new URL so the browser checks the current glance again.
+	return cacheBust(u.origin + "/w/" + id + "/image?" + rendertoken.Param + "=" + u.mint(rendertoken.WidgetImageScope(id)))
+}
+
 // widget returns the tokened URL of an artifact's widget document.
 func (u renderURLs) widget(id string) string {
+	target, _ := u.widgetFrame(id)
+	return target
+}
+
+// Choose the wrapper, signed path and eligibility for a picture from one
+// policy read. A second lookup could observe a change in connection access.
+func (u renderURLs) widgetFrame(id string) (target string, wrapped bool) {
 	policy, err := u.policyPath(id)
 	if err != nil {
-		return u.origin + "/w/" + id + "?" + rendertoken.Param + "=invalid"
+		return u.origin + "/w/" + id + "?" + rendertoken.Param + "=invalid", true
 	}
 	scope := id
 	if policy != "" {
 		scope = rendertoken.PolicyScope(scope, policy)
 	}
-	return u.origin + "/w/" + id + policySuffix(policy) + "?" + rendertoken.Param + "=" + u.mint(scope)
+	return u.origin + "/w/" + id + policySuffix(policy) + "?" + rendertoken.Param + "=" + u.mint(scope), policy != ""
 }
 
 // cacheBust appends the per-render stamp that makes a browser actually refetch
@@ -719,13 +731,7 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if view.URL != "" {
 		view.URL = cacheBust(view.URL)
 	}
-	fragment, err := renderPage(requestLocale(r), "cardWidget", view)
-	if err != nil {
-		fragmentServerError(w, r, "card widget partial render", err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, fragment)
+	ro.writeFragment(w, r, "cardWidget", view)
 }
 
 // tagPanelPartial re-renders the edit page's Tags panel body after a tag
@@ -1065,9 +1071,8 @@ func (v capabilityView) HasTrigger() bool {
 	return !v.Compact || !v.Sandboxed() || v.Share.Level != ""
 }
 
-// widgetView is a card's tile (av-fafu). Exactly one of its two states
-// renders: a live widget frame when the artifact has a widget document, or the
-// server-rendered default tile when it doesn't.
+// widgetView is a card’s tile. Gallery cards may show a static image instead
+// of a live document. Both keep the server-rendered monogram as fallback.
 //
 // The default is deliberately not an iframe or an image. An artifact without a
 // widget is the common case, and a gallery of forty cards must not pay forty
@@ -1076,8 +1081,13 @@ func (v capabilityView) HasTrigger() bool {
 // stable for the life of the artifact, so a card keeps the same face every
 // visit and stays recognizable at a glance.
 type widgetView struct {
-	// URL is the render-origin widget document, empty when there is no widget.
-	URL string
+	// URL points to the render-origin preview and is empty for a monogram.
+	URL   string
+	Image bool
+	// PreviewID is set only for gallery previews that can be reused.
+	PreviewID string
+	// PictureKey unlocks a previous bitmap for this login on the app origin.
+	PictureKey string
 	// ReloadURL marks gallery widgets whose live documents are unloaded away
 	// from the viewport. Re-entry mints a fresh render credential here.
 	ReloadURL string
@@ -1240,19 +1250,26 @@ func newWidgetView(a *store.Artifact, urls renderURLs) widgetView {
 		Title:    a.Title,
 	}
 	if a.WidgetBlobID != "" {
-		v.URL = urls.widget(a.ID)
-		if urls.widgetProtected != nil && !urls.anonymous {
-			protected, err := urls.widgetProtected(a.ID)
-			v.Wrapped = protected || err != nil
-		}
+		v.URL, v.Wrapped = urls.widgetFrame(a.ID)
 	}
 	return v
 }
 
 func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
 	v := newWidgetView(a, urls)
-	if v.URL != "" {
-		v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
+	if v.URL == "" {
+		return v
+	}
+	v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
+	if v.Wrapped {
+		return v
+	}
+	v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)
+	if urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
+		v.Image = true
+		v.URL = urls.widgetImage(a.ID) + "&preview=" + v.PreviewID
+	} else {
+		v.URL += "&preview=1"
 	}
 	return v
 }

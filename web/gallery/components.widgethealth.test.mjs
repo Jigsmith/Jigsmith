@@ -191,3 +191,46 @@ test("a reused frame waits for its current document to draw", async (t) => {
   assert.equal(ready(), true);
   assert.equal(card.failed(), false);
 });
+
+test('a slow image shows the monogram until load and drops its watcher on disposal', async (t) => {
+  const page = loadWidgetHealth(t);
+  const card = page.addCard();
+  const image = card.frame;
+  image.tagName = 'IMG';
+  card.root.querySelectorAll = selector => selector === '.card-widget-image' ? [image] : [];
+  await page.swap([card]);
+  page.tick(6000);
+  assert.equal(card.failed(), false);
+  page.reveal(card);
+  page.tick(6000);
+  assert.equal(card.failed(), true);
+  await image.dispatchEvent({ type: 'load' });
+  assert.equal(card.failed(), false);
+  await image.dispatchEvent({ type: 'jigsmith:widget-dispose' });
+  assert.equal(image.listenerCount('load'), 0);
+  image.complete = true;
+  await page.swap([card]);
+  assert.equal(page.pendingObservations(), 0);
+});
+
+test("picture requests require both a healthy document and a completion signal from that frame", async (t) => {
+  const page = loadWidgetHealth(t);
+  for (const first of ["picture", "ready"]) {
+    const card = page.addCard();
+    await page.swap([card]);
+    let captures = 0;
+    card.frame.addEventListener("jigsmith:widget-picture", () => captures++);
+    const send = status => page.postFromFrame({ __avWidget: true, status }, card.frame.contentWindow);
+    await send(first);
+    assert.equal(captures, 0);
+    await send(first === "picture" ? "ready" : "picture");
+    assert.equal(captures, 1);
+    await send("picture");
+    assert.equal(captures, 1, "repeated completion signals are ignored");
+  }
+  const failed = page.addCard();
+  await page.swap([failed]);
+  await page.postFromFrame({ __avWidget: true, status: "error" }, failed.frame.contentWindow);
+  await page.postFromFrame({ __avWidget: true, status: "picture" }, failed.frame.contentWindow);
+  assert.ok(failed.failed());
+});

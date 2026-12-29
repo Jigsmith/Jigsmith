@@ -135,3 +135,84 @@ Painted SVG anchors exercise href, xlink:href, href precedence and fragments.
 Modifier/untrusted/credential-bearing clicks are refused while subsequent real
 approved clicks still navigate. Tail delivery can be suppressed by artifact code;
 those bypasses retain native sandbox/CSP behavior, as documented in security.md.
+
+### Gallery paint comparison
+
+The gallery tests compare images to live frames in light and dark themes
+and check that distant previews wait for scrolling. Run them in both
+Chromium and Firefox after `make build` with
+
+```sh
+cd e2e
+npx --no-install playwright install chromium firefox webkit
+npm test -- --config gallery.config.ts
+cd ..
+```
+
+The default suite uses Chromium. The gallery suite also runs in Firefox
+and runs the `@picture` tests in WebKit. Chromium sends native touch input
+for the pull gesture. Firefox and WebKit exercise the handlers using DOM events.
+
+Build the baseline and candidate separately with `make build`. Run
+`node e2e/server.mjs` in the candidate checkout and
+`JIGSMITH_E2E_APP_PORT=18180 JIGSMITH_E2E_RENDER_PORT=18181 node e2e/server.mjs`
+in the baseline checkout. Use fresh, empty fixture servers exclusively.
+From the candidate checkout run
+
+```sh
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs static
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs saved
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs legacy
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs fragment
+```
+
+The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
+and measure the Starred home page. It creates 24 artifacts per server, warms
+both pages once, alternates build order for 11 navigations and deletes its
+artifacts. Set `RUNS=21` to collect 21 navigations per build. Each visit opens
+a fresh tab in the same authenticated browser context, with the resource cache
+still warm. The default clears picture storage between samples. Use
+`GALLERY_NAVIGATION=warm` to keep encrypted pictures between fresh tabs
+and give the background writes time to finish. The output reports the
+number of previous pictures at first paint and the time until all visible
+pictures have been replaced. For the scripted samples that opt in, the
+candidate must receive both the health report and the author's completion
+signal or have already drawn their snapshot. Run with
+`GALLERY_NAVIGATION=repeat` to stress the same tab
+by navigating away and immediately returning after each measurement. Rapid
+reloads can accumulate SVG documents between browser garbage collections.
+Neither mode forces collection or includes tab setup in the measurement.
+
+Use `GALLERY_NAVIGATION=return` to time a return within one gallery document.
+This waits for the initial pictures, switches to Activity and times activation
+of the original space through the fresh server listing and visible previews.
+It checks that the document stayed in place and counts render requests for
+the visible cards. The baseline reloads them all. The candidate should reuse
+every visible picture for the opt-in samples. Two controls keep the original
+frames. The `legacy` workload removes the completion signal from Run Log.
+The `fragment` workload removes the doctype from Mortgage Calculator to
+match its earlier markup. Both builds receive identical inputs and must
+render every visible frame in each control. There is no new page-level
+first contentful paint on this path.
+
+Use `GALLERY_NAVIGATION=scroll` to scroll all the cards out of view and
+time the scroll back to the top. The benchmark checks for a new access
+request for each visible card, including reused pictures.
+
+```sh
+BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=return GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs mixed
+BASELINE_PORT=18180 RUNS=21 GALLERY_NAVIGATION=scroll GALLERY_HEIGHT=910 node e2e/gallery-paint.mjs saved
+```
+
+The benchmark uses the mortgage calculator for static cards and Run Log for live cards, half
+of each in mixed mode. The `saved` workload cycles through all four sample
+glances, including Marathon Plan and Reading List, with the repository's
+sample values and relative dates. At 1280×800 it reports navigation through the next
+animation frame after all visible glances decode or signal readiness, plus
+the browser's first contentful paint separately. This estimates visible
+completion, including partially visible cards. Set `GALLERY_HEIGHT=910` to
+fit all 16 visible previews. This does not measure physical
+display scanout. Set `SCREENSHOTS` to an existing directory outside the
+checkout to save the warmup views.

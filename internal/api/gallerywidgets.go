@@ -3,9 +3,21 @@ package api
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/momja/Jigsmith/internal/store"
 )
+
+// WebKit paints SVG images with a light color scheme even on a dark card.
+// Keep its native frame canvas until the image can match the host. This is
+// only a presentation choice. The render origin independently checks access.
+func (ro *Router) galleryImageEligibility(r *http.Request) func(string) bool {
+	ua := r.UserAgent()
+	if strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/") && !strings.Contains(ua, "Chromium/") {
+		return nil
+	}
+	return ro.widgetImages.Eligible
+}
 
 // openGalleryWidget refreshes the short-lived render credential when an
 // offscreen gallery widget is brought back. Its iframe remains sandboxed and
@@ -16,23 +28,75 @@ func (ro *Router) openGalleryWidget(w http.ResponseWriter, r *http.Request) {
 	}
 	id := urlParamID(r, "artifactID")
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
-	if err != nil {
-		serverError(w, r, "gallery widget reload lookup", err)
+	if !ro.widgetAvailable(w, r, a, err) {
 		return
 	}
-	if a == nil {
-		ro.notFound(w, r)
-		return
-	}
+	ro.refreshWidget(w, r, a, ro.renderURLs(r))
+}
+
+func (ro *Router) widgetAvailable(w http.ResponseWriter, r *http.Request, a *store.Artifact, err error) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	view := newWidgetView(a, ro.renderURLs(r))
+	partial := r.Header.Get("HX-Request") == "true"
+	switch {
+	case err != nil && partial:
+		fragmentServerError(w, r, "gallery widget lookup", err)
+	case err != nil:
+		serverError(w, r, "gallery widget lookup", err)
+	case a == nil && partial:
+		fragmentNotFound(w, r)
+	case a == nil:
+		ro.notFound(w, r)
+	default:
+		return true
+	}
+	return false
+}
+
+func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store.Artifact, urls renderURLs) {
+	// Images load only from the render origin. Re-entry always requests
+	// a fresh well so the app can choose the current sandbox.
+	if r.Header.Get("Sec-Fetch-Dest") == "image" {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	partial := r.Header.Get("HX-Request") == "true"
+	// Only a normal return to the viewport asks to reuse a preview. A
+	// reader or a decode error always gets the full accessible document.
+	var view widgetView
+	if partial && r.Header.Get("X-Jigsmith-Preview") == "true" {
+		view = newGalleryWidgetView(a, urls)
+	} else {
+		view = newWidgetView(a, urls)
+	}
+	// A returning frame or failed image may need a different wrapper now.
+	// Return current markup and the reuse key together. An old key from
+	// the browser can never select the viewer, the sandbox or the wrapper.
+	if partial {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if view.URL == "" {
+			// Keep the existing well and observer. The glance can be
+			// recreated before this card next enters the viewport.
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		view.ReloadURL = r.URL.Path
+		ro.writeFragment(w, r, "cardWidget", view)
+		return
+	}
 	if view.Wrapped {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
 		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
 		return
 	}
-	http.Redirect(w, r, ro.renderURLs(r).widget(a.ID), http.StatusFound)
+	if view.URL == "" {
+		// A removed widget still follows the ordinary render-origin 404.
+		view.URL = urls.widget(a.ID)
+	}
+	http.Redirect(w, r, view.URL, http.StatusFound)
 }
 
 // Recipients refresh widget credentials through viewer access, leaving the
@@ -43,22 +107,8 @@ func (ro *Router) openReadableGalleryWidget(w http.ResponseWriter, r *http.Reque
 	}
 	urls := ro.renderURLs(r)
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), urlParamID(r, "artifactID"))
-	if err != nil {
-		serverError(w, r, "readable gallery widget lookup", err)
+	if !ro.widgetAvailable(w, r, a, err) {
 		return
 	}
-	if a == nil {
-		ro.notFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	urls = urls.ownedBy(a.OwnerID)
-	view := newWidgetView(a, urls)
-	if view.Wrapped {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
-		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
-		return
-	}
-	http.Redirect(w, r, urls.widget(a.ID), http.StatusFound)
+	ro.refreshWidget(w, r, a, urls.ownedBy(a.OwnerID))
 }

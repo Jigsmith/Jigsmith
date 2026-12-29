@@ -183,11 +183,17 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 			run(`document.querySelector('[data-gallery-clear]').click()`)
 			poll(`document.querySelectorAll('.card').length>=24 && location.search===''`)
 			visit("/shared")
-			check(`document.querySelector('.card-by').closest('.card').querySelector('[data-gallery-widget]').dataset.widgetReload.includes('/widget/viewer/open')`)
-			run(`window.widget=document.querySelector('.card-by').closest('.card').querySelector('[data-gallery-widget]');widget.style.marginTop='2000px'`)
-			poll(`!widget.querySelector('iframe')`)
-			run(`widget.style.marginTop=''`)
-			poll(`widget.querySelector('iframe')?.src.includes('/widget/viewer/open')`)
+			// A return replaces the entire well so the server can select the
+			// current sandbox. Resolve the well again after the swap.
+			run(`window.sharedWidget = () => document.querySelector('.card-by').closest('.card').querySelector('[data-gallery-widget]')`)
+			poll(`sharedWidget()?.querySelector('iframe.widget-ready')`)
+			check(`sharedWidget().getAttribute('hx-get').includes('/widget/viewer/open')`)
+			run(`performance.clearResourceTimings(); sharedWidget().style.marginTop='2000px'`)
+			poll(`!sharedWidget().querySelector('iframe')`)
+			run(`sharedWidget().style.marginTop=''`)
+			poll(`sharedWidget()?.querySelector('iframe.widget-ready')`)
+			check(`performance.getEntriesByName(new URL(sharedWidget().getAttribute('hx-get'), location.href).href).some(e => e.initiatorType === 'fetch')`)
+			check(`sharedWidget().querySelector('iframe').getAttribute('sandbox') === 'allow-scripts'`)
 			check(`document===original.document && document.querySelector('header')===original.header && document.querySelector('[data-clerk-target="mount"] button')===original.button && clerkCalls.mount===1 && clerkCalls.unmount===0 && document.documentElement.scrollWidth<=innerWidth`)
 
 		})

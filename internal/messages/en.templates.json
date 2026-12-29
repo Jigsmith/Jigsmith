@@ -2672,6 +2672,18 @@
     "message": "Couldn’t open that page. Try again.",
     "description": "Error in the library when switching tabs failed."
   },
+  "templates.gallery.pull": {
+    "message": "Pull to refresh",
+    "description": "Shown while pulling down at the top of the gallery."
+  },
+  "templates.gallery.refreshing": {
+    "message": "Refreshing…",
+    "description": "Status while the gallery is requesting new cards and glances."
+  },
+  "templates.gallery.release": {
+    "message": "Release to refresh",
+    "description": "Shown when releasing a downward pull will refresh the gallery."
+  },
   "templates.gallery.spaceTitle": {
     "message": "{space} · Jigsmith",
     "description": "Browser tab title of a gallery page. {space} is the page's name, such as 'Starred' or 'Shared'; 'Jigsmith' is the product name."
@@ -2746,6 +2758,10 @@
   "templates.galleryGrid.placeholder": {
     "message": "Search",
     "description": "In the library (gallery). Hint in the empty search box."
+  },
+  "templates.galleryGrid.readGlanceFor": {
+    "message": "Read glance for {title}",
+    "description": "Button revealed on keyboard focus. It loads the original preview document for screen readers. {title} is the artifact title on this gallery card."
   },
   "templates.galleryGrid.removeFilter": {
     "message": "Remove {label} filter",
@@ -3928,7 +3944,7 @@
   },
   "templates.partials.widgetTitle": {
     "message": "{title} glance",
-    "description": "Accessible title of the frame showing the gallery card preview, called a glance. {title} is the artifact title."
+    "description": "Accessible title of the frame or alt text of the image showing the gallery card preview, called a glance. {title} is the artifact title."
   },
   "templates.profile.accountHolds": {
     "=0": "This account has <strong>no artifacts</strong>.",

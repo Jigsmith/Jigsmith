@@ -64,8 +64,13 @@ func TestLoginDescentPlaysOncePerSignOut(t *testing.T) {
 	require.NotNil(t, cleared, "sign-out clears the marker")
 	assert.Less(t, cleared.MaxAge, 0)
 
-	again := getLogin(ro) // the browser dropped the cleared cookie
+	cleanup := cookiesFrom(loggedOut)[signedOutCookie]
+	require.NotNil(t, cleanup)
+	assert.True(t, cleanup.HttpOnly)
+	again := getLogin(ro, cleanup)
 	assert.Contains(t, again.Body.String(), "login-descend")
+	assert.Contains(t, again.Body.String(), "data-sync-gallery-login")
+	assert.Negative(t, cookiesFrom(again)[signedOutCookie].MaxAge)
 }
 
 // The Secure attribute follows APP_ORIGIN like the session cookie's.

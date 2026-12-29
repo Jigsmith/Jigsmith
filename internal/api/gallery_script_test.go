@@ -84,6 +84,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"components.popover.test.mjs",
 		"components.versionviewer.test.mjs",
 		"components.widgethealth.test.mjs",
+		"gallery-refresh.test.mjs",
 		"gallery-widgets.test.mjs",
 		"pip-placement.test.mjs",
 		"image-metadata.test.mjs",

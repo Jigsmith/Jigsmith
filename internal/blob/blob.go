@@ -58,9 +58,8 @@ func NewFSStore(dir string) (*FSStore, error) {
 }
 
 // validateBlobID ensures a blob id contains no path traversal components.
-// Blob IDs are server-generated UUIDs, but this validation defends against
-// any attempt to use a client-supplied value as a blob id in filesystem
-// operations.
+// The server generates flat keys, including prefixed widget and asset IDs.
+// Validate them here too, before using a key in a filesystem operation.
 func validateBlobID(id string) error {
 	if id == "" {
 		return fmt.Errorf("blob id cannot be empty")

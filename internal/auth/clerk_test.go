@@ -60,6 +60,11 @@ func TestClerkVerifiesBrowserSession(t *testing.T) {
 			c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called++
 				require.Equal(t, tt.want, c.Subject(r))
+				if tt.want == "" {
+					require.Empty(t, c.SessionID(r))
+				} else {
+					require.Equal(t, "sess_example", c.SessionID(r))
+				}
 				if tt.name == "valid" {
 					require.InDelta(t, time.Minute.Seconds(), c.SessionExpiresIn(r).Seconds(), 2)
 				}

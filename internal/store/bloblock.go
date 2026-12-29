@@ -21,7 +21,7 @@ import (
 // It is reachable because asset blob ids are content addresses (av-20fk): a
 // re-ingest of the same payload names the very id the queue is holding, and a
 // drain that failed leaves its row for a startup that may be many ingests
-// later. Bodies and widgets are minted UUIDs and can never come back, so this
+// later. Bodies and widgets get fresh UUIDs on each write, so this
 // is asset-shaped by construction — but the lock is keyed by blob id and knows
 // nothing about that, because the *next* content-addressed thing should
 // inherit the protection rather than rediscover the bug.

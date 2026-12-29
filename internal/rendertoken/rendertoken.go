@@ -213,6 +213,9 @@ func VersionScope(artifactID string, seq int) string {
 	return artifactID + "/v/" + strconv.Itoa(seq)
 }
 
+// WidgetImageScope keeps an image credential from opening a live document.
+func WidgetImageScope(id string) string { return id + "/image" }
+
 // PolicyScope binds a credential to its opaque data-policy path. A cached
 // document cannot carry private bytes into a later, wider policy by replaying
 // its credential or selecting another viewer's unbound document URL.
@@ -505,10 +508,32 @@ func (s *Signer) tag(artifactID, claims string) string {
 // frame window does not have the value. It is stable per artifact and viewer
 // across reloads and has a MAC label separate from render token tags.
 func (s *Signer) ArtifactChannel(artifactID string, viewerID int64) string {
+	return s.viewerTag("exhibit-artifact-channel", artifactID, viewerID)
+}
+
+// GalleryPreviewID identifies previously displayed pixels. It cannot be
+// used as a render credential or as the channel for saved-data updates.
+func (s *Signer) GalleryPreviewID(revision string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-preview", revision, viewerID)
+}
+
+// GallerySession is an opaque partition for the browser's picture store.
+// Neither this tag nor the public preview ID can derive a picture key.
+func (s *Signer) GallerySession(session string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-session-v1", session, viewerID)
+}
+
+// GalleryPictureKey issues 256 bits for one authorized picture in one login.
+// This value belongs only in the app response, never in a URL or guest.
+func (s *Signer) GalleryPictureKey(sessionTag, previewID string, viewerID int64) string {
+	return s.viewerTag("jigsmith-gallery-picture-v1", sessionTag+"."+previewID, viewerID)
+}
+
+func (s *Signer) viewerTag(label, value string, viewerID int64) string {
 	mac := hmac.New(sha256.New, s.key[:])
-	mac.Write([]byte("exhibit-artifact-channel"))
+	mac.Write([]byte(label))
 	mac.Write([]byte{0})
-	mac.Write([]byte(artifactID))
+	mac.Write([]byte(value))
 	mac.Write([]byte{0})
 	mac.Write([]byte(strconv.FormatInt(viewerID, 10)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))

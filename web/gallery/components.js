@@ -107,40 +107,49 @@
   // widget that was about to work.
   var DEADLINE_MS = 6000;
 
-  function setFailed(frame, failed) {
-    var well = frame.closest('.card-widget');
-    frame.classList.toggle('widget-ready', !failed);
+  function setFailed(preview, failed) {
+    var well = preview.closest('.card-widget');
+    preview.classList.toggle('widget-ready', !failed);
     if (well) well.classList.toggle('widget-failed', failed);
   }
 
-  function watch(frame) {
-    if (frame.dataset.widgetWatched) return;
-    frame.dataset.widgetWatched = '1';
+  function watch(preview) {
+    if (preview.dataset.widgetWatched) return;
+    var image = preview.tagName === 'IMG';
+    if (image && preview.complete) return;
+    preview.dataset.widgetWatched = '1';
 
     var timer = null;
     var io = null;
     var stopped = false;
     function startDeadline() {
       if (stopped) return;
-      timer = setTimeout(function() { setFailed(frame, true); }, DEADLINE_MS);
+      timer = setTimeout(function() { setFailed(preview, true); }, DEADLINE_MS);
     }
     function stopDeadline() {
       stopped = true;
       clearTimeout(timer);
       if (io) io.disconnect();
     }
+    function loaded() {
+      stopDeadline();
+      setFailed(preview, false);
+    }
     function dispose() {
       stopDeadline();
-      frame.removeEventListener('__avresolved', stopDeadline);
-      frame.removeEventListener('jigsmith:widget-dispose', dispose);
-      // The gallery reuses this node with a new document on scroll back.
-      frame.classList.remove('widget-ready');
-      delete frame.dataset.widgetWatched;
+      if (image) preview.removeEventListener('load', loaded);
+      preview.removeEventListener('__avresolved', stopDeadline);
+      preview.removeEventListener('jigsmith:widget-dispose', dispose);
+      // The gallery can reattach an image with a fresh source on return.
+      preview.classList.remove('widget-ready');
+      delete preview.dataset.widgetWatched;
+      delete preview.dataset.widgetPicture;
     }
-    frame.addEventListener('__avresolved', stopDeadline);
-    frame.addEventListener('jigsmith:widget-dispose', dispose);
+    if (image) preview.addEventListener('load', loaded);
+    preview.addEventListener('__avresolved', stopDeadline);
+    preview.addEventListener('jigsmith:widget-dispose', dispose);
 
-    // The clock must not start until the frame is actually allowed to load.
+    // The clock must not start until the preview is actually allowed to load.
     // A tile inside a closed <details>, or below the fold under
     // loading="lazy", has not been fetched at all — starting the deadline at
     // page load would time it out for never answering a question it was never
@@ -159,12 +168,51 @@
         return;
       }
     });
-    io.observe(frame);
+    io.observe(preview);
   }
 
+  // The page signals as soon as the grid is parsed. Read the visible
+  // positions together before inserting any images or frame documents.
+  document.addEventListener('jigsmith:gallery-parsed', function(event) {
+    // Leave unsupported images inert. The controller requests ordinary
+    // frames as each card approaches the viewport.
+    if (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)')) {
+      document.documentElement.dataset.widgetFramesOnly = '';
+      return;
+    }
+    var templates = document.querySelectorAll('template[data-widget-preview]');
+    var visible = Array.prototype.filter.call(templates, function(template) {
+      var box = template.parentNode.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight;
+    });
+    function mount(template) {
+      if (!template.isConnected) return;
+      template.content.firstElementChild.loading = 'eager';
+      template.parentNode.classList.add('has-frame');
+      template.replaceWith(template.content);
+    }
+    // Give a saved picture a short head start. Starting every iframe first
+    // can starve IndexedDB and decoding until the fresh render is finished.
+    // Static images, protected frames and first visits never wait on storage.
+    var waiting = [];
+    visible.forEach(function(template) {
+      var well = template.parentNode;
+      if (event.detail && well.dataset.pictureKey) {
+        waiting.push({ template: template, well: well, frame: template.content.firstElementChild });
+      } else mount(template);
+    });
+    if (waiting.length) {
+      var start = function() { waiting.forEach(function(item) { mount(item.template); }); };
+      var timer = setTimeout(start, 140);
+      event.detail.then(function(module) { return module?.firstScreen(waiting, mount); })
+        .catch(function() {}).finally(function() { clearTimeout(timer); start(); });
+    }
+  }, { once: true });
+
   function watchAll(root) {
-    (root && root.querySelectorAll ? root : document)
-      .querySelectorAll('.card-widget-frame').forEach(watch);
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.card-widget-frame').forEach(watch);
+    scope.querySelectorAll('.card-widget-image').forEach(watch);
   }
 
   if (document.readyState === 'loading') {
@@ -192,15 +240,28 @@
         catch (_) { source = null; }
       }
       if (!source || source !== e.source) continue;
+      // The author's signal and the health check may arrive in either
+      // order. A picture request can never clear a failed health check.
+      if (d.status === 'picture') {
+        if (frames[i].dataset.widgetPicture !== undefined) return;
+        frames[i].dataset.widgetPicture = '';
+        if (frames[i].classList.contains('widget-ready')) {
+          frames[i].dispatchEvent(new CustomEvent('jigsmith:widget-picture'));
+        }
+        return;
+      }
       // Frames can answer before DOMContentLoaded or htmx processing.
       // Initialize first so the answer also stops any future deadline.
       watch(frames[i]);
-      frames[i].dispatchEvent(new CustomEvent('__avresolved'));
       // A 'ready' also CLEARS the failed state, not just suppresses the
       // deadline: a tile that was marked failed and then answers for itself
       // (a reload, an htmx re-render into the same well) has earned its frame
       // back.
       setFailed(frames[i], d.status !== 'ready');
+      frames[i].dispatchEvent(new CustomEvent('__avresolved'));
+      if (d.status === 'ready' && frames[i].dataset.widgetPicture !== undefined) {
+        frames[i].dispatchEvent(new CustomEvent('jigsmith:widget-picture'));
+      }
       return;
     }
   });

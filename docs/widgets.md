@@ -31,6 +31,11 @@ Each has its own revision. Editing or removing one leaves the other in place.
   It cannot change the saved data.
 - **Interaction.** The frame uses `pointer-events: none` and `tabindex="-1"`.
   Select the card to open the artifact.
+- **Refresh.** On a phone, pull down from the top of the gallery and release
+  when prompted. The gallery reloads the first page with the current search
+  and filters and clears the pictures for all spaces. A browser reload also
+  fetches current data. It can briefly show a picture from an earlier visit
+  while the glance loads.
 - **Permissions.** A glance inherits the artifact’s network settings. It
   runs in an opaque-origin sandbox without download, clipboard, file picker
   or element picker bridges. Its `Permissions-Policy` denies camera,
@@ -44,10 +49,136 @@ Each has its own revision. Editing or removing one leaves the other in place.
 For an artifact without saved data, such as a calculator, you can use a
 **static glance**. Write the HTML without a `<script>` element.
 
+### Static gallery images
+
+Start a static glance with `<!doctype html>`. For small self-contained glances,
+the gallery can then use a browser image. The render server converts supported
+HTML, inline CSS and SVG shapes to an SVG image with XHTML inside a
+`foreignObject`. It uses the card's dimensions and color scheme. The app
+never inserts this markup into its own document. The renderer scopes author
+styles to the embedded content and maps the CSS root to the HTML element.
+This keeps rules for SVG icons from styling the outer image.
+
+HTML fragments without a standards doctype keep the existing frame. They
+can depend on browser quirks for default margins, line spacing or percentage
+heights. Converting them to XHTML can push a value off the bottom of a card.
+Scripts, portable themes, resource references, unsupported markup, source
+over 64 KiB and connection-protected glances also keep the existing frame.
+The renderer checks CSS for differences between a document and an image.
+Glances with nested rules, attribute selectors, `:scope`, `:has()`, `:lang()`,
+`:dir()`, root-relative units, conditional color schemes or negative or
+computed stacking levels use frames. The image renderer accepts only
+lowercase selectors, classes and IDs.
+An image can report a different screen resolution or input device. Only
+simple light or dark color scheme queries and minimum or maximum card
+heights in pixels are supported in `@media` rules or `media` attributes.
+It also keeps a frame if CSS can change the size or coverage of the HTML or
+body background, or if it cannot determine how the styles apply.
+WebKit keeps static glances in frames because its SVG image rendering can
+put light-mode text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
+the normal widget frame.
+
+The editor, public embeds and version previews are unchanged. A newly saved
+or duplicated image-compatible glance has a versioned prefix on its immutable
+blob key. This hint survives a restart. For older glances the gallery learns
+eligibility from the regular frame render and remembers up to 4,096 blob IDs
+in memory. After a restart or eviction those older glances use a frame once
+more. Listing cards never reads blobs to determine eligibility.
+
+### One picture per gallery visit
+
+The gallery can also keep a picture of a scripted glance. The first time
+the card comes into view, the browser runs it in the normal read-only
+sandbox with the viewer's current data. After the ordinary health check and
+the author's completion signal, a helper copies the layout and resolved styles
+into an image and sends the finished pixels to the gallery. The gallery
+replaces the frame with a canvas. Timers and scripts stop with the frame.
+The gallery never needs to infer whether the glance used saved data.
+
+To opt in, use `<!doctype html>` and include the literal event name in the
+glance source. Dispatch the event once at the end of the script that draws
+the final result or empty state. For an asynchronous glance, wait until the
+data has arrived and the card has drawn it.
+
+```js
+document.dispatchEvent(new Event('jigsmith:glance-ready'));
+```
+
+Without this event, a scripted glance stays in its original sandbox. This
+keeps a loading message from becoming the picture for the entire visit.
+Omit the event if the glance needs to continue updating. The event grants
+no permission and has no effect in the editor or on a public embed.
+
+This works for small, self-contained, standards-mode documents, including
+the Run Log, Reading List and Marathon Plan samples. The helper resolves
+colors and text sizes in the actual frame before drawing, including in
+WebKit. After checking the visible layout, it reads sizing rules with layout
+temporarily disabled inside the guest. It restores layout in the same
+script task, before the next paint. This lets flex and grid layouts apply
+their sizing rules once when drawing the picture. For truncated labels, the
+helper preserves the line limit and the original `display:-webkit-box`.
+Competing display rules on a clamped label keep the original frame.
+
+The helper accepts simple text, containers and SVG shapes. The
+document and body must fill the card with a solid or transparent background.
+The gallery keeps the frame if either box uses clipping or a mask. CSS
+transforms, shadows, filters, size query containers, fixed or sticky positioning and SVG
+attributes whose lengths depend on the font, viewport or container also
+keep the frame.
+
+Connection-protected glances, materialized themes, external images, canvas
+drawings, animations, generated content, negative stacking levels, scrolled
+containers, shadow trees and color schemes set by a meta tag also keep the
+original frame. If a layout is unsupported, capture fails or the browser
+cannot transfer the picture, the working frame stays visible.
+
+A visit lasts for the current gallery document. Scrolling, filtering and
+switching between gallery spaces can reuse pictures. A change in card size,
+display scale, color scheme or forced colors invalidates the affected bitmap.
+The gallery keeps at most 256 detached pictures in memory, with a budget of
+16 megapixels. Older cards render again after eviction.
+
+During a login the browser can also keep encrypted pictures for up to
+seven days. On a new visit the server first checks access to each card.
+Only a matching picture can appear while the regular sandbox loads the
+latest data. A previous picture disappears on completion, failure or
+timeout. It never becomes the new picture. Pulling to refresh clears
+both stores and skips the previous picture. Signing out or switching
+accounts retires the saved pictures. A resize that requires a fresh frame
+can leave the next visit without a matching picture. Only gallery listings
+can supply keys for new captures.
+
+This optimization requires a secure browser context with Web Crypto and
+IndexedDB. It applies to compatible scripted glances. Static images load
+directly from the render origin. Connection-protected glances always use
+the protected frame. No pictures are uploaded or available offline.
+
+An image names the glance but cannot expose the document's text and headings
+to a screen reader. Each image card has a **Read glance** button immediately
+after the preview. It becomes visible on keyboard focus. Activate it to
+replace the image with the full, sandboxed document. Focus stays on the
+gallery side of the preview. The next Tab moves to the card title. A reader
+who moves on while the document loads keeps their place. No guest text or
+markup is copied into the app.
+
+The gallery shows the monogram while each preview waits in an inert template.
+It starts visible previews as soon as the grid has been parsed and checks
+again when the controller connects in case the viewport has moved.
+The controller gives the first screen 300 ms after page load before
+preloading nearby cards. Scrolling or resizing starts that work immediately.
+Distant cards retain their monograms.
+
+Image requests carry their own short-lived credential. Scrolling back
+rechecks access through the existing owner or recipient route. If an
+image fails to load, the gallery retries as a sandboxed document. This also
+handles a static glance that gained a script while its card was offscreen.
+The usual monogram remains available on timeout or frame failure.
+
 ## Where it lives
 
 | Surface | What it does |
 |---|---|
+| `GET RENDER_ORIGIN/w/:artifactID/image` | Serves a static gallery image to the app, with no state or script. |
 | `GET RENDER_ORIGIN/w/:artifactID` | Serves the custom glance. Returns 404 if none is saved. |
 | `GET RENDER_ORIGIN/s/:shareID/widget` | Serves a public embed with the owner’s data and the link’s framing rules (av-ei5h). If there is no custom glance, it serves the default monogram without scripts (av-cp7j). |
 | Gallery card | Shows the custom glance or the default monogram (`cardWidget` partial). |
@@ -94,17 +225,20 @@ The editor and the artifact conversation refresh the preview through
 glance HTML. A glance has no independent identity, saved data or allowlist.
 
 **Rendering.** `injectPreamble(…, widget)` sets `WIDGET = true` to skip
-`writeThrough`. Only the full artifact receives `bridgeScript`. This keeps
-the glance preamble at about 13 KB, compared with about 34 KB for an artifact.
+`writeThrough`. Only the full artifact receives `bridgeScript`. The gallery
+requests the optional picture helper with `preview=1`. A reader, editor or
+public embed opens the ordinary document.
 
 **Network access.** `serveDoc` uses the artifact’s Content Security Policy for the glance.
 The [gallery API](api.md#gallery-glance) reports all sites it detects and
 lists blocked sites in `unapproved_origins`. With **Allow any site** on,
 that list is empty. The scan never adds sites to the allowlist.
 
-**Freshness.** Every request includes the latest saved data. Responses
-use `Cache-Control: no-store`. A visible glance keeps its values until the
-next render. Cards never poll or subscribe to updates.
+**Freshness.** A live glance receives the latest saved data on each request.
+A static image reads the current glance without loading saved data. Both
+responses use `Cache-Control: no-store`. A reused picture may show earlier
+saved values until the visitor refreshes. The gallery never polls or subscribes
+to changes in saved data.
 
 **Fallback.** An iframe’s `load` event can fire even when the page returns
 404 or its script fails. The preamble sends `__avWidget` with either `ready`
@@ -115,18 +249,28 @@ A frame cannot grant itself permissions with these messages.
 The timer starts when the frame becomes visible. This lets a closed panel
 or a card below the viewport wait for `loading="lazy"`.
 
-**Gallery document lifetime (av-1a9m).** The gallery keeps frames within
-400 px of the viewport. It removes more distant frames and keeps their
-cards and monograms. Returning reattaches the same iframe and reloads the
-current data. Loading more cards leaves nearby frames in place. The editor
-manages its preview separately.
+**Gallery document lifetime (av-1a9m).** After the first screen loads, the
+gallery keeps previews within 400 px of the viewport. It removes more distant
+frames and retains eligible pictures in memory. Loading more cards leaves nearby
+previews in place. The editor manages its preview separately.
 
-Initial frame requests still use the render URL minted with the card. Once a
-frame has been unloaded, its next load uses `/artifacts/:id/widget/open` on the
-app origin. That owner-scoped, non-cacheable redirect mints a fresh ten-minute
-render credential and sends the frame back to the render origin. It prevents an
-old page's token from expiring while its glance is offscreen. The sandbox,
-render-origin CSP and read-only storage rules are unchanged.
+Initial preview requests use the render URL minted with the card. When an
+unloaded preview returns, the app rechecks access at
+`/artifacts/:id/widget/open` for the owner or
+`/artifacts/:id/widget/viewer/open` for a recipient. The gallery requests a
+fresh card well with htmx. For a normal return, `X-Jigsmith-Preview: true`
+allows the server to include a comparison key. Only a fresh well with the
+same key can reuse a detached picture. Reader requests and image failures
+request a full document. The server selects the sandbox and any required
+trusted wrapper together. The render origin checks each new render's
+credential and current policy.
+If the artifact still exists but its glance has been removed, the server
+returns 204 and the monogram stays visible. The gallery removes the reading
+button and returns focus to the card title if the button had focus. Returning
+to the card checks for a new glance. The gallery also retries on return after
+cancellation, network failure or HTTP error. An expired session triggers the
+normal page reload. Reconnecting a gallery requests fresh previews as cards
+come into view.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`
@@ -148,7 +292,7 @@ add one 24-card batch before intersection callbacks unload its distant frames.
 At 375×812, traversing 250 cards peaked at 10 settled frames and retained 8 at
 either end. At 3840×2160, initial paging filled all 208 visible cards (216
 loaded), with no missing glance frames or health failures.
-The iframe nodes are cached without a browsing context while detached, making
+That version kept detached iframe nodes without a browsing context, making
 their documents eligible for collection. The preview browser returned a fixed
 10,000,000 bytes for `performance.memory.usedJSHeapSize` at both library sizes,
 so those measurements cannot establish how much memory the change saved.
@@ -222,8 +366,10 @@ Each sample contains `artifact.html` and may include `widget.html` and
   accepted an 8 MB glance (av-wrbu).
 - Before the gallery limited active frames, 60 cards loaded in 626 ms and
   used 26 MB of JavaScript heap. See the current frame counts above.
-- Chromium checks cover opening a card, `hsl()` colors, lazy loading and
-  keyboard focus. Safari and Firefox still need checks.
+- The [gallery tests](../e2e/README.md#gallery-paint-comparison) compare
+  light and dark rendering, lazy loading and keyboard focus in Chromium
+  and Firefox. WebKit uses frames for static glances and supports pictures
+  of compatible scripted glances.
 - `tabindex="-1"` may leave nested content in the tab order. Screen readers
   may repeat the card title for the frame. Check focus before hiding a
   frame from assistive technology.

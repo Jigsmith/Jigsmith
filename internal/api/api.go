@@ -47,6 +47,8 @@ type HostedLogin interface {
 	DeleteUser(context.Context, string) error
 	// SessionExpiresIn is how long the request's session token has left.
 	SessionExpiresIn(*http.Request) time.Duration
+	// SessionID is stable across token renewals, but changes on a new login.
+	SessionID(*http.Request) string
 }
 
 // Store is the API persistence composite pending further handler separation.
@@ -189,6 +191,7 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
+	widgetImages render.WidgetImages
 	sourceThemes portableui.SourceThemes
 	cfg          Config
 	stateStore   store.StateStore
@@ -517,6 +520,13 @@ func (ro *Router) setupRoutes() {
 		r.Use(ro.ownerMiddleware)
 
 		// Gallery UI
+		// Resolve a conflicting browser login without fetching any cards.
+		// sessionGate rejects expired cookies with 401 for HEAD requests.
+		r.Head("/gallery/session", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Jigsmith-Gallery-Session", ro.galleryPictureSession(r))
+			w.WriteHeader(http.StatusNoContent)
+		})
 		r.Get("/", ro.galleryIndex)
 		r.Get("/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, activityGallery) })
 		r.Get("/partials/gallery-grid/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, activityGallery) })
@@ -902,6 +912,7 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 		panic("api: RenderHandler requires a render store")
 	}
 	renderer := render.New(render.Config{
+		WidgetImages:        &ro.widgetImages,
 		Store:               st,
 		Blob:                ro.cfg.Blob,
 		AppOrigin:           ro.cfg.AppOrigin,
@@ -962,6 +973,7 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 	// Serve an artifact's gallery-card widget (av-fafu) — same origin, same
 	// per-artifact CSP, narrower preamble.
 	r.Get("/w/{artifactID}", renderer.ServeWidget)
+	r.Get("/w/{artifactID}/image", renderer.ServeWidgetImage)
 	r.Get("/w/{artifactID}/p/{policy}", renderer.ServeWidget)
 	// Serve share via render origin
 	r.Get("/s/{shareID}", renderer.ServeShare)

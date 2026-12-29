@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/render"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -162,7 +163,10 @@ func (ro *Router) storeVersionContent(ctx context.Context, ownerID int64, id, co
 	if change.CheckOnly {
 		return ro.cfg.Store.CommitVersion(ctx, ownerID, id, change)
 	}
-	blobID := uuid.New().String()
+	blobID := uuid.NewString()
+	if widget {
+		blobID = render.WidgetBlobID(blobID, []byte(content))
+	}
 	unlockStorage, err := ro.beginVersionStorageWrite(ctx, ownerID, id, map[string]int64{blobID: int64(len(content))}, change)
 	if err != nil {
 		return nil, err

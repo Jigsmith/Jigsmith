@@ -301,6 +301,11 @@ func TestPublicVisitorsRenderURLsCarryNoPrincipal(t *testing.T) {
 		assert.Equal(t, defaultOwnerID, claims.OwnerID, "%s URL must still name the owner it renders", name)
 	}
 
+	image, err := r.tokens.Verify(tokenOf(t, visitor.widgetImage("abc")), rendertoken.WidgetImageScope("abc"))
+	require.NoError(t, err)
+	assert.True(t, image.Anonymous)
+	assert.Equal(t, defaultOwnerID, image.OwnerID)
+
 	claims, err := r.tokens.Verify(tokenOf(t, owner.artifact("abc")), "abc")
 	require.NoError(t, err)
 	assert.False(t, claims.Anonymous, "an ordinary render must still be rendered for its owner")

@@ -1,8 +1,61 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}">
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{end}}>
 <head>
 <meta charset="utf-8">
+{{/* Start reading pictures on a return visit while styles are loading.
+      First visits start saving later, when the gallery controller connects. */}}
+{{if .Grid.HasPictureKeys}}
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-picture-cache.js"}}">
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/event-scope.js"}}">
+<link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-previews.js"}}">
+{{end}}
+<script>
+let galleryPictures;
+try {
+  const session = window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout &&
+    document.documentElement.dataset.pictureSession;
+  const store = 'jigsmith-gallery-pictures';
+  const readMarker = () => {
+    try { return localStorage.getItem(store); } catch { return null; }
+  };
+  const marker = session && readMarker();
+  const retry = history.state?.galleryLoginRetry;
+  if (retry) history.replaceState(retry.previous, '');
+  // A stalled navigation can predate a login change, even if the browser
+  // no longer has the notice. Use elapsed time only to require a check.
+  const delayed = performance.now() >= 60000;
+  if (session && (retry || delayed || (marker && !marker.startsWith(session + '.')) || document.cookie.includes('jigsmith_gallery_recheck='))) {
+    // Keep a delayed gallery out of view until its login is confirmed. If
+    // even the module fails to load, get one fresh authenticated document.
+    const root = document.documentElement;
+    root.dataset.checkGalleryLogin = '';
+    // One retry per login change, even when session storage is full. Only
+    // the nonsecret change hints go into history, never a credential or key.
+    // Keep the two cookies in sync with notifications() in gallery-picture-cache.js.
+    const hints = () => JSON.stringify([readMarker(),
+      ...document.cookie.split(/;\s*/).filter(c => /^(jigsmith_gallery_recheck|__client_uat)=/.test(c))]);
+    const sameRetry = retry && retry.hints === hints();
+    if (!sameRetry) root.classList.add('checking-gallery-login');
+    const finish = confirmed => {
+      clearTimeout(timer);
+      if (root.hidden || confirmed) return;
+      // A login can overtake either the document or its session check.
+      const current = hints();
+      if (sameRetry && retry.hints === current) return;
+      history.replaceState({ galleryLoginRetry: { previous: history.state, hints: current } }, '');
+      root.hidden = true;
+      location.reload();
+    };
+    const timer = setTimeout(finish, 3000);
+    import({{asset "gallery/gallery-picture-cache.js"}})
+      .then(cache => cache.started).then(finish, () => finish(false));
+  } else if (marker && localStorage.getItem(store + '-ready') === marker) {
+    import({{asset "gallery/gallery-picture-cache.js"}}).catch(() => {});
+    galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
+  }
+} catch {}
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{msg "templates.gallery.spaceTitle" "space" .Grid.Title}}{{else}}Jigsmith{{end}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
@@ -27,6 +80,8 @@
 {{/* No CodeMirror island here: the only editor on this page was the ingest
      form's source field, which moved to /new with it. */}}
 <script>
+{{/* Start visible previews before the page scripts below can block parsing. */}}
+document.dispatchEvent(new CustomEvent('jigsmith:gallery-parsed', { detail: galleryPictures }));
 const TOKEN = {{.Token}};
 {{/* READ_ONLY and TOKEN are one decision, made server-side per request
      (av-5imk, pagecredential.go): a session-authenticated browser gets no
@@ -61,6 +116,10 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <main id="main-content" tabindex="-1">
 {{/* The page's one display headline (Exh-odyv). It lives in this region so a
      space switch swaps it with the content it names. */}}
+{{if not .Grid.Activity}}<div class="gallery-refresh" data-gallery-refresh>
+  <span aria-hidden="true">{{inlineSVG "phosphor/arrow-clockwise.svg"}}</span>
+  <span role="status" data-pull="{{msg "templates.gallery.pull"}}" data-release="{{msg "templates.gallery.release"}}" data-loading="{{msg "templates.gallery.refreshing"}}"></span>
+</div>{{end}}
 <h1 class="gallery-heading font-headline">{{.Grid.Title}}</h1>
 {{if .Grid.HideSearch}}{{if not .Grid.Activity}}<div hidden>{{template "gallerySearch" .Grid}}</div>{{end}}{{end}}
 {{if .Grid.SearchPage}}<div class="gallery-page-search">{{template "gallerySearch" .Grid}}</div>{{end}}

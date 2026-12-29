@@ -1,6 +1,6 @@
 {{/* Artifact edit page. Data: editPageData (gallery.go). */}}
 {{define "edit"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.ThemeControls.EffectiveLook}}">
+<html lang="{{lang}}" data-gallery-theme="{{.ThemeControls.EffectiveLook}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

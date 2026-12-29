@@ -7,7 +7,7 @@ import { loadPageScript } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WIDGETS_JS = path.join(here, "../../internal/api/assets/gallery/gallery-widgets.js");
 
-async function loadWidgets({ intersection = true } = {}) {
+async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false, complete = false } = {}) {
   let visibility;
   let removals;
   class IntersectionObserver {
@@ -26,9 +26,16 @@ async function loadWidgets({ intersection = true } = {}) {
     observe() {}
     disconnect() { this.disconnected = true; }
   }
+  const timers = new Set();
   const page = loadPageScript([], {
-    Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver
+    Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver,
+    setTimeout(callback) { timers.add(callback); return callback; },
+    clearTimeout(callback) { timers.delete(callback); },
   });
+  page.window.htmx = { process() {} };
+  page.window.innerHeight = 800;
+  page.document.readyState = complete ? "complete" : "interactive";
+  page.document.documentElement = { dataset: framesOnly ? { widgetFramesOnly: "" } : {} };
   const root = page.byId("gallery");
   root.isConnected = true;
   root.parentNode = page.document.body;
@@ -36,18 +43,28 @@ async function loadWidgets({ intersection = true } = {}) {
   root.querySelectorAll = (selector) => selector === "[data-gallery-widget]"
     ? widgets.filter((widget) => widget.well.isConnected).map((widget) => widget.well) : [];
 
-  function addWidget() {
+  function addWidget({ deferred = false, image = false } = {}) {
     const well = page.byId(`well-${widgets.length}`);
     const frame = page.byId(`frame-${widgets.length}`);
     well.isConnected = true;
-    well.dataset.widgetReload = `/artifacts/widget-${widgets.length}/widget/open`;
-    well.classList.add("has-frame");
+    well.getBoundingClientRect = () => scrolled ? { top: 740, bottom: 872 } : { top: 1500, bottom: 1632 };
+    if (!deferred) well.classList.add("has-frame");
     well.matches = (selector) => selector === "[data-gallery-widget]";
-    well.querySelector = () => frame.parentNode === well ? frame : null;
-    frame.parentNode = well;
+    let template = deferred ? {
+      content: { firstElementChild: frame },
+      remove() { template = null; }
+    } : null;
+    well.querySelector = (selector) => {
+      if (selector === "template[data-widget-preview]") return template;
+      return frame.parentNode === well ? frame : null;
+    };
+    frame.tagName = image ? 'IMG' : 'IFRAME';
+    frame.parentNode = template?.content || well;
+    frame.removeAttribute = name => { if (name === 'src') frame.src = ''; };
     frame.contentWindow = {};
     frame.src = `https://render.test/w/${widgets.length}?t=original-token`;
     const events = [];
+    well.addEventListener('jigsmith:widget-refresh', () => events.push('refresh'));
     frame.addEventListener("jigsmith:widget-dispose", () => events.push("dispose"));
     frame.addEventListener("jigsmith:widget-mounted", () => events.push("mount"));
     frame.remove = () => { frame.parentNode = null; frame.contentWindow = null; };
@@ -56,12 +73,20 @@ async function loadWidgets({ intersection = true } = {}) {
     widgets.push(widget);
     return widget;
   }
-  const first = addWidget();
+  const first = addWidget({ deferred });
   const { initializeGalleryWidgets } = await page.loadModule(WIDGETS_JS);
-  initializeGalleryWidgets(root);
+  const disconnect = initializeGalleryWidgets(root);
   return {
-    root, first, addWidget,
-    visibility, removals,
+    root, first, addWidget, page, disconnect,
+    runTimers() {
+      for (const callback of [...timers]) {
+        timers.delete(callback);
+        callback();
+      }
+    },
+    get visibility() { return visibility; },
+    removals,
+    reconnect() { return initializeGalleryWidgets(root); },
     intersect(widget, visible) {
       visibility.callback([{ target: widget.well, isIntersecting: visible }]);
     },
@@ -103,24 +128,21 @@ test("offscreen widgets lose their document and reload with a fresh credential o
   assert.equal(well.classList.contains("widget-failed"), false);
   page.intersect(page.first, true);
 
-  assert.equal(frame.parentNode, well);
+  assert.equal(frame.parentNode, null, "a new well must come from the server");
   assert.notEqual(frame.contentWindow, oldWindow);
-  assert.equal(frame.src, well.dataset.widgetReload, "the old render token must never be reused");
-  assert.equal(well.classList.contains("has-frame"), true);
   page.intersect(page.first, true);
-  assert.deepEqual(events, ["dispose", "mount"], "repeated intersection does not reload a live frame");
+  assert.deepEqual(events, ["dispose", "refresh"], "only one current-policy request");
 });
 
-test('a protected widget drops its old srcdoc before loading the fresh trusted wrapper', async () => {
+test("a protected frame is never reused with its old wrapper or privileges", async () => {
   const page = await loadWidgets();
-  const { well, frame } = page.first;
-  frame.dataset.widgetWrapper = '';
-  frame.srcdoc = 'old trusted wrapper';
-  frame.removeAttribute = name => { if (name === 'srcdoc') delete frame.srcdoc; };
+  const { frame, events } = page.first;
+  frame.dataset.widgetWrapper = "";
+  frame.srcdoc = "old trusted wrapper";
   page.intersect(page.first, false);
   page.intersect(page.first, true);
-  assert.equal(frame.srcdoc, undefined);
-  assert.equal(frame.src, well.dataset.widgetReload);
+  assert.equal(frame.parentNode, null);
+  assert.deepEqual(events, ["dispose", "refresh"]);
 });
 
 test("paging observes new widgets and search releases removed ones", async () => {
@@ -151,4 +173,212 @@ test("browsers without IntersectionObserver retain native lazy loading", async (
   const page = await loadWidgets({ intersection: false });
   assert.equal(page.first.frame.parentNode, page.first.well);
   assert.equal(page.visibility, undefined);
+});
+
+test("deferred widgets keep their first URL only while near the viewport", async () => {
+  const page = await loadWidgets();
+  const near = page.addWidget({ deferred: true });
+  const far = page.addWidget({ deferred: true });
+  await page.process(near);
+  await page.process(far);
+  const original = near.frame.src;
+  page.intersect(near, true);
+  page.intersect(far, false);
+  assert.equal(near.frame.src, original);
+  assert.deepEqual(near.events, ["mount"]);
+  assert.deepEqual(far.events, []);
+  assert.equal(far.well.classList.contains("has-frame"), false);
+  page.intersect(far, true);
+  assert.deepEqual(far.events, ["refresh"]);
+});
+
+test("deferred widgets mount without IntersectionObserver", async () => {
+  const page = await loadWidgets({ intersection: false });
+  const card = page.addWidget({ deferred: true });
+  await page.process(card);
+  assert.equal(card.frame.parentNode, card.well);
+  assert.deepEqual(card.events, ["mount"]);
+  const image = page.addWidget({ deferred: true, image: true });
+  await page.process(image);
+  assert.equal(image.frame.loading, "lazy");
+  assert.equal(image.frame.parentNode, image.well);
+});
+
+test("a detached image releases its source and requests a fresh well on return", async () => {
+  const page = await loadWidgets();
+  const image = page.addWidget({ image: true });
+  await page.process(image);
+  page.intersect(image, false);
+  assert.equal(image.frame.src, "");
+  page.intersect(image, true);
+  assert.equal(image.frame.src, "");
+  assert.equal(image.frame.parentNode, null);
+  assert.deepEqual(image.events, ["dispose", "refresh"]);
+});
+
+test("incompatible browsers request a frame only as the card approaches", async () => {
+  const page = await loadWidgets({ framesOnly: true });
+  const image = page.addWidget({ deferred: true, image: true });
+  await page.process(image);
+  page.intersect(image, false);
+  assert.deepEqual(image.events, []);
+  page.intersect(image, true);
+  assert.deepEqual(image.events, ["refresh"]);
+});
+
+test("scrolling before controller connection cannot leave the new viewport deferred", async () => {
+  const page = await loadWidgets({ deferred: true, scrolled: true });
+  assert.ok(page.visibility.observed.has(page.first.well));
+  assert.equal(page.first.well.classList.contains("has-frame"), true);
+  page.intersect(page.first, true);
+  assert.deepEqual(page.first.events, ["mount"]);
+});
+
+test("a space switch starts visible previews before waiting for an observer", async () => {
+  const view = await loadWidgets({ deferred: true, scrolled: true, complete: true });
+  assert.equal(view.first.frame.loading, "eager");
+  assert.deepEqual(view.first.events, ["mount"]);
+  view.intersect(view.first, true);
+  assert.deepEqual(view.first.events, ["mount"], "the observation cannot mount twice");
+  view.intersect(view.first, false);
+  view.intersect(view.first, true);
+  assert.deepEqual(view.first.events, ["mount", "dispose", "refresh"]);
+});
+
+test("nearby previews after a space switch do not wait for a second page load", async () => {
+  const { first, visibility, runTimers } = await loadWidgets({ deferred: true, complete: true });
+  assert.equal(visibility.observed.size, 0);
+  runTimers();
+  assert.ok(visibility.observed.has(first.well));
+});
+
+test("scrolling before load immediately starts observing nearby cards", async () => {
+  const { first, page, visibility } = await loadWidgets({ deferred: true });
+  assert.equal(visibility.observed.size, 0);
+  await page.dispatchOnWindow("scroll");
+  assert.ok(visibility.observed.has(first.well));
+});
+
+test("offscreen previews wait until the first screen has settled", async () => {
+  const { first, page, visibility, runTimers } = await loadWidgets({ deferred: true });
+  await page.dispatchOnWindow("load");
+  assert.equal(visibility.observed.size, 0);
+  runTimers();
+  assert.ok(visibility.observed.has(first.well));
+});
+
+test("a disconnected gallery cannot start loading its delayed previews", async () => {
+  const { page, visibility, runTimers, disconnect } = await loadWidgets({ deferred: true });
+  await page.dispatchOnWindow("load");
+  disconnect();
+  runTimers();
+  await page.dispatchOnWindow("scroll");
+  assert.equal(visibility.observed.size, 0);
+});
+
+test("reconnecting the same gallery requests fresh previews for mounted and deferred cards", async () => {
+  const page = await loadWidgets();
+  const image = page.addWidget({ deferred: true, image: true });
+  await page.process(image);
+  page.disconnect();
+  const disconnect = page.reconnect();
+  for (const widget of [page.first, image]) {
+    assert.ok(page.visibility.observed.has(widget.well));
+    page.intersect(widget, true);
+    assert.equal(widget.events.at(-1), "refresh");
+    assert.notEqual(widget.frame.parentNode, widget.well);
+  }
+  disconnect();
+  assert.equal(page.visibility.observed.size, 0);
+});
+
+test("an unsuccessful refresh can retry on re-entry without overlapping requests", async () => {
+  const page = await loadWidgets();
+  const { well, events } = page.first;
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  assert.deepEqual(events, ["dispose", "refresh"]);
+  await page.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx: { sourceElement: well } } });
+  assert.ok(page.visibility.observed.has(well));
+  page.intersect(page.first, false);
+  page.intersect(page.first, true);
+  assert.deepEqual(events, ["dispose", "refresh", "refresh"]);
+});
+
+test("a failed fallback retries as a frame without fetching the broken image again", async () => {
+  const page = await loadWidgets();
+  const image = page.addWidget({ image: true });
+  await page.process(image);
+  await page.root.dispatchEvent({ type: "error", target: image.frame });
+  await page.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx: { sourceElement: image.well } } });
+  page.intersect(image, false);
+  page.intersect(image, true);
+  assert.deepEqual(image.events, ["dispose", "refresh", "refresh"]);
+  assert.equal(image.frame.src, "");
+});
+
+test("error fragments leave a refreshable well without changing unrelated swaps", async () => {
+  const { first, root } = await loadWidgets();
+  for (const [sourceElement, status, blocked] of [[first.well, 500, true], [first.well, 404, true],
+    [first.well, 200, false], [root, 500, false]]) {
+    let canceled = false;
+    const ctx = { sourceElement, response: { status } };
+    await root.dispatchEvent({ type: "htmx:before:swap", detail: { ctx }, preventDefault() { canceled = true; } });
+    assert.equal(canceled, blocked);
+  }
+});
+
+async function loadPictures() {
+  const page = loadPageScript([], { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+  const api = await page.loadModule(path.join(path.dirname(WIDGETS_JS), "gallery-previews.js"));
+  function card(id, tagName = "IMG") {
+    const well = { dataset: { widgetKey: id }, clientWidth: 280, clientHeight: 130 };
+    const node = { tagName, complete: true, naturalWidth: 300, title: "Current title" };
+    return { key: api.previewKey(well), well, node };
+  }
+  return { ...api, card };
+}
+
+test("a picture belongs to one server key and cannot re-enter a refreshed gallery", async () => {
+  const { card, keepPreview, takePreview, clearGalleryPreviews } = await loadPictures();
+  const original = card("first");
+  assert.ok(keepPreview(original));
+  assert.equal(takePreview(card("other")), undefined);
+  assert.equal(takePreview(card("")), undefined);
+  const renamed = card("first");
+  renamed.node.title = "Renamed";
+  assert.equal(takePreview(renamed), original.node);
+  assert.equal(original.node.alt, "Renamed");
+  assert.equal(takePreview(renamed), undefined, "a picture has only one mount");
+
+  assert.ok(keepPreview(original));
+  clearGalleryPreviews();
+  assert.equal(keepPreview(original), false, "even a late unmount cannot refill the old visit");
+  assert.equal(takePreview(card("first")), undefined);
+  assert.equal(keepPreview(card("frame", "IFRAME")), false);
+  assert.equal(keepPreview({ ...card("reader"), fallback: true }), false);
+  const pending = card("pending");
+  pending.node.complete = false;
+  assert.equal(keepPreview(pending), false);
+});
+
+test("detached pictures are bounded by both card count and bitmap area", async () => {
+  const { card, keepPreview, takePreview } = await loadPictures();
+  for (let i = 0; i < 257; i++) keepPreview(card(String(i)));
+  assert.equal(takePreview(card("0")), undefined);
+  assert.ok(takePreview(card("1")));
+  for (let i = 0; i < 17; i++) {
+    const bitmap = card("bitmap-" + i, "CANVAS");
+    Object.assign(bitmap.node, {
+      width: 1024, height: 1024, dataset: { viewport: "280/130/1/false/false" }, setAttribute() {},
+    });
+    keepPreview(bitmap);
+  }
+  assert.equal(takePreview(card("bitmap-0")), undefined);
+  assert.ok(takePreview(card("bitmap-1")));
+  const resized = card("bitmap-2");
+  resized.well.clientWidth++;
+  assert.equal(takePreview(resized), undefined);
 });
