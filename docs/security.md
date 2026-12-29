@@ -1155,7 +1155,9 @@ An open gallery reloads on a change of login, on restoration from the
 browser's back/forward cache or on a mismatch between a fragment request
 and the current login. If a conflicting session cannot be confirmed, the
 gallery retires the store and retries with a new authenticated document.
-If the check still fails, the gallery runs without saved pictures.
+If the check still fails, the gallery runs without saved pictures only
+when the marker and login hints stayed unchanged through the retry.
+A new login during the navigation or its check requires a new listing.
 Each new login notice replaces the fallback marker even during a
 continuing outage. Other open galleries must reload for that login,
 while another failure for the same marker leaves the fallback in place.

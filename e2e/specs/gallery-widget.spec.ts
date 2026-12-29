@@ -918,6 +918,43 @@ test('an unavailable session check retires the old gallery and falls back to a f
     await other.close();
   });
 
+for (const during of ['listing', 'check']) {
+  test(`a login during the retry ${during} retires the previous gallery even in an outage`, { tag: '@picture' },
+    async ({ page, context, glance }) => {
+      const well = await glance(finishedGlance('<h2>Private</h2>'));
+      const session = async () => (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
+      const before = await session();
+      const signedIn = Promise.withResolvers<string>();
+      async function changeLogin() {
+        // The new login can land outside the app. Only its notice reaches this tab.
+        await login(context);
+        signedIn.resolve(await session());
+      }
+      let listings = 0;
+      await page.route('**/search', async route => {
+        if (++listings !== 2 || during !== 'listing') return route.continue();
+        const response = await route.fetch();
+        expect(await response.text()).toContain(`data-picture-session="${before}"`);
+        await changeLogin();
+        await route.fulfill({ response });
+      });
+      let checks = 0;
+      await page.route('**/gallery/session', async route => {
+        if (++checks === 2 && during === 'check') await changeLogin();
+        await route.fulfill({ status: 503 });
+      });
+      await page.goto('/search', { waitUntil: 'commit' });
+      const after = await signedIn.promise;
+      expect(after).toBeTruthy();
+      expect(after).not.toBe(before);
+      await expect(page.locator('html')).toHaveAttribute('data-picture-session', after);
+      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+      expect(listings).toBe(3);
+      expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
+    });
+}
+
 test('logout overtakes a delayed first gallery even with an empty picture store', { tag: '@picture' },
   async ({ page, context, glance }) => {
     await glance(finishedGlance('<h2>Private</h2>'));

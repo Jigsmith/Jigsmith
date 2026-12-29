@@ -150,8 +150,9 @@ function applyLogin(login, previous) {
 async function start(resuming = false) {
   try {
     if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
-    let conflict = page?.checkGalleryLogin !== undefined;
-    if (conflict) delete page.checkGalleryLogin;
+    const guarded = page?.checkGalleryLogin !== undefined;
+    if (guarded) delete page.checkGalleryLogin;
+    let conflict = guarded;
     for (;;) {
       const previous = localStorage.getItem(name);
       const signal = notifications();
@@ -162,7 +163,7 @@ async function start(resuming = false) {
         client = signal.client;
         return applyLogin(session, previous);
       }
-      if (resuming && conflict) conceal();
+      if (gallery && !guarded && conflict) conceal();
 
       // An older response must never acknowledge a newer login. Recheck
       // both storage and cookies before applying any result, even a failure.
@@ -171,6 +172,7 @@ async function start(resuming = false) {
       if (before !== returns) continue;
       const latest = notifications();
       if (latest.change !== signal.change || latest.client !== signal.client || localStorage.getItem(name) !== previous) {
+        if (gallery) conceal();
         conflict = true;
         continue;
       }
@@ -190,7 +192,9 @@ async function start(resuming = false) {
         database = undefined;
         epoch = !changed && previous?.startsWith('unconfirmed.')
           ? previous : replaceMarker('unconfirmed.' + crypto.randomUUID());
-        if (resuming) reloadGallery();
+        // The early guard owns its bounded retry. A change first observed
+        // after that guard ran must also retire an unconfirmed gallery.
+        if (gallery && !guarded) reloadGallery();
       }
       // Publish the new marker before acknowledging the notice. A storage
       // failure must leave the notice for another tab to process.
