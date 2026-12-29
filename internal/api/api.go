@@ -520,6 +520,13 @@ func (ro *Router) setupRoutes() {
 		r.Use(ro.ownerMiddleware)
 
 		// Gallery UI
+		// Resolve a conflicting browser login without fetching any cards.
+		// sessionGate rejects expired cookies with 401 for HEAD requests.
+		r.Head("/gallery/session", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Jigsmith-Gallery-Session", ro.galleryPictureSession(r))
+			w.WriteHeader(http.StatusNoContent)
+		})
 		r.Get("/", ro.galleryIndex)
 		r.Get("/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, activityGallery) })
 		r.Get("/partials/gallery-grid/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, activityGallery) })

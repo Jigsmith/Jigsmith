@@ -40,11 +40,10 @@ function reloadGallery() {
   location.reload();
 }
 
-// Order logins by when the navigation began, not when its JS finally ran.
-// Keep a timestamp alone on sign-out so a late response cannot resurrect
-// the old marker. Neither marker grants access to a picture.
-function rotate(login, since) {
-  const version = [login, Math.floor(since), login ? crypto.randomUUID() : ''].join('.');
+// A sign-out marker prevents a delayed document from treating an old
+// login as the first one in this browser. Only the server resolves conflicts.
+function rotate(login) {
+  const version = login ? login + '.' + crypto.randomUUID() : 'signed-out';
   localStorage.removeItem(ready);
   localStorage.setItem(name, version);
   try { indexedDB.deleteDatabase(name); } catch {}
@@ -53,7 +52,7 @@ function rotate(login, since) {
 
 export function forgetLoginPictures() {
   try {
-    if (session && localStorage.getItem(name)?.startsWith(session + '.')) rotate('', Date.now());
+    if (session && localStorage.getItem(name)?.startsWith(session + '.')) rotate('');
   } catch {}
 }
 
@@ -95,33 +94,41 @@ function removeOldest(store, range, count = Infinity) {
   };
 }
 
-function start() {
-  if (!session && page?.clearPictures === undefined) return;
+// A late navigation can be older than the cookie even if it started
+// later than the sign-in POST. Consult the session gate on conflicts and
+// on sign-in destinations without a session tag. A normal visit needs no
+// extra request. A check that another tab superseded cannot change storage.
+async function start() {
   try {
+    if (!session && !document.querySelector?.('script[data-sync-gallery-login]')) return;
     const previous = localStorage.getItem(name);
-    const login = session || '';
-    if (previous?.startsWith(login + '.')) {
-      epoch = previous;
-      // A deletion requested from a departing page can be abandoned by
-      // WebKit. Finish it here, after the sign-out redirect has landed.
-      if (!login) indexedDB.deleteDatabase(name);
-    } else {
-      const since = Number(previous?.split('.')[1]);
-      if (since > performance.timeOrigin && since <= Date.now()) {
-        if (gallery) reloadGallery();
-        return;
-      }
-      epoch = rotate(login, performance.timeOrigin);
+    let login = session;
+    if (!login || (previous && !previous.startsWith(login + '.'))) {
+      const response = await fetch('/gallery/session', {
+        method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000),
+      });
+      if (response.status !== 204 && response.status !== 401) return;
+      login = response.headers.get('X-Jigsmith-Gallery-Session');
+      if (localStorage.getItem(name) !== previous) return start();
     }
-    if (!gallery || !crypto.subtle) return;
-    database = open().catch(() => undefined);
+    if (!login) {
+      // A deletion requested from a departing page can be abandoned by
+      // WebKit. Finish it on the sign-out redirect, after the cookie is gone.
+      if (previous === 'signed-out') indexedDB.deleteDatabase(name);
+      else rotate('');
+    } else {
+      epoch = previous?.startsWith(login + '.') ? previous : rotate(login);
+    }
+    if (!gallery) return;
+    if (login !== session) return reloadGallery();
+    if (crypto.subtle) database = open().catch(() => undefined);
   } catch {
     // Private mode, unavailable storage and insecure origins are ordinary misses.
     database = undefined;
   }
 }
 
-start();
+export const started = start();
 
 if (gallery) {
   // A frozen document must get a new authenticated listing before reappearing.
@@ -141,9 +148,9 @@ if (gallery) {
 
 export function clearSavedPictures() {
   placeholders?.abort();
-  if (!current(epoch)) return;
+  if (!database || !current(epoch)) return;
   try {
-    epoch = rotate(session, Date.now());
+    epoch = rotate(session);
     database = open().catch(() => undefined);
   } catch { database = undefined; }
 }

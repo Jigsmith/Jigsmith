@@ -1,6 +1,6 @@
 {{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
 {{define "gallery"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{else}} data-clear-pictures{{end}}>
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{end}}>
 <head>
 <meta charset="utf-8">
 {{/* Start reading pictures on a return visit while styles are loading.
@@ -15,16 +15,15 @@ let galleryPictures;
 try {
   const session = document.documentElement.dataset.pictureSession;
   const marker = localStorage.getItem('jigsmith-gallery-pictures');
-  const since = Number(marker?.split('.')[1]);
-  if (session && marker?.startsWith(session + '.')) {
-    if (localStorage.getItem('jigsmith-gallery-pictures-ready') === marker) {
-      import({{asset "gallery/gallery-picture-cache.js"}}).catch(() => {});
-      galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
-    }
-  } else if (since > performance.timeOrigin && since <= Date.now()) {
-    // Another tab changed accounts before this navigation completed.
-    document.documentElement.hidden = true;
-    location.reload();
+  if (session && marker && !marker.startsWith(session + '.')) {
+    // Keep a delayed gallery out of view until its login is confirmed.
+    const root = document.documentElement;
+    root.style.visibility = 'hidden';
+    import({{asset "gallery/gallery-picture-cache.js"}})
+      .then(cache => cache.started).finally(() => { root.style.visibility = ''; }).catch(() => {});
+  } else if (session && marker && localStorage.getItem('jigsmith-gallery-pictures-ready') === marker) {
+    import({{asset "gallery/gallery-picture-cache.js"}}).catch(() => {});
+    galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
   }
 } catch {}
 </script>

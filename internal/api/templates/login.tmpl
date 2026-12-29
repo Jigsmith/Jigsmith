@@ -7,9 +7,9 @@
 
      Works without script: no bootstrap block, and the form posts itself, since
      this is the one page in the app that must work for somebody who is not yet
-     allowed to load anything else. The only script it may carry is the
-     same-origin descent module (Exh-vsw0), on a visit that animates; it moves
-     scenery and never touches the form.
+     allowed to load anything else. The same-origin descent module runs on
+     a visit that animates. A sign-out redirect also finishes retiring any
+     saved gallery pictures. Neither script touches the form.
 
      Username and Error are echoed back through html/template's contextual
      escaping — Username is whatever was typed into the form, so it is
@@ -72,10 +72,10 @@
   </span></span></span></span></p>{{end}}
 
 {{define "login"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-clear-pictures>
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
-<script type="module" src="{{asset "gallery/gallery-picture-cache.js"}}"></script>
+{{if .SignedOut}}{{template "syncGalleryLogin"}}{{end}}
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{msg "templates.login.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">

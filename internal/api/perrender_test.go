@@ -2,10 +2,9 @@ package api
 
 import "regexp"
 
-// Two values on a rendered page are per-render by design: the cache-busting
-// stamp and the minted render token. Tests that compare two renders of the same
-// artifact — a gallery grid before and after a filter, a page against its own
-// htmx fragment — blank both so the comparison is about markup.
+// Timestamps and render credentials vary on each request.
+// Blank those values to compare a grid before and after a filter, for
+// instance, or a page against its own htmx fragment.
 //
 // These lived in agent_preview_test.go, which went with the agent workspace page
 // (Exh-xj41). They were never about that page: the stamp is av-6m3e's answer to a
@@ -13,6 +12,7 @@ import "regexp"
 // av-c5aq's render credential, and both are on the artifact page and the gallery
 // grid. Moving them here keeps the comparisons that depend on them.
 var (
+	pictureTimePattern = regexp.MustCompile(`data-picture-time="\d+"`)
 	// The stamp trails the token in an href/src attribute, where html/template
 	// escapes the separating '&' — so both spellings have to match.
 	stampPattern = regexp.MustCompile(`(?:\?|&amp;|&)r=\d+`)
@@ -28,9 +28,8 @@ var (
 // stripToken blanks the render token so two URLs compare on everything else.
 func stripToken(s string) string { return tokenPattern.ReplaceAllString(s, "${1}t=TOKEN") }
 
-// normalizePerRender blanks both values that are per-render by design — the
-// cache-busting stamp and the minted render token — so two renders of the same
-// artifact compare equal on the markup that is supposed to be identical.
+// Keep the login and comparison keys intact while ignoring per-request values.
 func normalizePerRender(s string) string {
+	s = pictureTimePattern.ReplaceAllString(s, `data-picture-time="TIME"`)
 	return stripToken(stampPattern.ReplaceAllString(s, "&r=STAMP"))
 }

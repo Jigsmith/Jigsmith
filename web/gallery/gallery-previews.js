@@ -124,10 +124,15 @@ export function preparePreview(frame, well, template) {
         if (!fitsPreview(canvas, well)) remove();
       }
       function resolved() {
-        if (!frame.classList.contains('widget-ready')) remove();
+        // A glance may opt in only for some states. Never cover a healthy
+        // frame indefinitely if it skips its completion signal this time.
+        if (frame.classList.contains('widget-ready')) readyTimer = setTimeout(remove, 150);
+        else remove();
       }
+      let readyTimer;
       function remove() {
         clearTimeout(timer);
+        clearTimeout(readyTimer);
         observer?.disconnect();
         events.disconnect();
         canvas.remove();

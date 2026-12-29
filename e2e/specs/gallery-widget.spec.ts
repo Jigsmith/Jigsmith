@@ -783,6 +783,11 @@ test('expired or altered gallery pictures cannot cover a fresh frame', { tag: '@
 
 test('a new login and logout clear gallery pictures across tabs', { tag: '@picture' },
   async ({ page, context, glance }) => {
+    // Navigation time can lag the wall clock after sleep. It must not
+    // decide which login wins or send a real sign-in into a reload loop.
+    await context.addInitScript(() => {
+      if (window === top) Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - 3600000 });
+    });
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
@@ -793,7 +798,7 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     await other.goto('/profile');
     await other.locator('form[action="/auth/logout"] button').click();
     await expect(page).toHaveURL(/auth\/login/);
-    expect(await other.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toMatch(/^\.\d+\.$/);
+    expect(await other.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe('signed-out');
     await expect.poll(() => other.evaluate(async () => (await indexedDB.databases())
       .some(d => d.name === 'jigsmith-gallery-pictures'))).toBe(false);
     await login(context);
@@ -804,42 +809,85 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     await other.close();
   });
 
-test('a delayed gallery cannot take over a newer login that landed on Settings', { tag: '@picture' },
-  async ({ page, context, glance }) => {
-    const well = await glance(finishedGlance('<h2>Private</h2>'));
+// Run both request orders. The login POST can start first and still
+// leave the old cookie active while the other tab opens a gallery.
+for (const { destination, loginFirst } of [
+  { destination: '/settings', loginFirst: false },
+  { destination: '/artifacts/missing', loginFirst: true },
+]) {
+  test(`a delayed gallery cannot take over a newer login landing on ${destination}`, { tag: '@picture' },
+    async ({ page, context, glance }) => {
+      const well = await glance(finishedGlance('<h2>Private</h2>'));
+      await page.goto('/search');
+      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect.poll(() => storedPicture(well)).toBeTruthy();
+      const first = await page.locator('html').getAttribute('data-picture-session');
+      expect(first).toBeTruthy();
+
+      const other = await context.newPage();
+      await other.goto('/auth/login?next=' + encodeURIComponent(destination));
+      await other.locator('#username').fill(owner.username);
+      await other.locator('#password').fill(owner.password);
+      const submit = () => other.locator('button[type="submit"]').click();
+      const post = Promise.withResolvers<Route>();
+      await other.route('**/auth/local', route => post.resolve(route), { times: 1 });
+      const sending = loginFirst && submit();
+      if (loginFirst) await post.promise;
+
+      const late = await context.newPage();
+      const release = Promise.withResolvers<() => Promise<void>>();
+      await late.route('**/search', async route => {
+        const response = await route.fetch();
+        expect(await response.text()).toContain(`data-picture-session="${first}"`);
+        release.resolve(() => route.fulfill({ response }));
+      }, { times: 1 });
+      const visiting = late.goto('/search', { waitUntil: 'commit' });
+      const resume = await release.promise;
+      const signingIn = sending || submit();
+      await (await post.promise).continue();
+      await signingIn;
+      await expect(other).toHaveURL(destination);
+      if (loginFirst) await expect(other.locator('.jigsmith-404')).toBeVisible();
+      const marker = () => other.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'));
+      await expect.poll(marker).not.toContain(first);
+      const current = await marker();
+      const next = current!.split('.')[0];
+      expect(next).toHaveLength(43);
+      await expect(page.locator('html')).toHaveAttribute('data-picture-session', next);
+
+      await resume();
+      await visiting;
+      await expect(late.locator('html')).toHaveAttribute('data-picture-session', next);
+      await expect(late.locator('.card-widget-snapshot')).toBeVisible();
+      expect(await marker()).toBe(current);
+      await late.close();
+      await other.close();
+    });
+}
+
+test('a previous picture yields to a healthy glance that no longer opts in', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = `<!doctype html><p>Balance</p><script>
+      if (localStorage.getItem('updated')) document.querySelector('p').textContent = 'Updated';
+      else document.dispatchEvent(new Event('jigsmith:glance-ready'));
+    </script>`;
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
     await page.goto('/search');
     await expect(well.locator('.card-widget-snapshot')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
-    const first = await page.locator('html').getAttribute('data-picture-session');
-    const late = await context.newPage();
-    const release = Promise.withResolvers<() => Promise<void>>();
-    await late.route('**/search', async route => {
-      const response = await route.fetch();
-      expect(await response.text()).toContain(`data-picture-session="${first}"`);
-      release.resolve(() => route.fulfill({ response }));
-    }, { times: 1 });
-    const visiting = late.goto('/search', { waitUntil: 'commit' });
-    const resume = await release.promise;
-
-    const settings = await context.newPage();
-    await settings.goto('/auth/login?next=/settings');
-    await settings.locator('#username').fill(owner.username);
-    await settings.locator('#password').fill(owner.password);
-    await settings.locator('button[type="submit"]').click();
-    await expect(settings).toHaveURL(/\/settings$/);
-    const next = await settings.locator('html').getAttribute('data-picture-session');
-    expect(next).toBeTruthy();
-    expect(next).not.toBe(first);
-    await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
-    const marker = await settings.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'));
-    expect(marker).toContain(next);
-    await resume();
-    await visiting;
-    await expect(late.locator('html')).toHaveAttribute('data-picture-session', next!);
-    await expect(late.locator('.card-widget-snapshot')).toBeVisible();
-    expect(await settings.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).toBe(marker);
-    await late.close();
-    await settings.close();
+    const old = await storedPicture(well);
+    expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'updated', value: 'yes' } })).status()).toBe(204);
+    const pending = Promise.withResolvers<Route>();
+    await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const previous = well.locator('.card-widget-previous');
+    await expect(previous).toBeVisible();
+    await (await pending.promise).continue();
+    await expect(well.locator('iframe.widget-ready').contentFrame().getByText('Updated')).toBeVisible();
+    await expect(previous).toHaveCount(0, { timeout: 2000 });
+    expect(await storedPicture(well)).toEqual(old);
   });
 
 test('Back from an artifact rechecks the gallery and updates the picture', { tag: '@picture' },

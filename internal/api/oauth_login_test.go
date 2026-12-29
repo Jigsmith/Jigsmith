@@ -67,6 +67,7 @@ func oauthAssertConsentAfterLogin(t *testing.T, ro *Router, destination string, 
 	ro.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "Round trip agent")
+	require.Contains(t, w.Body.String(), "data-sync-gallery-login")
 }
 
 func TestOAuthLocalLoginPreservesAuthorizationURL(t *testing.T) {

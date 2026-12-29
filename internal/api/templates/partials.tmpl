@@ -5,6 +5,10 @@
   flex layout less than to greppability.
 */}}
 
+{{/* Sign-in can land on a consent or error page without pageCredentials.
+     Let the server confirm the browser's login if a previous gallery exists. */}}
+{{define "syncGalleryLogin"}}<script type="module" data-sync-gallery-login src="{{asset "gallery/gallery-picture-cache.js"}}"></script>{{end}}
+
 {{/* pwaHead is the PWA installability markup shared by every app-origin
      page head (av-fdcx): the manifest link plus the apple-* home-screen tags
      iOS Safari reads instead of manifest.json's display mode. The optional theme

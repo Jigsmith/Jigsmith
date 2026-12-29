@@ -50,6 +50,9 @@ const (
 	// a row can be deleted, so logout takes effect on the next request
 	// rather than whenever a token would have expired.
 	sessionCookieName = "jigsmith_session"
+	// One bit on the sign-out redirect. Only that visit to local sign-in
+	// needs to finish clearing pictures in a browser that left Settings.
+	signedOutCookie = "jigsmith_signed_out"
 	// The login-flow cookies, alive only for the round trip to the provider.
 	stateCookieName    = "jigsmith_auth_state"
 	verifierCookieName = "jigsmith_auth_verifier"
@@ -415,6 +418,9 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	ro.clearCookie(w, sessionCookieName)
 	ro.clearCookie(w, descentCookieName)
+	if ro.localLoginEnabled() {
+		ro.setCookie(w, signedOutCookie, "1", time.Minute)
+	}
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
@@ -433,7 +439,8 @@ type loginPageData struct {
 	SSO      bool
 	SSOHref  string
 	// Descend asks the page to play the sign-in descent (Exh-vsw0).
-	Descend bool
+	Descend   bool
+	SignedOut bool
 }
 
 // renderLogin writes the login page. next must already have been through
@@ -448,6 +455,10 @@ func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int
 		SSO:      ro.identityEnabled(),
 		SSOHref:  "/auth/sso",
 		Descend:  ro.playsDescent(w, r),
+	}
+	if _, err := r.Cookie(signedOutCookie); err == nil {
+		ro.clearCookie(w, signedOutCookie)
+		data.SignedOut = true
 	}
 	if data.SSO && next != "" {
 		data.SSOHref += "?next=" + url.QueryEscape(next)

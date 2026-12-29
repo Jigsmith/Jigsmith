@@ -355,6 +355,39 @@ func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
 	assert.NotContains(t, in.get(t, "/search", in.cookieOne).Body.String(), "data-picture-key")
 }
 
+func TestGallerySessionCheckRevealsOnlyCurrentLogin(t *testing.T) {
+	in := newGrantedInstance(t)
+	check := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodHead, "/gallery/session", nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, r)
+		return w
+	}
+	const header = "X-Jigsmith-Gallery-Session"
+	for _, cookie := range []*http.Cookie{in.cookieOne, in.cookieTwo} {
+		res := check(cookie)
+		require.Equal(t, http.StatusNoContent, res.Code)
+		require.Empty(t, res.Body.String())
+		require.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+		tag := res.Header().Get(header)
+		require.NotEmpty(t, tag)
+		require.NotEqual(t, cookie.Value, tag)
+		page := in.get(t, "/search", cookie).Body.String()
+		require.Contains(t, page, `data-picture-session="`+tag+`"`)
+	}
+	assert.NotEqual(t, check(in.cookieOne).Header().Get(header), check(in.cookieTwo).Header().Get(header))
+	require.NoError(t, in.ro.cfg.Store.DeleteSession(t.Context(), in.cookieOne.Value))
+	for _, cookie := range []*http.Cookie{in.cookieOne, nil} {
+		w := check(cookie)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Empty(t, w.Header().Get(header))
+	}
+}
+
 func TestGalleryPictureKeysFollowTheClerkSession(t *testing.T) {
 	ro, _ := newLoginTestRouter(t, nil, nil, func(c *Config) { c.Clerk = hostedLoginStub{} })
 	req := httptest.NewRequest("GET", "https://app.test/search", nil)
