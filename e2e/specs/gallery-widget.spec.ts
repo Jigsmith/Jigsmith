@@ -845,6 +845,47 @@ test('a browser without secure storage keeps the live gallery on every login', {
     expect(checks).toEqual([]);
   });
 
+for (const denied of ['writes', 'access']) {
+  test(`a confirmed login change retires the gallery when local storage rejects ${denied}`, { tag: '@picture' },
+    async ({ page, context, glance }) => {
+      await page.addInitScript(denied => {
+        if (top !== window) return;
+        if (denied === 'access') {
+          Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+          return;
+        }
+        const put = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'jigsmith-gallery-pictures') throw new DOMException('Full', 'QuotaExceededError');
+          put.call(this, key, value);
+        };
+      }, denied);
+      const well = await glance(finishedGlance('<h2>Private</h2>'));
+      await page.goto('/search', { waitUntil: 'commit' });
+      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      const first = await page.locator('html').getAttribute('data-picture-session');
+      expect(first).toBeTruthy();
+      // A cookie event may start the check even before visibility returns.
+      // Hold it until then so the reload cannot interrupt the test input.
+      const resumed = Promise.withResolvers<void>();
+      await page.route('**/gallery/session', async route => {
+        await resumed.promise;
+        await route.continue();
+      });
+      await login(context);
+      const next = (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
+      expect(next).toBeTruthy();
+      expect(next).not.toBe(first);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      resumed.resolve();
+      await expect(page.locator('html')).toHaveAttribute('data-picture-session', next);
+      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+      // No successful publication meant no acknowledgement on behalf of other tabs.
+      expect((await context.cookies()).some(cookie => cookie.name === 'jigsmith_gallery_recheck')).toBe(true);
+    });
+}
+
 test('an unavailable session check retires the old gallery and falls back to a fresh listing', { tag: '@picture' },
   async ({ page, context, glance }) => {
     await page.addInitScript(() => {

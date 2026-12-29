@@ -16,7 +16,10 @@ try {
   const session = window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout &&
     document.documentElement.dataset.pictureSession;
   const store = 'jigsmith-gallery-pictures';
-  const marker = session && localStorage.getItem(store);
+  const readMarker = () => {
+    try { return localStorage.getItem(store); } catch { return null; }
+  };
+  const marker = session && readMarker();
   const retry = history.state?.galleryLoginRetry;
   if (retry) history.replaceState(retry.previous, '');
   // A stalled navigation can predate a login change, even if the browser
@@ -29,7 +32,8 @@ try {
     root.dataset.checkGalleryLogin = '';
     // One retry per login change, even when session storage is full. Only
     // the nonsecret change hints go into history, never a credential or key.
-    const hints = () => JSON.stringify([localStorage.getItem(store),
+    // Keep the two cookies in sync with notifications() in gallery-picture-cache.js.
+    const hints = () => JSON.stringify([readMarker(),
       ...document.cookie.split(/;\s*/).filter(c => /^(jigsmith_gallery_recheck|__client_uat)=/.test(c))]);
     const sameRetry = retry && retry.hints === hints();
     if (!sameRetry) root.classList.add('checking-gallery-login');

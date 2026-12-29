@@ -1161,8 +1161,10 @@ A new login during the navigation or its check requires a new listing.
 Each new login notice replaces the fallback marker even during a
 continuing outage. Other open galleries must reload for that login,
 while another failure for the same marker leaves the fallback in place.
-If Web Crypto, storage or a valid record is unavailable, the current
-render stays in charge. The previous picture covers a loading card only
+Storage failures cannot prevent a confirmed login change from retiring
+the old gallery. A tab that cannot publish the change leaves the notice
+for other tabs. If Web Crypto, storage or a valid record is unavailable,
+the current render stays in charge. The previous picture covers a loading card only
 briefly. It never enters the in-memory reuse map or supplies a new
 encrypted record. Encryption protects the stored copy. A compromised app
 origin can still see what an authorized page shows.

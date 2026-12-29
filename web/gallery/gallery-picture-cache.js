@@ -30,10 +30,12 @@ function requestResult(request) {
 
 // This marker has no decryption authority. Rotation invalidates pending work
 // in other tabs, including a slow encode that finishes after a pull.
+function readMarker() {
+  try { return localStorage.getItem(name); } catch { return null; }
+}
+
 function current(version) {
-  try {
-    return version && version === epoch && localStorage.getItem(name) === version;
-  } catch { return false; }
+  return version && version === epoch && readMarker() === version;
 }
 
 function reloadGallery() {
@@ -42,9 +44,12 @@ function reloadGallery() {
 }
 
 function replaceMarker(version) {
-  localStorage.removeItem(ready);
-  localStorage.setItem(name, version);
-  try { indexedDB.deleteDatabase(name); } catch {}
+  try {
+    localStorage.removeItem(ready);
+    localStorage.setItem(name, version);
+  } finally {
+    try { indexedDB.deleteDatabase(name); } catch {}
+  }
   return version;
 }
 
@@ -56,7 +61,7 @@ function rotate(login) {
 
 export function forgetLoginPictures() {
   try {
-    if (session && localStorage.getItem(name)?.startsWith(session + '.')) rotate('');
+    if (session && readMarker()?.startsWith(session + '.')) rotate('');
   } catch {}
 }
 
@@ -100,6 +105,7 @@ function removeOldest(store, range, count = Infinity) {
 
 // A login can land outside the app. Both the one-off change notification
 // and Clerk's client update marker can request a check, never authorize it.
+// The inline retry guard in gallery.tmpl checks the same two cookies.
 function notifications() {
   const cookies = document.cookie;
   return {
@@ -121,18 +127,22 @@ async function confirmedLogin(mayRenew) {
   return response.headers.get('X-Jigsmith-Gallery-Session');
 }
 
-let client;
+let observed = {};
 let returns = 0;
 let checking;
+
+function loginChanged(signal) {
+  return (signal.change && signal.change !== observed.change) || signal.client !== observed.client;
+}
 
 function conceal() {
   document.documentElement.classList.add('checking-gallery-login');
 }
 
 // Only call this with a matching listing or a stable server answer.
-function applyLogin(login, previous) {
+function syncPictures(login, previous) {
   window.removeEventListener('online', resume);
-  if (database && login === session && previous === epoch) return epoch;
+  if (database && login === session && previous === epoch) return;
   if (login) {
     epoch = previous?.startsWith(login + '.') ? previous : rotate(login);
   } else if (previous === 'signed-out') {
@@ -141,71 +151,72 @@ function applyLogin(login, previous) {
   } else {
     rotate('');
   }
-  if (!gallery) return;
-  if (login !== session) return reloadGallery();
+  if (!gallery || login !== session) return;
   database = open().catch(() => undefined);
-  return epoch;
 }
 
 async function start(resuming = false) {
+  let confirmed = false;
   try {
     if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
     const guarded = page?.checkGalleryLogin !== undefined;
     if (guarded) delete page.checkGalleryLogin;
     let conflict = guarded;
     for (;;) {
-      const previous = localStorage.getItem(name);
+      const previous = readMarker();
       const signal = notifications();
       if (!session && !previous && !signal.change && !document.querySelector('meta[name="clerk-publishable-key"]')) return;
-      const changed = signal.change || (resuming && signal.client !== client);
-      conflict ||= !session || changed || (previous && previous !== epoch && !previous.startsWith(session + '.'));
-      if (!resuming && !conflict) {
-        client = signal.client;
-        return applyLogin(session, previous);
+      const changed = resuming ? loginChanged(signal) : signal.change;
+      const known = database ? epoch : observed.marker;
+      conflict ||= !session || changed || (previous && previous !== known && !previous.startsWith(session + '.'));
+      let answer = session;
+      if (resuming || conflict) {
+        if (gallery && conflict && (!guarded || changed)) conceal();
+        // An older response must never acknowledge a newer login. Recheck
+        // both storage and cookies before applying any result, even a failure.
+        const before = returns;
+        answer = await confirmedLogin(!conflict).catch(() => undefined);
+        if (before !== returns) continue;
+        const latest = notifications();
+        if (latest.change !== signal.change || latest.client !== signal.client || readMarker() !== previous) {
+          if (gallery) conceal();
+          conflict = true;
+          continue;
+        }
       }
-      if (gallery && !guarded && conflict) conceal();
-
-      // An older response must never acknowledge a newer login. Recheck
-      // both storage and cookies before applying any result, even a failure.
-      const before = returns;
-      const answer = await confirmedLogin(!conflict).catch(() => undefined);
-      if (before !== returns) continue;
-      const latest = notifications();
-      if (latest.change !== signal.change || latest.client !== signal.client || localStorage.getItem(name) !== previous) {
-        if (gallery) conceal();
-        conflict = true;
-        continue;
-      }
-      // A failed check still observed this client marker. Treating the
-      // next focus as another login would keep reloading the fallback page.
-      client = signal.client;
-      let admitted;
+      // Decide whether to retire the document before touching optional
+      // storage. Even a full or disabled store cannot veto a login change.
+      observed = { ...signal, marker: previous };
       if (answer !== undefined) {
-        admitted = applyLogin(answer, previous);
-      } else if (!conflict && current(epoch)) {
+        confirmed = answer === session;
+        if (gallery && !confirmed) reloadGallery();
+        syncPictures(answer, previous);
+      } else if (!conflict && (!database || current(epoch))) {
         // A failed connection alone need not retire an admitted page.
         window.addEventListener('online', resume, { once: true });
+        return;
       } else {
+        // The early guard owns its bounded retry. Any later conflict
+        // also needs a fresh authenticated document.
+        if (gallery && !guarded) reloadGallery();
         // A failed check can disable pictures, but it cannot make distinct
         // logins equivalent. Retire other tabs even during a prolonged outage.
         // Retrying the same fallback keeps its marker and opens no database.
         database = undefined;
-        epoch = !changed && previous?.startsWith('unconfirmed.')
+        observed.marker = !changed && previous?.startsWith('unconfirmed.')
           ? previous : replaceMarker('unconfirmed.' + crypto.randomUUID());
-        // The early guard owns its bounded retry. A change first observed
-        // after that guard ran must also retire an unconfirmed gallery.
-        if (gallery && !guarded) reloadGallery();
       }
       // Publish the new marker before acknowledging the notice. A storage
       // failure must leave the notice for another tab to process.
       if (signal.change && notifications().change === signal.change) {
         document.cookie = 'jigsmith_gallery_recheck=; Path=/; Max-Age=0; SameSite=Lax';
       }
-      return admitted;
+      return confirmed;
     }
   } catch {
     // Private mode, unavailable storage and insecure origins are ordinary misses.
     database = undefined;
+    return confirmed;
   }
 }
 
@@ -236,14 +247,14 @@ if (gallery) {
     if (event.key !== name && event.key !== null) return;
     if (event.storageArea !== localStorage || current(epoch)) return;
     placeholders?.abort();
-    if (localStorage.getItem(name)?.startsWith(session + '.')) checkLogin(false);
+    if (readMarker()?.startsWith(session + '.')) checkLogin(false);
     else reloadGallery();
   });
 
   function checkRedirect() {
     try {
       const signal = notifications();
-      if (signal.change || signal.client !== client) {
+      if (loginChanged(signal)) {
         conceal();
         resume();
       }
@@ -292,8 +303,8 @@ export async function pictureAccess(well) {
       'AES-GCM', false, ['encrypt', 'decrypt']).catch(() => undefined);
     // A new login can still be confirming while the first frames finish.
     // Hold only the imported key in memory until this document is admitted.
-    const version = database ? epoch : await started;
-    if (version) return { id: well.dataset.widgetKey, version, key, created };
+    if (!database) await started;
+    if (database) return { id: well.dataset.widgetKey, version: epoch, key, created };
   } catch { /* Unavailable crypto is an ordinary miss. */ }
 }
 
