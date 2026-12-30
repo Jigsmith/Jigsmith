@@ -2660,5 +2660,9 @@
   "server.api.settingsNav.addingThemes": {
     "message": "Adding theme support…",
     "description": "Value in the artifact settings index for appearance while the agent is adding theme support to the artifact, which keeps running if the person leaves."
+  },
+  "server.api.workbench.title": {
+    "message": "Workbench",
+    "description": "Name of the experimental spatial library in the app header."
   }
 }

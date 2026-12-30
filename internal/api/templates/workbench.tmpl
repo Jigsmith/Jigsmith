@@ -1,0 +1,94 @@
+{{define "workbench"}}<!DOCTYPE html>
+<html lang="{{lang}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{end}}>
+<head>
+<meta charset="utf-8">
+{{template "galleryPictureHead" .}}
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{msg "templates.gallery.spaceTitle" "space" .Header.Title}}</title>
+<link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
+{{template "pwaHead" .GalleryTheme}}
+{{template "fontsHead"}}
+{{template "clerkScripts" .Clerk}}
+{{/* Discover the simulation and preview dependencies in the first response. */}}
+<link rel="modulepreload" href="{{asset "gallery/workbench-world.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/gallery-widgets.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/focus-reveal.js"}}">
+<link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/components.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/workbench.css"}}">
+<script src="{{asset "gallery/components.js"}}"></script>
+</head>
+<body>
+{{template "appHeader" .Header}}
+<main>
+  <form role="search" action="/workbench">
+    <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+    <input type="search" name="q" value="{{.Grid.Query}}" autocomplete="off" aria-keyshortcuts="/" aria-label="{{msg "templates.common.searchArtifacts"}}" placeholder="{{msg "templates.common.searchArtifacts"}}">
+    <kbd aria-hidden="true">/</kbd>
+  </form>
+  <div class="bar">
+    <h2 class="font-headline">{{msg "templates.workbench.title"}}</h2>
+    {{if not .ReadOnly}}<div class="filters">
+      <button data-filter="all" aria-pressed="{{not .Starred}}"><i class="ph ph-squares-four" aria-hidden="true"></i>{{msg "templates.workbench.all"}}</button>
+      <button data-filter="starred" aria-pressed="{{.Starred}}"><i class="ph ph-star" aria-hidden="true"></i>{{msg "templates.common.starred"}}</button>
+    </div>{{end}}
+    <span class="hint"><i class="ph ph-hand-grabbing" aria-hidden="true"></i><span>{{msg "templates.workbench.grab"}}</span><span>{{msg "templates.workbench.hold"}}</span></span>
+    <div class="paging"></div>
+    <button data-act="help" aria-label="{{msg "templates.workbench.help"}}" title="{{msg "templates.workbench.help"}}"><i class="ph ph-question" aria-hidden="true"></i></button>
+  </div>
+  <div class="stage">
+    <div class="plane"><div class="slot" hidden></div>{{template "workbenchCards" .}}</div>
+  </div>
+  <div class="empty" hidden>
+    <p></p><button class="btn" data-filter="clear">{{msg "templates.workbench.all"}}</button>
+  </div>
+  <div class="dock" role="group" aria-label="{{msg "templates.workbench.controls"}}">
+    <button data-act="undo" disabled aria-label="{{msg "templates.workbench.undo"}}" title="{{msg "templates.workbench.undo"}}"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i></button>
+    <button data-act="redo" disabled aria-label="{{msg "templates.workbench.redo"}}" title="{{msg "templates.workbench.redo"}}"><i class="ph ph-arrow-u-up-right" aria-hidden="true"></i></button>
+    <span></span>
+    <button data-act="out" aria-label="{{msg "templates.workbench.out"}}" title="{{msg "templates.workbench.out"}}"><i class="ph ph-minus" aria-hidden="true"></i></button>
+    <button data-act="reset" aria-label="{{msg "templates.workbench.reset"}}" title="{{msg "templates.workbench.reset"}}"></button>
+    <button data-act="in" aria-label="{{msg "templates.workbench.in"}}" title="{{msg "templates.workbench.in"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
+    <span></span>
+    <button data-act="fit" aria-label="{{msg "templates.workbench.fit"}}" title="{{msg "templates.workbench.fit"}}"><i class="ph ph-corners-out" aria-hidden="true"></i><b>{{msg "templates.workbench.fit"}}</b></button>
+  </div>
+  <a class="library" href="/"><i class="ph ph-books" aria-hidden="true"></i>{{msg "templates.workbench.library"}}</a>
+  <div id="workbench-status" role="status" class="sr-only"></div>
+  <template id="move-message">{{msgHTML "templates.workbench.moved" "title" (tag "bdi" "" "data-title" "") "position" (tag "span" "" "data-position" "")}}</template>
+  <div role="alert" hidden data-error="{{msg "templates.workbench.error"}}"
+    data-star-error="{{msg "templates.workbench.starError"}}" data-storage="{{msg "templates.workbench.storage"}}"></div>
+</main>
+<dialog aria-labelledby="help-title">
+  <form method="dialog"><button aria-label="{{msg "templates.workbench.close"}}"><i class="ph ph-x" aria-hidden="true"></i></button></form>
+  <h2 id="help-title">{{msg "templates.workbench.help"}}</h2>
+  <p>{{msg "templates.workbench.move"}}</p><p>{{msg "templates.workbench.pan"}}</p>
+  <p>{{msg "templates.workbench.keyboard"}}</p><p>{{msg "templates.workbench.saved"}}</p>
+  <a href="/">{{msg "templates.workbench.library"}}</a>
+</dialog>
+<script>const TOKEN = {{.Token}}; const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};</script>
+<script src="{{asset "gallery/api.js"}}"></script>
+<script src="{{asset "htmx/htmx.min.js"}}"></script>
+<script type="module" src="{{asset "gallery/workbench.js"}}"></script>
+</body>
+</html>{{end}}
+
+{{define "workbenchCards"}}<div class="deck" data-partition="{{.PictureSession}}" data-offset="{{.Grid.Offset}}" data-starred="{{.Starred}}" data-query="{{.Grid.Query}}">
+{{range .Grid.Cards}}
+  <article class="card" data-id="{{.ArtifactID}}">
+    {{template "cardWidget" .Widget}}
+    <div class="caption">
+      <i class="ph ph-dots-six-vertical grip" aria-hidden="true"></i>
+      <a class="card-title" draggable="false" href="/artifacts/{{.ArtifactID}}?from=workbench">{{.Title}}</a>
+      {{if .Widget.PreviewID}}<button class="sr-only" data-widget-description hidden>{{msg "templates.galleryGrid.readGlanceFor" "title" .Title}}</button>{{end}}
+      {{if not $.ReadOnly}}<button class="star" aria-label="{{msg "templates.workbench.star" "title" .Title}}" aria-pressed="{{.Starred}}"><i class="ph ph-star" aria-hidden="true"></i></button>{{end}}
+    </div>
+  </article>
+{{else}}
+  <template data-empty>{{if .Grid.Query}}{{msg "templates.workbench.none"}}{{else if .Starred}}{{msg "templates.workbench.noStars"}}{{else}}{{msg "templates.workbench.empty"}}{{end}}</template>
+{{end}}
+<template data-pages>
+  {{if .Previous}}<a href="{{.Previous}}" aria-label="{{msg "templates.workbench.prev"}}"><i class="ph ph-caret-left" aria-hidden="true"></i></a>{{end}}
+  {{if .Grid.NextURL}}<a href="{{.Grid.NextURL}}" aria-label="{{msg "templates.workbench.next"}}"><i class="ph ph-caret-right" aria-hidden="true"></i></a>{{end}}
+</template>
+</div>{{end}}

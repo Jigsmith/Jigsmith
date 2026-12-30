@@ -4,10 +4,11 @@ import { capturePreview, claimPreview, fitsPreview, keepPreview, preparePreview,
 
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
-export function initializeGalleryWidgets(root) {
+export function initializeGalleryWidgets(root, viewport = null, maxFrames = Infinity) {
   const selector = '[data-gallery-widget]';
   const events = eventScope();
   const widgets = new Map();
+  const slots = Number.isFinite(maxFrames) ? previewSlots(maxFrames, mount, unmount) : null;
   const framesOnly = document.documentElement.dataset.widgetFramesOnly !== undefined;
   const sizes = window.ResizeObserver && new ResizeObserver(checkSize);
   let resized;
@@ -28,7 +29,7 @@ export function initializeGalleryWidgets(root) {
       if (entry.isIntersecting) mount(widget);
       else unmount(widget);
     }
-  }, { rootMargin: '400px 0px' });
+  }, { root: viewport, rootMargin: viewport ? '160px 0px' : '400px 0px' });
 
   // Let the first screen settle before spending work on neighboring cards.
   // Short visits can skip those documents entirely. Scrolling or resizing
@@ -49,6 +50,7 @@ export function initializeGalleryWidgets(root) {
   }
 
   function unmount(widget) {
+    slots?.release(widget);
     const { well, node } = widget;
     // An initially distant card may never have mounted. Its original
     // credential can still expire before it first approaches the viewport.
@@ -76,11 +78,12 @@ export function initializeGalleryWidgets(root) {
   function mount(widget, initialPaint = false) {
     const { well, node } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
-    if (widget.fallback || !node) {
+    if (widget.fallback || !node || (widget.recheckAt && Date.now() >= widget.recheckAt)) {
       refresh(widget);
       return;
     }
     if (restore(widget, node)) return;
+    if (slots && node.tagName === 'IFRAME' && !slots.claim(widget)) return;
     well.classList.add('has-frame');
     well.append(node);
     if (initialPaint) preparePreview(node, well);
@@ -182,6 +185,7 @@ export function initializeGalleryWidgets(root) {
   }
 
   function pictureReady(widget, picture) {
+    slots?.release(widget);
     widget.node = picture;
     if (picture.tagName === 'CANVAS') sizes?.observe(widget.well);
     const button = widget.well.closest('.card')?.querySelector('[data-widget-description]');
@@ -238,6 +242,9 @@ export function initializeGalleryWidgets(root) {
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
       well, node, refreshing: false,
+      // A visible template can wait for a live slot indefinitely. Leave
+      // a minute of headroom on the ten-minute render URL, with no timer.
+      recheckAt: slots && template ? Date.now() + 9 * 60 * 1000 : 0,
       key: framesOnly ? '' : previewKey(well),
       fallback: image && (framesOnly || failed),
     };
@@ -277,6 +284,16 @@ export function initializeGalleryWidgets(root) {
   removals.observe(root, { childList: true, subtree: true });
   if (root.parentNode) removals.observe(root.parentNode, { childList: true });
   events.on(root, 'click', readGlance);
+  if (slots) {
+    const prefer = event => {
+      const well = event.target.closest('.card')?.querySelector(selector);
+      slots.prefer(widgets.get(well));
+    };
+    events.on(root, 'focusin', prefer);
+    events.on(root, 'pointerover', event => {
+      if (event.pointerType === 'mouse' && !event.buttons) prefer(event);
+    });
+  }
   events.on(root, 'error', imageError, true);
   events.on(root, 'htmx:after:process', event => visit(event.target, register));
   events.on(root, 'htmx:before:request', beforeRequest);
@@ -300,6 +317,13 @@ export function initializeGalleryWidgets(root) {
     visibility.observe(well);
   }
   if (pending.size) {
+    // A transform camera never generates a native scroll event. Start
+    // observing on first input even if a slow iframe has delayed load.
+    if (viewport) {
+      for (const type of ['pointerdown', 'wheel', 'focusin', 'click', 'keydown']) {
+        preload.on(document, type, startNearby, { passive: true, capture: true });
+      }
+    }
     preload.on(window, 'scroll', startNearby, { passive: true });
     preload.on(window, 'resize', startNearby);
     if (document.readyState === 'complete') loaded();
@@ -316,4 +340,57 @@ export function initializeGalleryWidgets(root) {
     startNearby();
     if (visibility) visibility.disconnect();
   }
+}
+
+// A zoomed-out surface can contain a whole page of sandboxed documents.
+// Admit a bounded set, giving priority to the card being inspected. Images
+// and captured canvases are inexpensive and never occupy a live slot.
+function previewSlots(limit, mount, unmount) {
+  const live = new Set();
+  const waiting = new Set();
+  let scheduled = false;
+
+  function resume() {
+    scheduled = false;
+    for (const widget of waiting) {
+      if (live.size >= limit) break;
+      waiting.delete(widget);
+      if (widget.visible && widget.well.isConnected) mount(widget);
+    }
+  }
+
+  function makeRoom() {
+    if (live.size < limit) return;
+    const oldest = [...live].find(widget => !widget.well.closest('.card')?.matches(':focus-within'))
+      || live.values().next().value;
+    unmount(oldest);
+    waiting.add(oldest);
+  }
+
+  return {
+    claim(widget) {
+      // The camera may be bringing a focused card into view, or a fresh
+      // access check may have replaced the well after the focus event.
+      if (live.size >= limit && widget.well.closest('.card')?.matches(':focus-within,:hover')) makeRoom();
+      if (live.size >= limit) {
+        waiting.add(widget);
+        return false;
+      }
+      live.add(widget);
+      return true;
+    },
+    release(widget) {
+      waiting.delete(widget);
+      if (!live.delete(widget) || !waiting.size || scheduled) return;
+      // Finish the current visibility or removal batch before admitting
+      // another document. A fast pan may have retired the entire queue.
+      scheduled = true;
+      queueMicrotask(resume);
+    },
+    prefer(widget) {
+      if (!waiting.delete(widget)) return;
+      makeRoom();
+      mount(widget);
+    },
+  };
 }

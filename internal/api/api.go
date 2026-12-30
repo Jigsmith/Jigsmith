@@ -530,6 +530,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/", ro.galleryIndex)
 		r.Get("/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, activityGallery) })
 		r.Get("/partials/gallery-grid/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, activityGallery) })
+		r.Get("/workbench", ro.workbench)
 		r.Get("/search", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, searchGallery) })
 		r.Get("/partials/gallery-grid/search", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, searchGallery) })
 		r.Get("/shared", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, sharedGallery) })

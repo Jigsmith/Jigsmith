@@ -77,6 +77,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/.well-known/oauth-authorization-server", path: "/.well-known/oauth-authorization-server"},
 	{route: "/oauth/authorize", path: "/oauth/authorize"},
 	{route: "/search", path: "/search?q=owner"},
+	{route: "/workbench", path: "/workbench?q=owner"},
 	{route: "/activity", path: "/activity"},
 	{route: "/partials/gallery-grid/activity", path: "/partials/gallery-grid/activity"},
 	{route: "/partials/gallery-grid/search", path: "/partials/gallery-grid/search?q=owner"},

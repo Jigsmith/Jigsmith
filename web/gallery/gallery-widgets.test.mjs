@@ -7,7 +7,7 @@ import { loadPageScript } from "./testdom.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WIDGETS_JS = path.join(here, "../../internal/api/assets/gallery/gallery-widgets.js");
 
-async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false, complete = false } = {}) {
+async function loadWidgets({ intersection = true, framesOnly = false, deferred = false, scrolled = false, complete = false, maxFrames } = {}) {
   let visibility;
   let removals;
   class IntersectionObserver {
@@ -28,7 +28,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   }
   const timers = new Set();
   const page = loadPageScript([], {
-    Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver,
+    Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver, queueMicrotask,
     setTimeout(callback) { timers.add(callback); return callback; },
     clearTimeout(callback) { timers.delete(callback); },
   });
@@ -75,7 +75,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   }
   const first = addWidget({ deferred });
   const { initializeGalleryWidgets } = await page.loadModule(WIDGETS_JS);
-  const disconnect = initializeGalleryWidgets(root);
+  const disconnect = initializeGalleryWidgets(root, null, maxFrames);
   return {
     root, first, addWidget, page, disconnect,
     runTimers() {
@@ -202,6 +202,26 @@ test("deferred widgets mount without IntersectionObserver", async () => {
   await page.process(image);
   assert.equal(image.frame.loading, "lazy");
   assert.equal(image.frame.parentNode, image.well);
+});
+
+test("a long wait for a live slot needs a fresh preview before promotion", async () => {
+  const view = await loadWidgets({ deferred: true, scrolled: true, maxFrames: 1 });
+  let now = 1000;
+  view.page.context.Date = { now: () => now };
+  const second = view.addWidget({ deferred: true });
+  const third = view.addWidget({ deferred: true });
+  for (const widget of [second, third]) {
+    await view.process(widget);
+    view.intersect(widget, true);
+    assert.deepEqual(widget.events, []);
+  }
+  view.intersect(view.first, false);
+  await Promise.resolve();
+  assert.deepEqual(second.events, ["mount"], "a short wait keeps the first URL");
+  now += 11 * 60 * 1000;
+  view.intersect(second, false);
+  await Promise.resolve();
+  assert.deepEqual(third.events, ["refresh"], "never attach an expired document");
 });
 
 test("a detached image releases its source and requests a fresh well on return", async () => {
