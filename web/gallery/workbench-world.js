@@ -44,6 +44,7 @@ export class World {
     if (this.w) this.cancel();
     this.w = w;
     this.h = h;
+    if (view?.fallback && !this.cards.some(card => card.id === view.id)) view = view.fallback;
     this.naturalColumns = Math.min(Math.max(1, this.cards.length), w < 625 ? 1 : w < 990 ? 2 : w > 1520 && this.cards.length > 6 ? 4 : 3);
     this.home(Boolean(view?.fitted));
     const anchor = view?.id && this.cards.find(card => card.id === view.id);
@@ -78,6 +79,18 @@ export class World {
       }
     }
     return nearest;
+  }
+
+  // Opening a favorite can promote it to the first page. Keep a second
+  // anchor only if the card about to move is the one positioning the view.
+  returnView(opening) {
+    const view = this.view();
+    if (view?.id === opening) {
+      const others = new Set(this.cards.map(card => card.id));
+      others.delete(opening);
+      view.fallback = this.view(others);
+    }
+    return view;
   }
 
   layout(columns) {

@@ -78,7 +78,7 @@ export function initializeGalleryWidgets(root, viewport = null, maxFrames = Infi
   function mount(widget, initialPaint = false) {
     const { well, node } = widget;
     if (widget.refreshing || node?.parentNode === well) return;
-    if (widget.fallback || !node) {
+    if (widget.fallback || !node || (widget.recheckAt && Date.now() >= widget.recheckAt)) {
       refresh(widget);
       return;
     }
@@ -242,6 +242,9 @@ export function initializeGalleryWidgets(root, viewport = null, maxFrames = Infi
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
       well, node, refreshing: false,
+      // A visible template can wait for a live slot indefinitely. Leave
+      // a minute of headroom on the ten-minute render URL, with no timer.
+      recheckAt: slots && template ? Date.now() + 9 * 60 * 1000 : 0,
       key: framesOnly ? '' : previewKey(well),
       fallback: image && (framesOnly || failed),
     };

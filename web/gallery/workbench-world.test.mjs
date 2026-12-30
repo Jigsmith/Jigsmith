@@ -171,3 +171,18 @@ test('a shorter viewport and a new column count retain the visible card and chos
   const missing = new World([],844,270,false,world.view());
   assert.equal(missing.cards.length,0);
 });
+
+test('Back preserves a neighbor when opening a favorite moves it to another page', () => {
+  const world = new World(ids,390,620);
+  world.aim(195, -world.cards[10].y.value * 1.25 + 310, 1.25);
+  settle(world);
+  const saved = structuredClone(world.returnView('10'));
+  assert.equal(saved.id,'10');
+  const remaining = ids.filter(id => id !== '10');
+  const restored = new World(remaining,390,620,false,saved);
+  const neighbor = restored.cards.find(card => card.id === '9');
+  const before = world.y.value + world.cards[9].y.value * world.zoom.value;
+  const after = restored.y.value + neighbor.y.value * restored.zoom.value;
+  assert.equal(restored.zoom.value,1.25);
+  assert.ok(Math.abs(before - after) < .001);
+});

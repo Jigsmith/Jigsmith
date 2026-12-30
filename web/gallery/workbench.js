@@ -411,9 +411,9 @@ stage.addEventListener('click',e => {
   if (e.target.closest('button')) return;
   if (!e.target.closest('a')) { node.querySelector('a').click(); return; }
   // Browser Back should return to the same spot on a newly authenticated
-  // page. Store only coordinates and an ID, never the gallery markup.
+  // page. Store only coordinates and IDs, never the gallery markup.
   try {
-    const workbench = { partition, view: world.view() };
+    const workbench = { partition, view: world.returnView(node.dataset.id) };
     history.replaceState({ ...history.state, workbench }, '');
   } catch { /* Navigation still works if history storage is restricted. */ }
 },true);
