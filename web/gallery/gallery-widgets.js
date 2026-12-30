@@ -9,27 +9,53 @@ export function initializeGalleryWidgets(root) {
   const events = eventScope();
   const widgets = new Map();
   const framesOnly = document.documentElement.dataset.widgetFramesOnly !== undefined;
-  function onScreen(box) {
-    return box?.bottom > 0 && box.top < window.innerHeight;
+  const preloadMargin = 400;
+  function onScreen(box, height = window.innerHeight) {
+    return box?.bottom > 0 && box.top < height;
   }
 
   const visibility = typeof IntersectionObserver === 'function' && new IntersectionObserver((entries) => {
     // A jump can bring a whole screen back at once. Prioritize the
     // visible access checks over preloading adjacent rows as on first load.
+    const height = window.innerHeight;
     const returning = entries.some(entry => entry.isIntersecting &&
-      onScreen(entry.boundingClientRect) && !widgets.get(entry.target)?.node);
+      onScreen(entry.boundingClientRect, height) && !widgets.get(entry.target)?.node);
     for (const entry of entries) {
       const widget = widgets.get(entry.target);
       if (!widget || !entry.target.isConnected) continue;
-      widget.visible = entry.isIntersecting;
-      if (!entry.isIntersecting) unmount(widget);
-      else if (returning && !widget.node && !onScreen(entry.boundingClientRect)) {
-        visibility.unobserve(entry.target);
-        pending.add(entry.target);
-      } else mount(widget);
+      if (!entry.isIntersecting) {
+        widget.visible = false;
+        unmount(widget);
+      } else if (!widget.visible) {
+        if (returning && !widget.node && !onScreen(entry.boundingClientRect, height)) {
+          visibility.unobserve(entry.target);
+          pending.add(entry.target);
+        } else enter(widget);
+      }
     }
     if (returning && pending.size) deferNearby();
-  }, { rootMargin: '400px 0px' });
+  }, { rootMargin: preloadMargin + 'px 0px' });
+
+  // A jump can cross the entire preload margin in one frame. Start the
+  // visible access checks before painting the unloaded cards. The observer
+  // handles ordinary scrolling without walking the grid on every movement.
+  let lastScroll = window.scrollY;
+  if (visibility) events.on(window, 'scroll', () => {
+    const distance = Math.abs(window.scrollY - lastScroll);
+    lastScroll = window.scrollY;
+    if (distance < preloadMargin) return;
+    const returning = [];
+    for (const widget of widgets.values()) {
+      if (!widget.visible && !widget.node && widget.key && !widget.fallback &&
+          onScreen(widget.well.getBoundingClientRect())) returning.push(widget);
+    }
+    for (const widget of returning) {
+      // Request a new observation even if the jump reverses before layout.
+      visibility.unobserve(widget.well);
+      visibility.observe(widget.well);
+      enter(widget);
+    }
+  }, { passive: true });
 
   // Let the first screen settle before spending work on neighboring cards.
   // Short visits can skip those documents entirely. Scrolling or resizing
@@ -80,7 +106,8 @@ export function initializeGalleryWidgets(root) {
     return true;
   }
 
-  function mount(widget) {
+  function enter(widget) {
+    widget.visible = true;
     const { well, node } = widget;
     if (widget.refreshing || widget.opening || node?.parentNode === well) return;
     if (widget.fallback || !node) {
@@ -130,8 +157,8 @@ export function initializeGalleryWidgets(root) {
     widget.refreshing = true;
     unmount(widget);
     // Eager images can fail before htmx processes the initial document.
-    // process() initializes this well and skips already wired elements.
-    window.htmx.process(well);
+    // An ordinary return already has a listener and needs no rescan.
+    if (!well.dataset.htmxPowered) window.htmx.process(well);
     well.dispatchEvent(new Event('jigsmith:widget-refresh', { bubbles: true }));
   }
 
@@ -267,9 +294,8 @@ export function initializeGalleryWidgets(root) {
     connectPreview(widget);
     if (failed) unmount(widget);
     if (!visibility) {
-      widget.visible = true;
       if (template && node) node.loading = 'lazy';
-      mount(widget);
+      enter(widget);
     } else if (initial && template && node && !framesOnly) {
       pending.add(well);
     } else {
@@ -311,10 +337,9 @@ export function initializeGalleryWidgets(root) {
   for (const well of visible) {
     const widget = widgets.get(well);
     pending.delete(well);
-    widget.visible = true;
     widget.showPrevious = true;
     widget.node.loading = 'eager';
-    mount(widget);
+    enter(widget);
     visibility.observe(well);
   }
   if (pending.size) deferNearby();

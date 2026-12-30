@@ -34,6 +34,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   });
   page.window.htmx = { process() {} };
   page.window.innerHeight = 800;
+  page.window.scrollY = 0;
   page.document.readyState = complete ? "complete" : "interactive";
   page.document.documentElement = { dataset: framesOnly ? { widgetFramesOnly: "" } : {} };
   const root = page.byId("gallery");
@@ -280,6 +281,40 @@ test("offscreen previews wait until the first screen has settled", async () => {
   assert.equal(visibility.observed.size, 0);
   runTimers();
   assert.ok(visibility.observed.has(first.well));
+});
+
+test("a jump past the preload margin starts one check per visible returning card", async () => {
+  const view = await loadWidgets();
+  const near = view.addWidget();
+  const far = view.addWidget();
+  for (const card of [near, far]) {
+    card.well.dataset.widgetKey = card.frame.id;
+    card.well.dataset.htmxPowered = "true";
+    await view.process(card);
+    view.intersect(card, false);
+  }
+  const { window } = view.page;
+  window.htmx.process = () => assert.fail("returning cards are already wired");
+  window.scrollY = 40;
+  await view.page.dispatchOnWindow("scroll");
+  assert.deepEqual(near.events, ["dispose"]);
+  near.well.getBoundingClientRect = () => ({ top: 10, bottom: 142 });
+  window.scrollY = 680;
+  await view.page.dispatchOnWindow("scroll");
+  assert.deepEqual(near.events, ["dispose", "refresh"]);
+  assert.deepEqual(far.events, ["dispose"]);
+  // A canceled request can finish before the observer catches up.
+  await view.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx: { sourceElement: near.well } } });
+  view.intersect(near, true);
+  assert.deepEqual(near.events, ["dispose", "refresh"], "the observer cannot start a second request");
+  view.intersect(near, false);
+  view.intersect(near, true);
+  assert.deepEqual(near.events, ["dispose", "refresh", "refresh"], "a later return can still retry");
+  view.disconnect();
+  far.well.getBoundingClientRect = near.well.getBoundingClientRect;
+  window.scrollY = 0;
+  await view.page.dispatchOnWindow("scroll");
+  assert.deepEqual(far.events, ["dispose"]);
 });
 
 test("a jump back checks visible cards before adjacent rows, and another scroll starts the rest", async () => {
