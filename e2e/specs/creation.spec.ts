@@ -6,14 +6,16 @@ for (const [key, title] of [['checklist', 'Checklist'], ['timer', 'Focus timer']
     await page.goto('/new?template=' + key);
     await expect(page.getByRole('button', { name: title, pressed: true })).toBeVisible();
     await expect(page.locator('#template-title')).toHaveValue(title);
+    const name = key === 'timer' ? 'Writing <today> & $&' : title;
+    if (name !== title) await page.locator('#template-title').fill(name);
     const created = page.waitForResponse(r => r.url().endsWith('/api/artifacts') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Add artifact', exact: true }).click();
     expect((await created).status()).toBe(201);
     await page.waitForURL('/artifacts/*');
     const id = new URL(page.url()).pathname.split('/').at(-1)!;
-    artifacts.track({ id, title });
+    artifacts.track({ id, title: name });
     const tool = page.frameLocator('#live-artifact-frame');
-    await expect(tool.getByRole('heading', { name: title })).toBeVisible();
+    await expect(tool.getByRole('heading', { name, exact: true })).toBeVisible();
     if (key === 'timer') {
       await tool.getByRole('button', { name: 'Start' }).click();
       await expect(tool.getByRole('timer')).toHaveText(/^24:/);

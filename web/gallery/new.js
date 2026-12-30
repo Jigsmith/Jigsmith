@@ -370,8 +370,11 @@ async function ingest() {
   let payload;
   if (currentMode === 'templates') {
     const selected = document.querySelector('[data-starter][aria-pressed=true]');
-    const name = document.getElementById('template-title').value.trim();
-    payload = {title: name || selected.dataset.title, body: selected.dataset.source, network_allowlist: []};
+    const name = document.getElementById('template-title').value.trim() || selected.dataset.title;
+    // Both title slots are HTML text. The callback keeps dollar signs in
+    // the name literal instead of interpreting them as replacement patterns.
+    const body = selected.dataset.source.replaceAll('__JIGSMITH_STARTER_TITLE__', () => esc(name));
+    payload = {title: name, body, network_allowlist: []};
   } else if (currentMode === 'url') {
     const url = document.getElementById('url-input').value.trim();
     if (!url) { showFieldError(document.getElementById('url-input'), msg("new.enterAUrlFirst")); return; }
