@@ -1,6 +1,8 @@
-import type { Route } from "@playwright/test";
-import { owner } from "../environment";
+import type { Route } from '@playwright/test';
+import { owner } from '../environment';
 import { expect, test } from '../fixtures';
+
+test.use({ hasTouch: true });
 
 test('reorder, undo, restore, search and launch a real artifact', async ({ page, artifacts }) => {
   for (const name of ['Ink','Paper','Scissors']) await artifacts.create('<p>Ready</p>', name);
@@ -16,6 +18,7 @@ test('reorder, undo, restore, search and launch a real artifact', async ({ page,
   await expect(page.locator('.slot')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.slot')).toBeHidden();
+  await expect(page.getByRole('status')).toContainText('position 3');
   await expect.poll(async () => (await first.boundingBox())!.x).toBeGreaterThan(dest!.x-12);
   await page.getByRole('button',{name:'Undo move'}).click();
   await expect.poll(async () => (await first.boundingBox())!.x).toBeLessThan(box!.x+12);
@@ -24,6 +27,8 @@ test('reorder, undo, restore, search and launch a real artifact', async ({ page,
   await expect.poll(async () => (await first.boundingBox())!.x).toBeGreaterThan(dest!.x-12);
   await page.getByRole('button',{name:'Star Paper'}).click();
   await expect(page.getByRole('button',{name:'Star Paper'})).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some(entry =>
+    /\/(controllers\.js|messages-en\.json)$/.test(entry.name)))).toBe(false);
   await page.getByRole('button',{name:'Starred',exact:true}).click();
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Paper');
@@ -97,6 +102,44 @@ test('touch gestures, page bounds and idle work with a larger library', async ({
   await expect.poll(() => live.count()).toBeGreaterThanOrEqual(2);
   await page.getByRole('link',{name:'Previous page'}).click();
   await expect(cards).toHaveCount(24);
+  await page.setViewportSize({width:1920,height:1080});
+  await expect.poll(() => live.count()).toBeGreaterThan(5);
+  await page.locator('[data-act=fit]').click();
+  await expect(page.locator('.plane')).toHaveClass(/overview/);
+  await expect(page.locator('.deck iframe')).toHaveCount(0);
+});
+
+test('swipe from a star, resize the page and tap a star without losing the current row', async ({page,artifacts}) => {
+  for (let i=0; i<9; i++) await artifacts.create('<p>Ready</p>');
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/workbench');
+  const stars = page.locator('.star');
+  const input = await page.context().newCDPSession(page);
+  const box = await stars.nth(1).boundingBox();
+  const x = box!.x + box!.width/2, y = box!.y + box!.height/2;
+  await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-255}]});
+  await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect(stars.first()).not.toBeInViewport();
+  await expect(stars.nth(1)).toHaveAttribute('aria-pressed','false');
+  await page.setViewportSize({width:390, height:792});
+  // Let the ResizeObserver and the next simulation tick run before checking
+  // where a stationary touch would land.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(stars.first()).not.toBeInViewport();
+  const target = await stars.evaluateAll(buttons => buttons.findIndex(button => {
+    const y = button.getBoundingClientRect().top;
+    return y > 160 && y < 650;
+  }));
+  expect(target).toBeGreaterThan(0);
+  await stars.nth(target).tap();
+  await expect(stars.nth(target)).toHaveAttribute('aria-pressed','true');
+  await page.locator('.card-title').nth(target).tap();
+  await expect(page.frameLocator('#live-artifact-frame').getByText('Ready')).toBeVisible();
+  await page.goBack();
+  await expect(stars.nth(target)).toBeInViewport({ratio:.99});
+  await expect(stars.first()).not.toBeInViewport();
+  await expect(stars.nth(target)).toHaveAttribute('aria-pressed','true');
 });
 
 test('another login retires an already open workbench', async ({page, context, artifacts}) => {
@@ -149,7 +192,15 @@ test('keyboard focus stays in view and the landscape dock leaves the last row ac
   const star = page.locator('.star').first();
   await expect(star).toBeFocused();
   await expect(star).toBeInViewport({ratio:.99});
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.locator('[data-act=undo]')).toBeEnabled();
+  await expect(star).toBeFocused();
+  await expect(star).toBeInViewport({ratio:.99});
   await page.setViewportSize({width:844,height:390});
+  await expect(page.locator('.stage')).toHaveCSS('width','844px');
+  await expect(page.locator('[data-act=reset]')).toHaveText('195%');
+  await page.locator('[data-act=reset]').click();
+  await expect(page.locator('[data-act=reset]')).toHaveText('100%');
   await page.mouse.move(160,225);
   await page.mouse.wheel(0,2000);
   const lastLeft = page.locator('.star').nth(4);

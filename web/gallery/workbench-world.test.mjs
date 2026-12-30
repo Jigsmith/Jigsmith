@@ -110,10 +110,12 @@ test('one touch stops a fling and the next tap can open the card', () => {
   const card = world.cards[2];
   world.down({...point(150,320,90),touch:true,card});
   world.up(point(150,320,100));
-  assert.equal(world.moved,true);
+  assert.equal(world.braking,true);
+  assert.equal(world.moved,false);
   settle(world);
   world.down({...point(150,320,160),touch:true,card});
   world.up(point(150,320,175));
+  assert.equal(world.braking,false);
   assert.equal(world.moved,false);
 });
 
@@ -127,4 +129,45 @@ test('focus reveals the star at the edge of a magnified card', () => {
   const right = world.x.value + (card.x.value+star.x+22)*world.zoom.value;
   const bottom = world.y.value + (card.y.value+star.y+22)*world.zoom.value;
   assert.ok(right <= world.w && bottom <= world.h);
+});
+
+test('an overview of a big page never needs 24 live widgets, even on a large display', () => {
+  const world = new World(ids,1920,870);
+  assert.equal(world.overview,false);
+  world.home(true);
+  assert.equal(world.overview,true);
+  settle(world);
+  assert.ok(world.zoom.value > .7);
+  assert.equal(world.overview,true);
+  world.resize(390,620);
+  assert.equal(world.zoom.value,world.fit);
+  assert.equal(world.overview,true);
+  world.home(false);
+  settle(world);
+  assert.equal(world.overview,false);
+});
+
+test('a shorter viewport and a new column count retain the visible card and chosen zoom', () => {
+  const world = new World(ids,390,620);
+  world.aim(world.x.value,world.y.value-2400,1);
+  settle(world);
+  const anchor = world.view();
+  world.resize(390,568);
+  assert.equal(world.view().id,anchor.id);
+  assert.ok(Math.abs(world.view().y - anchor.y) < .001);
+  world.magnify(1.75);
+  settle(world);
+  const card = world.cards.find(card => card.id === world.view().id);
+  world.resize(844,270);
+  assert.equal(world.columns,2);
+  assert.equal(world.zoom.value,1.75);
+  const x = world.x.value + card.x.value * world.zoom.value;
+  const y = world.y.value + card.y.value * world.zoom.value;
+  assert.ok(x > 0 && x < world.w && y > 0 && y < world.h);
+  assert.equal(world.step(1/60),false);
+  const restored = new World(ids,844,270,false,structuredClone(world.view()));
+  assert.equal(restored.zoom.value,world.zoom.value);
+  assert.ok(Math.abs(restored.y.value-world.y.value) < .001);
+  const missing = new World([],844,270,false,world.view());
+  assert.equal(missing.cards.length,0);
 });

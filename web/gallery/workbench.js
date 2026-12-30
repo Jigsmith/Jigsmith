@@ -7,6 +7,7 @@ const stage = $('.stage'), plane = $('.plane'), slot = $('.slot');
 const search = $('input[type=search]'), alert = $('[role=alert]');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const percent = new Intl.NumberFormat(document.documentElement.lang, {style:'percent'});
+const position = new Intl.NumberFormat(document.documentElement.lang);
 const controls = Object.fromEntries([...document.querySelectorAll('[data-act]')].map(node => [node.dataset.act,node]));
 const partition = document.documentElement.dataset.pictureSession || '';
 const pendingStars = new Set();
@@ -14,8 +15,8 @@ let starRevision = 0;
 let world, deck, nodes, bounds, storageKey;
 let frame, previous, hold, dismissal, request, debounce;
 let overview, starredOnly, lastSlot, lastUndo, lastRedo;
-let latestMove = 0;
 let events = [], lastDrag, lastZoom, lastPlane;
+let touchInput = false;
 
 // Input, timers and completions wake a single sleeping loop. Only simulation
 // time is bounded after a stall. Pointer coordinates never lag by a tick.
@@ -47,7 +48,7 @@ function paint() {
   if (camera !== lastPlane) plane.style.transform = lastPlane = camera;
   // At small sizes the title is more useful than a miniature document.
   // Hide wells before zooming out so the observer never opens a page of frames.
-  const compact = Math.min(z,world.zoom.target) < (nodes.size > 10 ? .7 : .42);
+  const compact = world.overview;
   if (overview !== compact) {
     overview = compact;
     plane.classList.toggle('overview',compact);
@@ -127,7 +128,9 @@ function install(next) {
   }
   bounds = viewport();
   const previousWorld = world;
-  world = new World(ids,bounds.width,bounds.height,reduced.matches);
+  const saved = first && history.state?.workbench;
+  const view = saved?.partition === partition ? saved.view : null;
+  world = new World(ids,bounds.width,bounds.height,reduced.matches,view);
   // A search or star filter changes destinations, not the identities of
   // surviving cards. Start from their previous position in screen space.
   if (previousWorld && !world.reduced) {
@@ -162,23 +165,20 @@ function install(next) {
 
 function save(card) {
   if (card) {
-    // Keep the full browser catalog off the first paint path.
-    const move = ++latestMove;
-    const title = nodes.get(card.id).querySelector('a').textContent;
-    const position = world.cards.indexOf(card) + 1;
-    import('./messages.js').then(({msg}) => {
-      if (latestMove === move) $('[role=status]').textContent = msg('workbench.moved', {title, position});
-    });
+    // A drop never waits for the network, even for the spoken announcement.
+    const message = $('#move-message').content.cloneNode(true);
+    message.querySelector('[data-title]').textContent = nodes.get(card.id).querySelector('a').textContent;
+    message.querySelector('[data-position]').textContent = position.format(world.cards.indexOf(card) + 1);
+    $('[role=status]').replaceChildren(message);
   }
   if (deck.dataset.query) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(world.cards.map(c => c.id)));
-  } catch { notify('workbench.storage'); }
+  } catch { notify('storage'); }
 }
 
-async function notify(key) {
-  const {msg} = await import('./messages.js');
-  alert.textContent = msg(key);
+function notify(key) {
+  alert.textContent = alert.dataset[key];
   alert.hidden = false;
   clearTimeout(dismissal);
   dismissal = setTimeout(() => send({type:'dismiss'}),4500);
@@ -226,11 +226,12 @@ async function toggle(id,button) {
   const starred = button.getAttribute('aria-pressed') !== 'true';
   button.setAttribute('aria-pressed',starred);
   try {
-    const {viewerFetch} = await import('./api-module.js');
-    const result = await viewerFetch('/api/artifacts/'+encodeURIComponent(id)+'/starred',{
-      method:'PUT',body:JSON.stringify({starred}),
+    // Start the write immediately, including when opening the artifact next.
+    const result = await window.apiFetch('/api/artifacts/'+encodeURIComponent(id)+'/starred',{
+      method:'PUT', body:JSON.stringify({starred}), keepalive:true,
     });
-    if (!result.ok || result.redirected) throw Error();
+    if (result.redirected || result.status === 401) { retire(); return; }
+    if (!result.ok) throw Error();
     send({type:'starred',id,starred});
   } catch {
     send({type:'starred',id,starred:!starred,failed:true});
@@ -254,7 +255,9 @@ function handle(e) {
     case 'up': {
       clearTimeout(hold);
       const card = world.drag;
+      const tap = world.start?.id === e.id && !world.moved && !world.braking && e.tap;
       if (world.up(e)) save(card);
+      else if (tap?.isConnected) tap.click();
       break;
     }
     case 'cancel': clearTimeout(hold); world.cancel(); break;
@@ -264,6 +267,8 @@ function handle(e) {
       if (bounds.width === before.width && bounds.height === before.height && world.reduced === reduced.matches) break;
       world.reduced = reduced.matches;
       world.resize(bounds.width,bounds.height);
+      const focused = stage.querySelector(':focus-visible');
+      if (focused) revealFocus(focused);
       break;
     }
     case 'wheel':
@@ -301,7 +306,7 @@ function handle(e) {
     case 'results':
       if (request !== e.controller) break;
       request = null;
-      if (!e.next) { starredOnly = deck.dataset.starred === 'true'; notify('workbench.error'); break; }
+      if (!e.next) { starredOnly = deck.dataset.starred === 'true'; notify('error'); break; }
       // A late list response must not overwrite a confirmed star change.
       if (e.revision !== starRevision) { load(e.url); break; }
       history.replaceState(null,'',e.url);
@@ -312,7 +317,7 @@ function handle(e) {
       pendingStars.delete(e.id);
       starRevision++;
       nodes.get(e.id)?.querySelector('.star')?.setAttribute('aria-pressed',e.starred);
-      if (e.failed) notify('workbench.starError');
+      if (e.failed) notify('starError');
       else if (!request && deck.dataset.starred === 'true') load(location.href);
       break;
   }
@@ -352,15 +357,24 @@ function point(type,e) {
   return {type,id:e.pointerId,x:e.clientX-bounds.left,y:e.clientY-bounds.top,time:e.timeStamp};
 }
 stage.addEventListener('pointerdown',e => {
-  if (e.button || e.target.closest('button') || e.metaKey || e.ctrlKey) return;
-  const card = e.target.closest('.card');
+  touchInput = e.pointerType === 'touch';
+  if (e.button || e.metaKey || e.ctrlKey) return;
+  // Buttons accept taps, but a swipe beginning over one should pan the
+  // surface just like a swipe over the artwork. Never lift from a button.
+  const card = e.target.closest('button') ? null : e.target.closest('.card');
   e.target.setPointerCapture(e.pointerId);
-  send({...point('down',e),artifact:card?.dataset.id,grip:!!e.target.closest('.grip'),touch:e.pointerType === 'touch'});
+  send({...point('down',e),artifact:card?.dataset.id,grip:!!e.target.closest('.grip'),touch:touchInput});
 });
 stage.addEventListener('pointermove',e => {
   if (e.buttons) send(point('move',e));
 });
-stage.addEventListener('pointerup',e => send(point('up',e)));
+stage.addEventListener('pointerup',e => {
+  // The browser can drop the compatibility click after a swipe or resize.
+  // A captured, stationary touch activates its original control on release.
+  const up = point('up',e);
+  if (e.pointerType === 'touch') up.tap = e.target.closest('button,a') || e.target.closest('.card')?.querySelector('a');
+  send(up);
+});
 stage.addEventListener('pointercancel',() => send({type:'cancel'}));
 stage.addEventListener('lostpointercapture',e => {
   if (e.buttons) send({type:'cancel'});
@@ -374,26 +388,39 @@ stage.addEventListener('wheel',e => {
 
 stage.addEventListener('click',e => {
   const node = e.target.closest('.card');
-  if (!node || e.target.closest('button')) return;
-  // A click can arrive in the same frame as the last motion. Consume input
-  // before allowing native navigation (including modified and keyboard clicks).
+  if (!node) return;
+  // Keep keyboard and modified clicks native. A touch was handled on release,
+  // and a mouse click can arrive in the same frame as the last motion.
   if (e.detail && !e.ctrlKey && !e.metaKey) {
-    if (frame) { cancelAnimationFrame(frame); tick(performance.now()); }
-    if (world.moved) { e.preventDefault(); return; }
+    if (!touchInput && frame) { cancelAnimationFrame(frame); tick(performance.now()); }
+    if (touchInput || world.moved) { e.preventDefault(); e.stopPropagation(); return; }
   }
-  if (!e.target.closest('a')) node.querySelector('a').click();
-});
-stage.addEventListener('focusin',e => {
-  const card = e.target.closest('.card');
-  if (!card || !e.target.matches(':focus-visible')) return;
+  if (e.target.closest('button')) return;
+  if (!e.target.closest('a')) { node.querySelector('a').click(); return; }
+  // Browser Back should return to the same spot on a newly authenticated
+  // page. Store only coordinates and an ID, never the gallery markup.
+  try {
+    const workbench = { partition, view: world.view() };
+    history.replaceState({ ...history.state, workbench }, '');
+  } catch { /* Navigation still works if history storage is restricted. */ }
+},true);
+
+function focusedControl(card, target) {
   // Coordinates relative to the card center, before camera scaling.
-  const box = e.target.getBoundingClientRect(), base = card.getBoundingClientRect();
-  const z = world.zoom.value;
-  send({type:'focus',id:card.dataset.id,control:{
+  const box = target.getBoundingClientRect(), base = card.getBoundingClientRect();
+  const z = base.width / width;
+  return {
     x:(box.left+box.width/2-base.left-base.width/2)/z,
     y:(box.top+box.height/2-base.top-base.height/2)/z,
     width:box.width/z,height:box.height/z,
-  }});
+  };
+}
+function revealFocus(target) {
+  const card = target.closest('.card');
+  if (card) send({type:'focus',id:card.dataset.id,control:focusedControl(card,target)});
+}
+stage.addEventListener('focusin',e => {
+  if (e.target.matches(':focus-visible')) revealFocus(e.target);
 });
 $('main').addEventListener('click',e => {
   const button = e.target.closest('button');
@@ -416,7 +443,8 @@ document.addEventListener('keydown',e => {
   const card = e.target.closest('.card');
   if (card && e.altKey && e.key.startsWith('Arrow')) {
     e.preventDefault();
-    send({type:'shift',id:card.dataset.id,dx:Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'),
+    send({type:'shift',id:card.dataset.id,control:focusedControl(card,e.target),
+      dx:Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'),
       dy:Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp')});
   }
 });

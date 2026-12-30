@@ -7,8 +7,9 @@ No fixture data is installed. The usual home page is unchanged.
 
 ## Try it
 
-- Swipe to browse. Grab a grip immediately, or hold a card for 260 ms to lift
-  it. Tap once to stop a moving page. Move near an edge to carry it to another row. The outlined slot shows
+- Swipe to browse. Tap once to stop a moving page. Grab a grip immediately,
+  or hold a card for 260 ms to lift it. Move near an edge to carry it to
+  another row. The outlined slot shows
   where it will land. A second finger cancels the move and starts a pinch.
 - Pinch around an artifact, or use Ctrl/Command + wheel. Fit all picks the
   column count that gives each artifact the most space. Tap the percentage
@@ -18,7 +19,9 @@ No fixture data is installed. The usual home page is unchanged.
 - Each page holds up to 24 artifacts. The browser stores ordered IDs per
   login, page and filter. Search results are temporary. The server remains
   authoritative for membership and stars. The Home button in the artifact
-  runner returns to the workbench.
+  runner returns to the workbench. Browser Back restores your place after
+  checking access. Rotation keeps the nearest artifact in view, and Fit all
+  recalculates the best arrangement for the new screen.
 
 ## What runs per frame
 
@@ -36,8 +39,9 @@ tilts. At rest no simulation frame is scheduled. Live artifacts can still
 do work on their own.
 
 The existing preview observer watches the clipping surface with a 160 px
-vertical margin. At overview scale large pages show titles and release
-frames. Filtering can keep a mounted preview when the new server response
+vertical margin. Fit all uses titles and releases live frames on pages
+with more than ten cards, even on wide monitors. Zooming in brings previews
+back. Filtering can keep a mounted preview when the new server response
 authorizes the same viewer-specific preview key. The normal gallery keeps
 its original viewport and margin.
 
@@ -50,5 +54,8 @@ after building the assets. For the browser journeys, follow
 `npx --no-install playwright test workbench.spec.ts` in `e2e/`. The suite
 checks a real artifact launch, saved order and star changes, then drives a
 27-artifact library with touch input and checks that the loop sleeps. It also
-checks login changes, slow previews, keyboard focus while zoomed and access
-to the last row in landscape.
+checks login changes, slow previews, touch activation after a resize, browser
+Back, keyboard focus while zoomed and access to the last row in landscape.
+It checks for zero live previews in a large overview at both 390 and 1920
+pixels wide. These checks measure work the page schedules, independently
+of a particular machine's frame rate.

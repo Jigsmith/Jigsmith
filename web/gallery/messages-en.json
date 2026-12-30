@@ -3099,21 +3099,5 @@
   "unsaved.leaveFrozen": {
     "message": "Wait for the current change to finish, then save.",
     "description": "In the leave dialog on the artifact settings page, when a page-wide change such as a version restore or an approval is running and saving must wait for it."
-  },
-  "workbench.error": {
-    "message": "Couldn’t load these artifacts. Try again.",
-    "description": "Workbench result loading failed."
-  },
-  "workbench.starError": {
-    "message": "Couldn’t confirm the star. Reload to check.",
-    "description": "A workbench star request failed."
-  },
-  "workbench.storage": {
-    "message": "Moves will only last until you leave this page.",
-    "description": "Browser storage is disabled or full."
-  },
-  "workbench.moved": {
-    "message": "Moved {title} to position {position}.",
-    "description": "Announces the moved artifact {title} and its new one-based {position} on the workbench."
   }
 }

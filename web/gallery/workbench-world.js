@@ -28,7 +28,7 @@ class Spring {
 }
 
 export class World {
-  constructor(ids, w, h, reduced = false) {
+  constructor(ids, w, h, reduced = false, view = null) {
     this.reduced = reduced;
     this.cards = ids.map(id => ({id, x: new Spring(), y: new Spring(), tilt: new Spring(), lift: new Spring()}));
     this.pointers = new Map();
@@ -37,19 +37,46 @@ export class World {
     this.x = new Spring();
     this.y = new Spring();
     this.zoom = new Spring(1);
-    this.resize(w, h);
+    this.resize(w, h, view);
   }
 
-  resize(w, h) {
+  resize(w, h, view = this.view()) {
     if (this.w) this.cancel();
     this.w = w;
     this.h = h;
     this.naturalColumns = Math.min(Math.max(1, this.cards.length), w < 625 ? 1 : w < 990 ? 2 : w > 1520 && this.cards.length > 6 ? 4 : 3);
-    this.home(false);
+    this.home(Boolean(view?.fitted));
+    const anchor = view?.id && this.cards.find(card => card.id === view.id);
+    if (anchor) {
+      const z = clamp(view.zoom ?? this.initial, this.minimum, 2.25);
+      this.aim(view.x * w - anchor.x.target * z, view.y * h - anchor.y.target * z, z);
+    }
     for (const card of this.cards) {
       for (const spring of [card.x, card.y, card.tilt, card.lift]) spring.set(spring.target);
     }
     for (const spring of [this.x, this.y, this.zoom]) spring.set(spring.target);
+  }
+
+  // Browser chrome, a keyboard and rotation can all change the viewport.
+  // Keep the nearest artifact in the same part of the screen across reflow.
+  // An untouched page still starts at the beginning, even if columns change.
+  view() {
+    if (this.fitted && this.zoom.target === this.fit) return { fitted: true };
+    const original = this.zoom.target === this.initial;
+    const top = Math.max(this.h / 2, this.tableHeight * this.initial / 2 + 16);
+    if (original && Math.abs(this.y.target - top) < 3 && this.x.target === this.w / 2) return;
+    let nearest, best = Infinity;
+    for (const card of this.cards) {
+      const x = this.x.value + card.x.value * this.zoom.value;
+      const y = this.y.value + card.y.value * this.zoom.value;
+      const d = Math.hypot(x - this.w / 2, y - this.h / 2);
+      if (d < best) {
+        best = d;
+        nearest = { id: card.id, x: x / this.w, y: y / this.h,
+          zoom: original ? null : this.zoom.target, fitted: this.fitted };
+      }
+    }
+    return nearest;
   }
 
   layout(columns) {
@@ -62,6 +89,7 @@ export class World {
 
   home(fit) {
     if (this.pointers.size) return;
+    this.fitted = fit;
     // A narrow phone's tall single column would shrink to illegible dots.
     // Find the arrangement that gives each artifact the most room instead.
     let layout = this.layout(this.naturalColumns);
@@ -79,6 +107,14 @@ export class World {
     this.x.target = this.w / 2;
     this.y.target = Math.max(this.h / 2, this.tableHeight * this.zoom.target / 2 + 16);
     this.arrange();
+  }
+
+  // Large overviews are for finding a title. A wide monitor can fit the
+  // entire page above the usual scale threshold, including 24 live frames.
+  get overview() {
+    const scale = Math.min(this.zoom.value, this.zoom.target);
+    if (this.cards.length <= 10) return scale < .42;
+    return scale < .7 || (this.fitted && scale <= this.fit);
   }
 
   slot(i) {
@@ -139,7 +175,7 @@ export class World {
     if (this.pointers.size >= 2) return;
     // The first tap catches a moving table. Only a stationary tap opens
     // the artifact. Ignore the final subpixel tail of a settling spring.
-    const braking = p.touch && (Math.hypot(this.x.target-this.x.value, this.y.target-this.y.value) > 5 ||
+    this.braking = p.touch && (Math.hypot(this.x.target-this.x.value, this.y.target-this.y.value) > 5 ||
       Math.hypot(this.x.speed,this.y.speed) > 90 || Math.abs(this.zoom.target-this.zoom.value) > .02);
     this.pointers.set(p.id, p);
     this.x.set(this.x.value);
@@ -152,7 +188,9 @@ export class World {
       this.moved = true;
       return;
     }
-    this.moved = braking;
+    // Stopping a fling consumes a tap. A deliberate hold can still lift
+    // the card and a drag from its grip can start immediately.
+    this.moved = false;
     this.begin(p);
     if (p.card && !this.reduced) p.card.lift.target = -.32;
   }

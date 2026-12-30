@@ -4882,5 +4882,21 @@
   "templates.workbench.library": {
     "message": "Standard gallery",
     "description": "Link to the usual Jigsmith gallery."
+  },
+  "templates.workbench.error": {
+    "message": "Couldn’t load these artifacts. Try again.",
+    "description": "Workbench result loading failed."
+  },
+  "templates.workbench.starError": {
+    "message": "Couldn’t confirm the star. Reload to check.",
+    "description": "A workbench star request failed."
+  },
+  "templates.workbench.storage": {
+    "message": "Moves will only last until you leave this page.",
+    "description": "Browser storage is disabled or full."
+  },
+  "templates.workbench.moved": {
+    "message": "Moved {title} to position {position}.",
+    "description": "Announces the moved artifact {title} and its new one-based {position} on the workbench."
   }
 }
