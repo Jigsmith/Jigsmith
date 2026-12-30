@@ -125,7 +125,8 @@ export async function preparePreview(frame, well, template) {
       events.on(frame, 'jigsmith:widget-picture', remove);
       well.classList.add('has-frame');
       (frame.parentNode === well ? frame : template).before(canvas);
-      return true;
+      // Let this picture paint before mounting the frame behind it.
+      if (template) return afterPaint();
     } finally {
       bitmap.close?.();
     }
@@ -154,24 +155,11 @@ function pictureDeadline(frame, expiresIn, remove) {
   };
 }
 
-export async function firstScreen(templates, mount) {
-  const shown = await Promise.all(templates.map(async ({ frame, well, template }) => {
-    if (!well.isConnected) return;
-    if (await preparePreview(frame, well, template)) return true;
-    mount(template);
-  }));
-  // Give the browser a paint before the burst of iframe mounts. The
-  // bootstrap timer still starts the frames if this tab stops painting.
-  if (shown.some(Boolean)) await afterPaint();
-}
-
 // Returning cards get new credentials individually. Keep each frame inert
 // until its authorized picture gets a paint, or start it at once on a miss.
 export function returnPreview(frame, well, template, mount) {
   const timer = setTimeout(mount, 240);
-  preparePreview(frame, well, template)
-    .then(shown => shown && afterPaint())
-    .finally(() => { clearTimeout(timer); mount(); });
+  preparePreview(frame, well, template).finally(() => { clearTimeout(timer); mount(); });
 }
 
 // Ask exactly this opaque frame for one bitmap. No guest markup, URLs or

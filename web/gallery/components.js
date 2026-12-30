@@ -197,23 +197,23 @@
     // Give a saved picture a short head start. Starting every iframe first
     // can starve IndexedDB and decoding until the fresh render is finished.
     // Static images, protected frames and first visits never wait on storage.
-    var waiting = [];
     visible.forEach(function(template) {
       var well = template.parentNode;
       // Avoid painting (and then hiding) the fallback under each picture.
       well.classList.add('has-frame');
-      if (event.detail && well.dataset.pictureKey) {
-        waiting.push({ template: template, well: well, frame: template.content.firstElementChild });
-      } else mount(template);
-    });
-    if (waiting.length) {
-      var start = function() { waiting.forEach(function(item) { mount(item.template); }); };
-      // Only a stalled lookup or a suspended paint needs this backstop.
-      // Misses mount immediately and hits start after their first paint.
+      if (!event.detail || !well.dataset.pictureKey) return mount(template);
+
+      // A slow lookup must not delay the other cards. Each one can start
+      // as soon as its picture paints, with a backstop for stalled work.
       var timer = setTimeout(start, 240);
-      event.detail.then(function(module) { return module?.firstScreen(waiting, mount); })
-        .catch(function() {}).finally(function() { clearTimeout(timer); start(); });
-    }
+      function start() {
+        clearTimeout(timer);
+        mount(template);
+      }
+      event.detail.then(function(module) {
+        if (template.isConnected) return module?.preparePreview(template.content.firstElementChild, well, template);
+      }).then(start, start);
+    });
   }, { once: true });
 
   function watchAll(root) {

@@ -58,6 +58,36 @@ function loadWidgetHealth(t) {
   };
 }
 
+test("a slow picture lookup cannot hold back the other visible frames", async (t) => {
+  const page = loadWidgetHealth(t);
+  page.window.CSSScopeRule = class {};
+  page.context.CSS = { supports: () => true };
+  page.context.innerHeight = 800;
+  const mounted = [];
+  const templates = ["slow", "fast", "static"].map((name) => {
+    const well = page.byId(name);
+    if (name !== "static") well.dataset.pictureKey = name;
+    well.getBoundingClientRect = () => ({ top: 20, bottom: 152 });
+    return {
+      parentNode: well, content: { firstElementChild: { name } }, isConnected: true,
+      replaceWith() { this.isConnected = false; mounted.push(name); },
+    };
+  });
+  page.document.querySelectorAll = () => templates;
+  const slow = Promise.withResolvers();
+  const detail = Promise.resolve({
+    preparePreview(frame) { return frame.name === "slow" ? slow.promise : Promise.resolve(); },
+  });
+  await page.document.dispatchEvent({ type: "jigsmith:gallery-parsed", detail });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(mounted, ["static", "fast"]);
+  page.tick(240);
+  assert.deepEqual(mounted, ["static", "fast", "slow"]);
+  slow.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(mounted.length, 3, "a late picture cannot mount its frame twice");
+});
+
 test("every appended widget falls back after silence without disturbing a ready widget", async (t) => {
   const page = loadWidgetHealth(t);
   const existing = page.addCard();
