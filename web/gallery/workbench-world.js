@@ -2,6 +2,7 @@
 // only the camera knows the conversion from the table to the screen.
 export const width = 328, height = 224;
 const pitchX = width + 52, pitchY = height + 42;
+const restingDistance = .1; // CSS pixels on screen, independent of zoom.
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a, b) => ({x: (a.x + b.x) / 2, y: (a.y + b.y) / 2});
@@ -13,12 +14,13 @@ class Spring {
     this.speed = 0;
   }
 
-  step(dt, reduced, tolerance = .025) {
+  // The renderer always paints this step. Report whether another is needed.
+  step(dt, reduced, tolerance = restingDistance) {
     const delta = this.value - this.target;
     if (!delta && !this.speed) return false;
     if (reduced || (Math.abs(delta) < tolerance && Math.abs(this.speed) < tolerance * 16)) {
       this.set(this.target);
-      return true;
+      return false;
     }
     // Slightly underdamped. Substeps keep fast springs stable on slow frames.
     this.speed += (-720 * delta - 39 * this.speed) * dt;
@@ -329,7 +331,7 @@ export class World {
   }
 
   step(seconds) {
-    let moving = false;
+    let scrolling = false;
     seconds = clamp(seconds, 1/1000, .05);
     // Move the camera under a held card, even without fresh pointer events.
     if (this.drag) {
@@ -341,19 +343,23 @@ export class World {
       this.y.set(this.bound(y + speed(p.y,this.h)*seconds*620, this.h,this.tableHeight,z));
       if (x !== this.x.value || y !== this.y.value) {
         this.follow(p);
-        moving = true;
+        scrolling = true;
       }
     }
+    // Only the final substep determines whether the springs are still active.
+    let moving = false;
     for (let left = seconds; left > 0; left -= 1/120) {
+      moving = false;
       const dt = Math.min(left,1/120);
-      const advance = spring => { if (spring.step(dt,this.reduced)) moving = true; };
-      if (this.zoom.step(dt,this.reduced,.0001)) moving = true;
+      const advance = (spring,tolerance) => { if (spring.step(dt,this.reduced,tolerance)) moving = true; };
+      advance(this.zoom,.0001);
       advance(this.x); advance(this.y);
+      const cardTolerance = restingDistance / this.zoom.value;
       for (const card of this.cards) {
-        advance(card.x); advance(card.y); advance(card.tilt);
-        if (card.lift.step(dt,this.reduced,.001)) moving = true;
+        advance(card.x,cardTolerance); advance(card.y,cardTolerance);
+        advance(card.tilt,.025); advance(card.lift,.001);
       }
     }
-    return moving;
+    return scrolling || moving;
   }
 }

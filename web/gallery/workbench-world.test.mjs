@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { World, width, height } from './workbench-world.js';
 
 const ids = Array.from({length:24}, (_,i) => String(i));
-function settle(world, fps = 60) {
+function settle(world, fps = 60, seconds = 2) {
   let frames = 0;
-  while (world.step(1/fps)) assert.ok(++frames < fps * 2, 'the loop must return to sleep');
+  while (world.step(1/fps)) assert.ok(++frames < fps * seconds, 'the loop must return to sleep');
 }
 const order = world => world.cards.map(c => c.id);
 const point = (x,y,time,id=1) => ({x,y,time,id});
@@ -74,12 +74,45 @@ test('reduced motion skips springs and coasting, cancel restores slots', () => {
   world.move(point(120,416,40));
   assert.equal(world.cards[1],card);
   world.cancel();
-  world.step(1/60);
+  assert.equal(world.step(1/60),false,'the final paint does not need a follow-up frame');
   assert.equal(world.step(1/60),false);
   assert.deepEqual(order(world),ids);
   assert.equal(card.tilt.value,0);
   assert.equal(card.lift.value,0);
   assert.equal(card.y.value,world.slot(0).y);
+});
+
+test('settling stops within a tenth of a screen pixel at every scale', () => {
+  const world = new World(ids,390,620);
+  for (const scale of [.25, .5, 1, 2.25]) {
+    world.zoom.set(scale);
+    const x = world.cards[0].x;
+    x.value = x.target + .09/scale;
+    assert.equal(world.step(1/60),false);
+    assert.equal(x.value,x.target);
+    x.value = x.target + .2/scale;
+    assert.equal(world.step(1/60),true);
+    settle(world);
+    assert.equal(x.value,x.target);
+  }
+});
+
+test('a stationary finger at the edge keeps scrolling even when springs stop immediately', () => {
+  const world = new World(ids,390,620,true);
+  const card = world.cards[0];
+  world.down({...point(165,140,0),card,touch:true,grip:true});
+  world.move(point(165,610,60));
+  const start = world.y.value, held = world.y.value + card.y.value;
+  assert.equal(world.step(1/60),true);
+  assert.ok(world.y.value < start);
+  assert.equal(world.y.value + card.y.value,held);
+  // The camera stops at the boundary even before the finger lifts.
+  settle(world,60,16);
+  assert.equal(world.step(1/60),false);
+  assert.equal(world.y.value,world.h - world.tableHeight/2 - 18);
+  assert.equal(world.up(point(165,610,20000)),true);
+  assert.equal(world.step(1/60),false);
+  assert.equal(world.cards.at(-1),card);
 });
 
 test('fit keeps all sizes in view and sleeps across frame rates', () => {

@@ -29,7 +29,10 @@ No fixture data is installed. The usual home page is unchanged.
 arbitration, the camera and history. It has no DOM or networking dependencies.
 The held card follows the pointer directly. Springs move the neighbors and
 settle the drop. The integrator subdivides elapsed time into steps of at most
-1/120 s and discards elapsed time beyond 50 ms after a stall.
+1/120 s and discards elapsed time beyond 50 ms after a stall. Once a
+position is within a tenth of a screen pixel and moving slower than
+1.6 pixels per second, it snaps to its destination. The last step
+paints the final position without scheduling a redundant frame.
 
 `web/gallery/workbench.js` queues inputs and completions. A frame drains
 the queue, advances the world, then projects it onto retained elements.
