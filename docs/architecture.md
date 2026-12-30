@@ -113,7 +113,7 @@ the host. [Gallery glances](widgets.md#what-a-widget-is) use isolated SVG
 images for supported static HTML. Other glances run in live read-only frames
 on the render origin. A fresh listing or viewport access check can unlock
 an encrypted picture from the same login for up to seven days. The picture
-covers the card for up to 500 ms while its frame starts. Each compatible
+covers the card briefly while its frame starts. Each compatible
 frame supplies a new picture and stays live. Pulling down on a phone clears the pictures
 and reloads the current search.
 

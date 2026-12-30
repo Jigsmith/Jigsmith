@@ -92,11 +92,14 @@ more. Listing cards never reads blobs to determine eligibility.
 ### Pictures while live glances load
 
 A dynamic glance always runs in its normal read-only sandbox. During a
-login the gallery can show the last encrypted picture for up to 500 ms
-while that frame loads. The gallery reveals the live frame when it is
-healthy and the glance has drawn its first result. It never replaces a
-working frame with a picture. Timers and updates continue until the card
-leaves the area near the viewport.
+login the gallery can show the last encrypted picture while that frame
+loads. The gallery reveals the live frame when it is healthy and the glance
+has drawn its first result. At 500 ms it allows one paint for a pending
+health report. A separate 750 ms timeout handles suspended paints. Neither
+can extend the picture’s seven-day lifetime. If the frame is still loading,
+the card shows its monogram until the frame is ready. The gallery never
+replaces a working frame with a picture. Timers and updates continue until
+the card leaves the area near the viewport.
 
 Start with `<!doctype html>`. After drawing the first complete value or
 empty state, dispatch this event once, including for glances that will
@@ -232,7 +235,7 @@ that list is empty. The scan never adds sites to the allowlist.
 **Freshness.** A live glance receives the latest saved data on each request.
 A static image reads the current glance without loading saved data. Both
 responses use `Cache-Control: no-store`. A previous picture may show earlier
-values for up to 500 ms while a new frame loads. The gallery never polls or
+values briefly while a new frame loads. The gallery never polls or
 subscribes to changes in saved data.
 
 **Fallback.** An iframe’s `load` event can fire even when the page returns

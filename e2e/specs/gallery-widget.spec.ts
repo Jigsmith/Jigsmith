@@ -1404,8 +1404,11 @@ test('a slow live render cannot leave stale values on screen', { tag: '@picture'
     expect(duration).toBeGreaterThan(400);
     expect(duration).toBeLessThan(1500);
     await expect(well.locator('canvas')).toHaveCount(0);
+    // This must happen at picture expiry, before the six-second frame timeout.
+    expect(await well.locator('.card-widget-monogram').isVisible()).toBe(true);
     await request.continue();
     await expect(well.locator('iframe.widget-ready')).toBeVisible();
+    await expect(well.locator('.card-widget-monogram')).toBeHidden();
   });
 
 test('a previous picture yields to a healthy glance that no longer opts in', { tag: '@picture' },

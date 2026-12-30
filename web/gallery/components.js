@@ -110,7 +110,11 @@
   function setFailed(preview, failed) {
     var well = preview.closest('.card-widget');
     preview.classList.toggle('widget-ready', !failed);
-    if (well) well.classList.toggle('widget-failed', failed);
+    if (well) {
+      well.classList.toggle('widget-failed', failed);
+      // An expired picture may have revealed the monogram during a slow load.
+      if (!failed && !well.classList.contains('has-frame')) well.classList.add('has-frame');
+    }
   }
 
   function watch(preview) {

@@ -1090,9 +1090,12 @@ card. Only unthemed static images can be reused under a revision key.
 Temporary pictures use a separate comparison key covering the viewer,
 owner, artifact, anonymous status, state-sharing mode and network settings.
 The renderer independently computes that key for the document it serves.
-Source, look and value changes can leave a stale picture visible for up to
-500 ms. It never supplies pixels for a new capture. Connection-protected
-frames receive neither a picture key nor a capture helper.
+Source, look and value changes can leave a stale picture visible briefly.
+At 500 ms the gallery allows one paint for a pending health report, with
+a separate 750 ms timeout if painting stalls. Neither timer extends the
+picture’s seven-day lifetime. Only the live frame supplies new pixels.
+Connection-protected frames receive neither a picture key nor a capture
+helper.
 
 **Pictures across visits.** A signed-in listing or viewport refresh can return a
 separate key for each authorized, unprotected frame. The signer uses distinct

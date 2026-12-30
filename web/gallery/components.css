@@ -287,8 +287,8 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
 .grain::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--grain-url);mix-blend-mode:overlay;opacity:var(--grain-opacity)}
 /* With a live frame the monogram is a fallback, not a backdrop: widgets render
  * on a transparent background by contract, so leaving it painted underneath
- * would show through the widget. It comes back — and the frame goes — only
- * when the widget fails to report itself healthy (components.js). */
+ * would show through the widget. A failed frame or an expired picture
+ * waiting for its live frame can reveal the monogram again. */
 .card-widget.has-frame .card-widget-default{display:none}
 .card-widget.has-frame.widget-failed .card-widget-default{display:flex}
 .card-widget.has-frame.widget-failed .card-widget-image,.card-widget.has-frame.widget-failed .card-widget-frame{display:none}

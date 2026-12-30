@@ -93,10 +93,8 @@ export async function preparePreview(frame, well, template) {
       if (!canvas) return;
       canvas.className = 'card-widget-previous';
       canvas.setAttribute('aria-hidden', 'true');
-      // Remove on either successful completion or failure. A slow or no
-      // longer compatible document must always regain its ordinary fallback.
       const events = eventScope();
-      const timer = setTimeout(remove, Math.min(expiresIn, 500));
+      const cancelDeadline = pictureDeadline(frame, expiresIn, remove);
       const observer = window.ResizeObserver && new ResizeObserver(checkSize);
       function checkSize() {
         if (canvas.dataset.viewport !== viewport(well)) remove();
@@ -107,9 +105,14 @@ export async function preparePreview(frame, well, template) {
         if (!frame.classList.contains('widget-ready')) remove();
       }
       function remove() {
-        clearTimeout(timer);
+        cancelDeadline();
         observer?.disconnect();
         events.disconnect();
+        // A slow frame can still be transparent when the picture expires.
+        // Restore its normal monogram until the guest reports health.
+        if (canvas.parentNode === well && !frame.classList.contains('widget-ready')) {
+          well.classList.remove('has-frame');
+        }
         canvas.remove();
       }
       events.on(signal, 'abort', remove);
@@ -130,6 +133,21 @@ export async function preparePreview(frame, well, template) {
 
 function afterPaint() {
   return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+}
+
+// The guest reports health from an animation frame. A busy tab can run
+// the timeout just before delivering that message, leaving a blank card
+// for one paint. Give it that paint, bounded by expiry even if drawing stops.
+function pictureDeadline(frame, expiresIn, remove) {
+  const deadline = setTimeout(() => {
+    if (frame.classList.contains('widget-ready') || document.hidden) remove();
+    else afterPaint().then(remove);
+  }, 500);
+  const expiry = setTimeout(remove, Math.min(expiresIn, 750));
+  return () => {
+    clearTimeout(deadline);
+    clearTimeout(expiry);
+  };
 }
 
 export async function firstScreen(templates, mount) {

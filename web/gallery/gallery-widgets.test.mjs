@@ -364,6 +364,28 @@ test("error fragments leave a refreshable well without changing unrelated swaps"
   }
 });
 
+test("a pending health message gets a paint without extending picture expiry", async () => {
+  const timers = new Map();
+  const paints = [];
+  const page = loadPageScript([], {
+    setTimeout(callback, delay) { timers.set(delay, callback); return delay; },
+    clearTimeout(delay) { timers.delete(delay); },
+    requestAnimationFrame(callback) { paints.push(callback); },
+  });
+  const { pictureDeadline } = await page.loadModule(
+    path.join(path.dirname(WIDGETS_JS), "gallery-previews.js"), ["pictureDeadline"]);
+  for (const [remaining, limit] of [[530, 530], [10_000, 750]]) {
+    let shown = true;
+    const cancel = pictureDeadline(page.frame, remaining, () => { shown = false; cancel(); });
+    timers.get(500)();
+    assert.ok(shown, "the health message could still arrive during this paint");
+    assert.ok(paints.length);
+    timers.get(limit)();
+    assert.ok(!shown, "even a stalled paint respects the earlier limit");
+    assert.equal(timers.size, 0);
+  }
+});
+
 async function loadPictures() {
   const page = loadPageScript([], { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
   const api = await page.loadModule(path.join(path.dirname(WIDGETS_JS), "gallery-previews.js"));
