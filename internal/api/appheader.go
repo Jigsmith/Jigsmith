@@ -99,6 +99,7 @@ func paintedAuthHeader(title string) appHeaderView {
 // permissions are composed by the page, while the library owns the markup,
 // styling and controller lifecycle for the entire floating header.
 type floatingHeaderView struct {
+	Workbench                     bool
 	ID, Title, Created, SourceURL string
 	ReadOnly, CanShare            bool
 	// Modify offers the owner the conversation that changes the artifact

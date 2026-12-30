@@ -1,0 +1,52 @@
+# Workbench experiment
+
+Build Jigsmith normally and open `/workbench` after signing in. This is an
+alternate view of the current library. It uses the same accounts, grants,
+search, stars, widget sandboxes and artifact runner as the standard gallery.
+No fixture data is installed. The usual home page is unchanged.
+
+## Try it
+
+- Swipe to browse. Grab a grip immediately, or hold a card for 260 ms to lift
+  it. Move near an edge to carry it to another row. The outlined slot shows
+  where it will land. A second finger cancels the move and starts a pinch.
+- Pinch around an artifact, or use Ctrl/Command + wheel. Fit all picks the
+  column count that gives each artifact the most space. Tap the percentage
+  to restore the normal layout.
+- Tab to a title and use Alt + arrows to rearrange it, Enter to open it,
+  or Escape to abandon a drag. Undo and redo apply to moves in this view.
+- Each page holds up to 24 artifacts. The browser stores ordered IDs per
+  login, page and filter. Search results are temporary. The server remains
+  authoritative for membership and stars. The Home button in the artifact
+  runner returns to the workbench.
+
+## What runs per frame
+
+`web/gallery/workbench-world.js` owns positions, velocities, gesture
+arbitration, the camera and history. It has no DOM or networking dependencies.
+The held card follows the pointer directly. Springs move the neighbors and
+settle the drop. The integrator subdivides elapsed time into steps of at most
+1/120 s and discards elapsed time beyond 50 ms after a stall.
+
+`web/gallery/workbench.js` queues inputs and completions. A frame drains
+the queue, advances the world, then projects it onto retained elements.
+The browser keeps native links, buttons and isolated preview documents.
+Moving the camera writes a single parent transform. Only the lifted card
+tilts. At rest no simulation frame is scheduled. Live artifacts can still
+do work on their own.
+
+The existing preview observer watches the clipping surface with a 160 px
+vertical margin. At overview scale large pages show titles and release
+frames. Filtering can keep a mounted preview when the new server response
+authorizes the same viewer-specific preview key. The normal gallery keeps
+its original viewport and margin.
+
+## Verification
+
+Run `node --test web/gallery/workbench-world.test.mjs` for deterministic
+gesture and settling checks. Run `go test ./internal/api -run TestWorkbench`
+after building the assets. For the browser journeys, follow
+[the browser test setup](../e2e/README.md), rebuild the server, and run
+`npx --no-install playwright test workbench.spec.ts` in `e2e/`. The suite
+checks a real artifact launch, saved order and star changes, then drives a
+27-artifact library with touch input and checks that the loop sleeps.

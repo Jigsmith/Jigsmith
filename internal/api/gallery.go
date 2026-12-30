@@ -440,6 +440,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		hasHome = v != nil && v.Home.BlobID != ""
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		Workbench:     r.URL.Query().Get("from") == "workbench",
 		PreviewPeriod: previewPeriod,
 		Review:        review,
 		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
@@ -1436,6 +1437,7 @@ type detailNetworkPolicy struct {
 
 // detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
+	Workbench     bool
 	PreviewPeriod string
 	Review        *accessReview
 	ResumeReview  bool
@@ -1470,6 +1472,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	// it: an explicit conversation or live link on an instance with no agent.
 	history := entry.HistoryOnly && !creds.ReadOnly
 	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
+	header.Floating.Workbench = entry.Workbench
 	header.Floating.HasHome = entry.HasHome && creds.StateWritable
 	header.Floating.RelayEnabled = creds.RelayEnabled
 	header.Floating.ConnectionProtected = policy.Protected

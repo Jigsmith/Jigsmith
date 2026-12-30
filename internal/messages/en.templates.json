@@ -4786,5 +4786,101 @@
   "templates.actionSettings.intro": {
     "message": "Actions update saved data in {key}. Code changes need approval again.",
     "description": "First line in the Actions panel of a tool’s settings page, whether or not the actions are approved yet. {key} is the saved-data key the actions change, shown in code type."
+  },
+  "templates.workbench.title": {
+    "message": "Workbench",
+    "description": "Name of the spatial library and link back to it."
+  },
+  "templates.workbench.all": {
+    "message": "All artifacts",
+    "description": "Show the whole library on the workbench."
+  },
+  "templates.workbench.grab": {
+    "message": "Drag to arrange",
+    "description": "Hint beside a hand icon on the workbench."
+  },
+  "templates.workbench.hold": {
+    "message": "Hold to arrange",
+    "description": "Touchscreen hint for moving an artifact."
+  },
+  "templates.workbench.fit": {
+    "message": "Fit all",
+    "description": "Zoom and center the current page of artifacts."
+  },
+  "templates.workbench.reset": {
+    "message": "Reset zoom",
+    "description": "Return to the natural size of the cards."
+  },
+  "templates.workbench.out": {
+    "message": "Zoom out",
+    "description": "Decrease the workbench scale."
+  },
+  "templates.workbench.in": {
+    "message": "Zoom in",
+    "description": "Increase the workbench scale."
+  },
+  "templates.workbench.undo": {
+    "message": "Undo move",
+    "description": "Reverse the latest reorder."
+  },
+  "templates.workbench.redo": {
+    "message": "Redo move",
+    "description": "Repeat the most recently undone reorder."
+  },
+  "templates.workbench.controls": {
+    "message": "View and arrange artifacts",
+    "description": "Accessible name of the floating workbench controls."
+  },
+  "templates.workbench.help": {
+    "message": "Workbench gestures",
+    "description": "Opens a short gesture and keyboard guide."
+  },
+  "templates.workbench.move": {
+    "message": "Drag a card by its grip, or hold it until it lifts. Let go when the gap is where you want it.",
+    "description": "Help text explaining the drop preview."
+  },
+  "templates.workbench.pan": {
+    "message": "Swipe to browse. Pinch or use the zoom buttons to change scale. Fit all brings this page back into view.",
+    "description": "Help text explaining the camera."
+  },
+  "templates.workbench.keyboard": {
+    "message": "Use Tab to select a card, Enter to open it and Alt + arrow keys to move it. Press / to search.",
+    "description": "Keyboard guide in the help dialog."
+  },
+  "templates.workbench.saved": {
+    "message": "This browser remembers the order of each page for this login. Moves in search results are temporary. Stars sync with your library.",
+    "description": "Explains local ordering and server-side stars."
+  },
+  "templates.workbench.close": {
+    "message": "Close",
+    "description": "Dismiss the gesture guide."
+  },
+  "templates.workbench.prev": {
+    "message": "Previous page",
+    "description": "Open the preceding group of artifacts."
+  },
+  "templates.workbench.next": {
+    "message": "Next page",
+    "description": "Open the next group of artifacts."
+  },
+  "templates.workbench.none": {
+    "message": "No matching artifacts",
+    "description": "Empty search results on the workbench."
+  },
+  "templates.workbench.noStars": {
+    "message": "No starred artifacts yet",
+    "description": "Empty state when the workbench is filtered to favorites."
+  },
+  "templates.workbench.empty": {
+    "message": "Your workbench is empty",
+    "description": "Empty library on the workbench."
+  },
+  "templates.workbench.star": {
+    "message": "Star {title}",
+    "description": "Toggle to save the artifact named {title} as a favorite."
+  },
+  "templates.workbench.library": {
+    "message": "Standard gallery",
+    "description": "Link to the usual Jigsmith gallery."
   }
 }

@@ -33,6 +33,7 @@ const files = [
   "event-scope.js", "request-id.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
+  "workbench.css", "workbench.js", "workbench-world.js",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "gallery-previews.js", "gallery-picture-cache.js", "gallery-refresh.js", "duplicate.js",
   "themes.css", "page-theme.js",
   "theme-picker.css",

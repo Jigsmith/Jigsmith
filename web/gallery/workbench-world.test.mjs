@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, width, height } from './workbench-world.js';
+
+const ids = Array.from({length:24}, (_,i) => String(i));
+function settle(world, fps = 60) {
+  let frames = 0;
+  while (world.step(1/fps)) assert.ok(++frames < fps * 2, 'the loop must return to sleep');
+}
+const order = world => world.cards.map(c => c.id);
+const point = (x,y,time,id=1) => ({x,y,time,id});
+
+test('one drag opens a slot, then commits just one reversible move', () => {
+  const world = new World(ids,1200,700);
+  const card = world.cards[0];
+  world.down({...point(200,100,0),card});
+  world.move(point(580,100,32));
+  assert.equal(world.drag,card);
+  assert.equal(world.cards[1],card);
+  assert.equal(world.cards[0].x.target, world.slot(0).x);
+  assert.equal(world.step(1/60), true);
+  world.move(point(960,100,48));
+  assert.equal(world.up(point(960,100,49)),true);
+  settle(world,30);
+  assert.equal(card.x.value, world.slot(2).x);
+  assert.equal(card.lift.value,0);
+  assert.equal(world.undo.length,1);
+  world.history(true);
+  assert.deepEqual(order(world),ids);
+  world.history(false);
+  assert.equal(world.cards[2],card);
+  settle(world,120);
+});
+
+test('a swipe over a preview pans, preserves momentum and stays bounded', () => {
+  const world = new World(ids,390,620);
+  const start = world.y.value;
+  world.down({...point(150,400,0),touch:true,card:world.cards[0]});
+  world.move(point(150,300,40));
+  assert.equal(world.y.value,start-100);
+  assert.ok(!world.drag);
+  world.up(point(150,300,42));
+  settle(world);
+  assert.ok(world.y.value < start-100);
+  assert.deepEqual(order(world),ids);
+  world.aim(0,-1e6,1);
+  settle(world);
+  assert.equal(world.y.value,620-world.tableHeight/2-18);
+});
+
+test('pinch cancels a pending reorder and anchors the midpoint', () => {
+  const world = new World(ids,390,620);
+  world.down({...point(100,160,0),touch:true,card:world.cards[0]});
+  world.lift();
+  world.move(point(100,426,35));
+  world.down(point(240,426,40,2));
+  assert.deepEqual(order(world),ids);
+  assert.ok(!world.drag);
+  const y = (426-world.y.value)/world.zoom.value;
+  world.move(point(310,426,50,2));
+  assert.equal(world.zoom.value,1.5);
+  assert.equal((426-world.y.value)/world.zoom.value,y);
+  world.up(point(310,426,60,2));
+  world.move(point(100,356,80));
+  world.up(point(100,356,85));
+  settle(world);
+  assert.equal(world.undo.length,0);
+});
+
+test('reduced motion skips springs and coasting, cancel restores slots', () => {
+  const world = new World(ids,390,600,true);
+  const card = world.cards[0];
+  world.down({...point(120,150,0),card,grip:true,touch:true});
+  world.move(point(120,416,40));
+  assert.equal(world.cards[1],card);
+  world.cancel();
+  world.step(1/60);
+  assert.equal(world.step(1/60),false);
+  assert.deepEqual(order(world),ids);
+  assert.equal(card.tilt.value,0);
+  assert.equal(card.lift.value,0);
+  assert.equal(card.y.value,world.slot(0).y);
+});
+
+test('fit keeps all sizes in view and sleeps across frame rates', () => {
+  for (const [w,h] of [[320,388],[390,620],[835,890],[1280,575],[1800,900]]) {
+    for (const n of [1,6,17,24]) {
+      const world = new World(ids.slice(0,n),w,h);
+      world.home(true);
+      settle(world);
+      for (const card of world.cards) {
+        const x = world.x.value + card.x.value * world.zoom.value;
+        const y = world.y.value + card.y.value * world.zoom.value;
+        assert.ok(Math.min(x,w-x) >= width * world.zoom.value/2);
+        assert.ok(Math.min(y,h-y) >= height * world.zoom.value/2);
+      }
+      world.home(false);
+      settle(world,24);
+      assert.equal(world.zoom.value,world.initial);
+    }
+  }
+});

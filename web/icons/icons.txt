@@ -109,3 +109,11 @@ ph-moon
 ph-app-window
 ph-browser
 ph-file-arrow-down
+
+# Workbench
+ph-hand-grabbing
+ph-dots-six-vertical
+ph-question
+ph-arrow-u-up-left
+ph-arrow-u-up-right
+ph-corners-out

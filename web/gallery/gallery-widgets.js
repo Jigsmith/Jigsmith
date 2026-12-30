@@ -4,7 +4,7 @@ import { capturePreview, claimPreview, fitsPreview, keepPreview, preparePreview,
 
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
-export function initializeGalleryWidgets(root) {
+export function initializeGalleryWidgets(root, viewport = null) {
   const selector = '[data-gallery-widget]';
   const events = eventScope();
   const widgets = new Map();
@@ -28,7 +28,7 @@ export function initializeGalleryWidgets(root) {
       if (entry.isIntersecting) mount(widget);
       else unmount(widget);
     }
-  }, { rootMargin: '400px 0px' });
+  }, { root: viewport, rootMargin: viewport ? '160px 0px' : '400px 0px' });
 
   // Let the first screen settle before spending work on neighboring cards.
   // Short visits can skip those documents entirely. Scrolling or resizing
