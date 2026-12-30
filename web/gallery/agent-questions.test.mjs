@@ -344,7 +344,7 @@ test('a recovery refresh keeps focus on a pending card without stealing chat foc
   }
 });
 
-test('a saved theme choice announces the library look change without SSE', async () => {
+test('a saved theme choice announces the artifact look change without SSE', async () => {
   const p = await fixture();
   p.card.dataset.interactionKind = 'theme';
   const events = [];

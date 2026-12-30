@@ -100,7 +100,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 				return agent.ThemeCancelledCompletion(), nil
 			})
 		if !writeInteractionResult(w, r, err) {
-			serverError(w, r, "cancel theme", err)
+			writeArtifactError(w, r, "cancel theme", err)
 		}
 	case "reconcile":
 		if req.Look != "" {

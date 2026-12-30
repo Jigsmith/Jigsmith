@@ -179,6 +179,8 @@ func TestAgentThemeCardOfDeletedArtifactIsNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "cancel"})
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
 
 func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {

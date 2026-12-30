@@ -2725,7 +2725,7 @@ test('a direct theme save notice suppresses its later SSE notice', async () => {
   h.dispose();
 });
 
-test('only a saved theme summary in an attachment announces the library look change', async () => {
+test('only a saved theme summary in an attachment announces the artifact look change', async () => {
   for (const [outcome, expected] of [['saved', ['art-1']], ['unchanged', []], ['closed', []]]) {
     const h = await harness();
     h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',

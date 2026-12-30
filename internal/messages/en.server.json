@@ -2420,7 +2420,7 @@
   },
   "server.api.agentTheme.setInJigsmith": {
     "message": "Change the artifact’s theme in Jigsmith.",
-    "description": "API error: an artifact’s theme can only be chosen on the agent’s theme card from Jigsmith’s own pages. A theme restyles Jigsmith’s pages and compatible tools."
+    "description": "API error: an artifact’s theme can only be chosen on the agent’s theme card from Jigsmith’s own pages. A theme restyles Jigsmith’s pages and compatible artifacts."
   },
   "server.api.artifactAgent.themeUpdateRunning": {
     "message": "The agent is already adding theme support to this artifact.",
@@ -2440,7 +2440,7 @@
   },
   "server.api.libraryLook.setInJigsmith": {
     "message": "Change the library theme in Jigsmith.",
-    "description": "API error: the library’s theme can only be changed from Jigsmith’s own pages, such as Settings. A theme restyles Jigsmith’s pages and compatible tools."
+    "description": "API error: the library’s theme can only be changed from Jigsmith’s own pages, such as Settings. A theme restyles Jigsmith’s pages and compatible artifacts."
   },
   "server.api.themes.folio": {
     "message": "Folio",

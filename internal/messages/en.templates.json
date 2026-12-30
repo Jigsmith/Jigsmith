@@ -2402,7 +2402,7 @@
   },
   "templates.edit.library": {
     "message": "Library",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it. Also on the agent’s theme card."
+    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it. Also on the agent’s theme card."
   },
   "templates.edit.location": {
     "message": "Location",
@@ -2574,7 +2574,7 @@
   },
   "templates.edit.useLibraryTheme": {
     "message": "Use library theme",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings. Also on the agent’s theme card."
+    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings. Also on the agent’s theme card."
   },
   "templates.edit.versions": {
     "message": "Versions",
