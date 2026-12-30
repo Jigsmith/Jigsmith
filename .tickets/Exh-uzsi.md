@@ -1,6 +1,6 @@
 ---
 id: Exh-uzsi
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-30T18:18:20Z
@@ -15,4 +15,3 @@ Use the last authorized picture briefly on a new load, then keep the live sandbo
 ## Acceptance Criteria
 
 Test the handoff, theme changes, scope changes and expiry. Verify real browser paint and live updates.
-
