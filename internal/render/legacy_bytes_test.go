@@ -69,6 +69,8 @@ import (
 // Before that shipped, all five moved once more when the alias's available()
 // began rejecting under the old error name, and the two with the bar script
 // when it began preferring its new meta name.
+//
+// Only artifact and version carry the bar script that ignores typing (Exh-tmsl).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -84,11 +86,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "0c9324b16c247b81619ec797344d9a09ecee86bc6495b3ba4f8cf33fb69ee2d6",
+		"artifact-and-direct-open": "5c742d70b5627df21b24276c73321d31c19a50cbe9a1ac8780ea82dc80c98b6b",
 		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
 		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
 		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
-		"version":                  "f8808e63b19ffbeac3197313ce25069fd25e69ab52f161ab1d07c9d34f7fa3e2",
+		"version":                  "9a47275690abff7eb793efaa97f1d6d7492fb8da9120e609652250893c1a3ff6",
 	}
 	for name, response := range cases {
 		body := response.Body.String()

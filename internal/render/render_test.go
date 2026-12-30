@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1162,6 +1163,68 @@ console.log(JSON.stringify({ sent: sent(), targets: posted.map(function(p) { ret
 			t.Errorf("posted to %v, want the app origin", target)
 		}
 	}
+}
+
+func TestBarScriptTypingKeepsBarSteady(t *testing.T) {
+	for _, tracking := range []bool{false, true} {
+		got := barHarness(t, fmt.Sprintf(`
+run();
+track(%t);
+var editor = { tagName: 'TEXTAREA', clientHeight: 500, scrollHeight: 2000, contains: el => el === editor };
+scrollTo(editor, 1400);
+posted = [];
+for (var i = 0; i < 2; i++) {
+  now += 400;
+  fire('keydown', { target: editor, key: 'Enter' });
+  fire('input', { target: editor });
+  editor.scrollHeight += 150;
+  scrollTo(editor, editor.scrollHeight - editor.clientHeight);
+}
+fire('wheel', {});
+scrollTo(editor, 1750);
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`, tracking))
+		assert.Equal(t, []any{"up"}, got["events"])
+	}
+}
+
+func TestBarScriptTypingInScrollablePanel(t *testing.T) {
+	got := barHarness(t, `
+run();
+var panel = { clientHeight: 500, scrollHeight: 2000, contains: el => el === field };
+var field = { isContentEditable: true };
+fire('keydown', { target: field, key: 'a' });
+fire('input', { target: field });
+scrollTo(panel, 500);
+idle(); // caret has settled
+scrollTo(panel, 450);
+field = { tagName: 'INPUT', type: 'text' };
+fire('keydown', { target: field, key: 'b' });
+fire('input', { target: field });
+scrollTo(panel, 600);
+fire('touchstart', { touches: [{ clientY: 100 }] });
+scrollTo(panel, 700);
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "up", "down"}, got["events"])
+}
+
+func TestBarScriptCaretNavigationAndClickAtEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+var field = { tagName: 'TEXTAREA', clientHeight: 500, scrollHeight: 2000, contains: el => el === field };
+fire('keydown', { target: field, key: 'ArrowDown' });
+scrollTo(field, 1300);
+idle();
+fire('input', { target: field });
+fire('keydown', { target: field, key: 'Shift' });
+scrollTo(field, 1500);
+idle();
+fire('pointerdown', { target: field });
+scrollTo(field, 1400);
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "up"}, got["events"])
 }
 
 // When the host asks for distance, keep the whole gesture, including the

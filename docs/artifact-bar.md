@@ -14,7 +14,7 @@ manner of iOS Safari's address bar. Epic [Exh-i8q4](../.tickets/Exh-i8q4.md); pr
    nobody could discover without the grip.
 2. **Two resting states, full and compact.** Compact is a short strip showing only the
    title. The bar compacts when the artifact scrolls down **or is used** (a
-   press or a key inside it), so a tool that never scrolls is not left with
+   press or a key outside a text editor), so a tool that never scrolls is not left with
    the bar over it. It expands on scroll up, at either end of the scroller,
    when tapped, on keyboard focus, and, with a mouse, on hover.
 3. **A reserved band by default.** The artifact's frame ends above the bar and
@@ -173,7 +173,7 @@ the band, which is the artifact affecting only its own presentation.
 | `{__avBar: 'scroll', dir}` | Desktop and reduced motion send a changed direction (`down`, `up`, `top`, `end`) after 3px or within 4px of an edge. Scroll capture includes inner panels. |
 | `{__avBar: 'scroll', dir, delta, top, remaining}` | When the host requests tracking, the frame reports each signed change in scroll position and bounded distances to each end. The host uses the same distance clamp as the gallery. |
 | `{__avBar: 'settle'}` | The touch has ended and scroll events have stopped. |
-| `{__avBar: 'use'}` | A press or key, limited to once per 300ms and withheld at the end. During phone tracking a touch reports use on pointer release, so starting a drag leaves the bar alone. |
+| `{__avBar: 'use'}` | A press or a key outside a text editor, limited to once per 300ms and withheld at the end. During phone tracking a touch reports use on pointer release, so starting a drag leaves the bar alone. |
 | `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="jigsmith-bar"]`, `overlay` only on an exact match. |
 
 The host accepts these only when `e.source === frame.contentWindow` for
@@ -207,6 +207,11 @@ into `__avBar` as above.
 
 A scroller not seen before is treated as having started at the top, so a
 single jump (`scrollTo`, an anchor link) still reports a direction.
+
+**Typing keeps the bar steady.** Text fields and editable content can scroll
+themselves or their ancestors to show the caret. For 150ms after input or a key in an editor the
+frame tracks those positions without reporting movement. A wheel, touch,
+pointer press or key outside the editor ends that interval immediately.
 
 **The band's own motion is not the person's.** The band is the frame's
 viewport, so every state change resizes the page under the reader, and the
@@ -328,7 +333,7 @@ against the prototype in WebKit; the rest are design requirements.
    the bar is never over the artifact. In overlay mode the preamble also sets
    `scroll-padding-bottom: var(--jigsmith-bar, 0px)` on the root element, so a
    control focused by keyboard is scrolled clear of the bar, and a key press
-   inside the artifact compacts the bar anyway. Inner scrollers are the
+   outside a text editor compacts the bar. Inner scrollers are the
    artifact's job; the guidance already tells it to pad them.
 3. **Contrast (1.4.3).** In band mode the bar sits on the page ground and the
    palette contrast test covers it. In overlay mode the compact strip is 72%
