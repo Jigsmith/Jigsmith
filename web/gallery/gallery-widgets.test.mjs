@@ -193,6 +193,26 @@ test("deferred widgets keep their first URL only while near the viewport", async
   assert.deepEqual(far.events, ["refresh"]);
 });
 
+test("a picture left offscreen during startup retires before the next access check", async () => {
+  const view = await loadWidgets();
+  view.disconnect();
+  // Bootstrap consumed the key and inserted a canvas. Its frame still
+  // belongs to the inert template while the browser paints the picture.
+  const card = view.addWidget({ deferred: true });
+  card.well.dataset.widgetKey = "saved";
+  card.well.classList.add("has-frame");
+  let picture = true;
+  card.frame.addEventListener("jigsmith:widget-dispose", () => { picture = false; });
+  const disconnect = view.reconnect();
+  assert.equal(picture, false, "do not wait for a scroll or the nearby-card timer");
+  assert.equal(card.well.classList.contains("has-frame"), false);
+  await view.page.dispatchOnWindow("scroll");
+  view.intersect(card, false);
+  view.intersect(card, true);
+  assert.deepEqual(card.events, ["dispose", "refresh"]);
+  disconnect();
+});
+
 test("scrolling away during a picture lookup discards the pending frame and allows a fresh check", async () => {
   const page = await loadWidgets();
   const card = page.addWidget({ deferred: true });

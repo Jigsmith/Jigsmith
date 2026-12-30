@@ -87,15 +87,14 @@ export function initializeGalleryWidgets(root) {
 
   function unmount(widget) {
     const { well, node } = widget;
-    // An initially distant card may never have mounted. Its original
-    // credential can still expire before it first approaches the viewport.
-    if (widget.template) {
-      widget.template.remove();
-      widget.template = null;
-      node.dispatchEvent(new Event('jigsmith:widget-dispose'));
-    } else if (node?.parentNode === well) {
-      const kept = keepPreview(widget);
-      node.dispatchEvent(new Event('jigsmith:widget-dispose'));
+    const mounted = node?.parentNode === well;
+    const kept = mounted && keepPreview(widget);
+    widget.template?.remove();
+    widget.template = null;
+    // Bootstrap can already have shown a picture and consumed the key
+    // while the frame is still in a detached template.
+    if (mounted || widget.key) node?.dispatchEvent(new Event('jigsmith:widget-dispose'));
+    if (mounted) {
       node.remove();
       if (node.tagName === 'IMG' && !kept) node.removeAttribute('src');
     }
@@ -353,6 +352,11 @@ export function initializeGalleryWidgets(root) {
     widget.node.loading = 'eager';
     enter(widget);
     visibility.observe(well);
+  }
+  // The page may have scrolled between bootstrap and connection. Retire
+  // those pictures now, before a quick return can skip the first observation.
+  for (const well of pending) {
+    if (well.classList.contains('has-frame')) leave(widgets.get(well));
   }
   if (pending.size) deferNearby();
   return disconnect;
