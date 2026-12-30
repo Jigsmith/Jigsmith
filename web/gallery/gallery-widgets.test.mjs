@@ -200,6 +200,7 @@ test("scrolling away during a picture lookup discards the pending frame and allo
   card.well.dataset.pictureKey = "listing";
   await page.process(card);
   page.intersect(card, true);
+  assert.equal(card.well.classList.contains("has-frame"), false, "keep the tile until there is a picture or frame");
   page.intersect(card, false);
   page.intersect(card, true);
   page.runTimers();

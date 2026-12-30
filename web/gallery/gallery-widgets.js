@@ -129,12 +129,12 @@ export function initializeGalleryWidgets(root) {
 
   function openPreview(widget) {
     const { well, node } = widget;
-    well.classList.add('has-frame');
     function attach() {
       if (!well.isConnected || widget.node !== node || node.parentNode === well) return;
       widget.template?.remove();
       widget.template = null;
       widget.opening = false;
+      well.classList.add('has-frame');
       well.append(node);
       node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
     }
