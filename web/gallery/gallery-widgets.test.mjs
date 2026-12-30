@@ -368,21 +368,26 @@ test("a pending health message gets a paint without extending picture expiry", a
   const timers = new Map();
   const paints = [];
   const page = loadPageScript([], {
-    setTimeout(callback, delay) { timers.set(delay, callback); return delay; },
+    setTimeout(callback, delay = 0) { timers.set(delay, callback); return delay; },
     clearTimeout(delay) { timers.delete(delay); },
     requestAnimationFrame(callback) { paints.push(callback); },
   });
   const { pictureDeadline } = await page.loadModule(
     path.join(path.dirname(WIDGETS_JS), "gallery-previews.js"), ["pictureDeadline"]);
   for (const [remaining, limit] of [[530, 530], [10_000, 750]]) {
-    let shown = true;
-    const cancel = pictureDeadline(page.frame, remaining, () => { shown = false; cancel(); });
-    timers.get(500)();
-    assert.ok(shown, "the health message could still arrive during this paint");
+    let removals = 0;
+    const cancel = pictureDeadline(page.frame, remaining, () => { removals++; cancel(); });
+    const pending = timers.get(500)();
+    assert.equal(removals, 0, "the health message could still arrive during this paint");
     assert.ok(paints.length);
     timers.get(limit)();
-    assert.ok(!shown, "even a stalled paint respects the earlier limit");
+    assert.equal(removals, 1, "even a stalled paint respects the earlier limit");
     assert.equal(timers.size, 0);
+    while (paints.length) paints.shift()();
+    timers.get(0)();
+    timers.clear();
+    await pending;
+    assert.equal(removals, 1, "a late paint must not remove the picture a second time");
   }
 });
 

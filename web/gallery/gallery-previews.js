@@ -139,12 +139,15 @@ function afterPaint() {
 // the timeout just before delivering that message, leaving a blank card
 // for one paint. Give it that paint, bounded by expiry even if drawing stops.
 function pictureDeadline(frame, expiresIn, remove) {
-  const deadline = setTimeout(() => {
-    if (frame.classList.contains('widget-ready') || document.hidden) remove();
-    else afterPaint().then(remove);
+  let active = true;
+  const deadline = setTimeout(async () => {
+    if (!frame.classList.contains('widget-ready') && !document.hidden) await afterPaint();
+    // A draw, failure or expiry can finish the handoff during that paint.
+    if (active) remove();
   }, 500);
   const expiry = setTimeout(remove, Math.min(expiresIn, 750));
   return () => {
+    active = false;
     clearTimeout(deadline);
     clearTimeout(expiry);
   };
