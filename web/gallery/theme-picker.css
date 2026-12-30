@@ -73,6 +73,17 @@
 .library-choice-label{display:flex;gap:.25rem;align-items:center;font-size:.8125rem;font-weight:600}
 .library-choice-label .ph{font-size:1rem}
 .library-choice strong{padding-inline-end:1rem;color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
+/* An artifact's themes wrap into a grid (the library's own picker keeps its
+   scrolling strip); "follow the library" stands apart above them. The artifact's
+   settings and the agent's theme card share this layout. */
+.artifact-theme-strip{overflow-x:visible}
+.artifact-theme-strip .appearance-choices{display:grid;grid-template-columns:repeat(4,1fr);width:auto}
+.artifact-theme-strip .library-choice{grid-column:1/-1}
+@media(max-width:859px){
+  .artifact-theme-strip .appearance-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .artifact-theme-strip .appearance-choice:last-child{grid-column:1/-1}
+}
+.artifact-theme-strip .library-choice .theme-preview{flex-direction:row;align-items:center;gap:var(--space-3);height:auto;min-height:2.75rem;padding:var(--space-3) var(--space-4);border-style:dashed}
 @media (forced-colors:active){
   .appearance-choice input:checked + .theme-preview{outline-color:Highlight}
   .appearance-choice input:focus-visible + .theme-preview{outline:2px dashed Highlight}

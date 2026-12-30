@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -10,11 +11,49 @@ import (
 	"github.com/momja/Jigsmith/internal/store"
 )
 
-// agentThemeAction applies the person's theme choice to their library default.
+// themeCard is what a pending theme card shows about the artifact it changes.
+type themeCard struct {
+	// Look is the current choice: agent.ThemeLibrary or a canonical look.
+	Look           string
+	LibraryLook    string
+	SupportsThemes bool
+}
+
+func (ro *Router) themeCard(ctx context.Context, s *agent.Session) (*themeCard, error) {
+	artifact, err := ro.cfg.Store.GetArtifact(ctx, s.OwnerID, s.ArtifactID())
+	if err != nil {
+		return nil, err
+	}
+	library, err := ro.cfg.Store.GetLibraryLook(ctx, store.OwnerID(s.OwnerID))
+	if err != nil {
+		return nil, err
+	}
+	return &themeCard{
+		Look:           cmp.Or(artifact.Look, agent.ThemeLibrary),
+		LibraryLook:    store.ResolveLook("", library),
+		SupportsThemes: ro.sourceThemes.Supports(ctx, ro.cfg.Blob, artifact.SourceBlobID),
+	}, nil
+}
+
+// saveThemeChoice owns the theme card's write: one transaction records the
+// artifact's theme and the conversation's History outcome.
+func (ro *Router) saveThemeChoice(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error {
+	if look == agent.ThemeLibrary {
+		look = ""
+	}
+	return ro.cfg.Store.SetArtifactLookAndThemeChoices(ctx, ownerID, artifactID, sessionID, title, look, choices)
+}
+
+// agentThemeAction applies the person's theme choice to the session's artifact.
 // The browser supplies only the chosen look and the reviewed revision; the
-// settings theme list itself stays server-rendered.
+// theme list itself stays server-rendered.
 func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
-	if !ro.libraryLookChangeAllowed(w, r) {
+	if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookSetByOwner"))
+		return
+	}
+	if !ro.fromAppPage(r) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.agentTheme.setInJigsmith"))
 		return
 	}
 	var req struct {
@@ -30,13 +69,13 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 	}
 	switch req.Action {
 	case "choose":
-		if !store.ValidLook(req.Look) || req.Look == "" {
+		if !agent.ValidThemeLook(req.Look) {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookUnsupported"))
 			return
 		}
 		err := s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionTheme,
 			func(context.Context, agent.Interaction) (agent.InteractionCompletion, error) {
-				// The session commits the library look and history record in one
+				// The session commits the artifact's theme and history record in one
 				// store transaction before marking the decision committed.
 				return agent.ThemeCompletion(req.Look, ro.saveThemeChoice)
 			})

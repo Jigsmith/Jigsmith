@@ -348,7 +348,7 @@ test('a saved theme choice announces the library look change without SSE', async
   const p = await fixture();
   p.card.dataset.interactionKind = 'theme';
   const events = [];
-  p.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail));
+  p.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail));
   await p.controller.respond({ action: 'choose', look: 'studio' });
   assert.equal(events.length, 1);
   assert.equal(events[0].requestId, p.card.dataset.interactionId);

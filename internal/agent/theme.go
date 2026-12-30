@@ -17,6 +17,10 @@ const themeDialogTitle = "jigsmith:theme:v1"
 // opens, binding a unique token to that specific call occurrence.
 const themeRequestEntry = "jigsmith_theme_request"
 
+// ThemeLibrary is the choice to follow the library theme instead of naming one.
+// The card, Pi and History carry it; an artifact stores it as an empty look.
+const ThemeLibrary = "library"
+
 // A committed outcome is keyed by the dialog's unique token, not a provider
 // tool-call id that can be reused across calls.
 type committedTheme struct {
@@ -40,7 +44,7 @@ func validCommittedTheme(outcome committedTheme) bool {
 	if outcome.Cancelled {
 		return outcome.Look == ""
 	}
-	return validThemeLook(outcome.Look)
+	return ValidThemeLook(outcome.Look)
 }
 
 // encodeCommittedThemes is the metadata stored beside Pi's session file. The
@@ -88,8 +92,9 @@ func decodeCommittedThemes(raw string) []committedTheme {
 var ErrThemePending = errors.New("choose a theme in the conversation or stop this request")
 
 // ThemeRequest is the typed payload and read-only history view of a theme
-// choice. Look is set only after the person chose; the server applies it to the
-// owner's library setting before the outcome is delivered to Pi.
+// choice. Look is ThemeLibrary or a canonical look, set only after the person
+// chose; the server applies it to the artifact before the outcome is delivered
+// to Pi.
 type ThemeRequest struct {
 	ID         string `json:"id,omitempty"`
 	ToolCallID string `json:"toolCallId,omitempty"`
@@ -149,9 +154,9 @@ func (s *Session) themeHistoryPosition(ctx context.Context, artifactID string) (
 }
 
 // prepareThemeCommit is the theme adapter's durable half of a committed
-// choice: it saves the library preference and History record atomically and
+// choice: it saves the artifact's theme and History record atomically and
 // returns the in-memory update for the shared resolver to apply under mu.
-// ThemeCommitWriter is the domain handler's atomic library-theme write. The
+// ThemeCommitWriter is the domain handler's atomic artifact-theme write. The
 // theme adapter computes the safe History entry and hands byte strings only.
 type ThemeCommitWriter func(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error
 
@@ -215,7 +220,7 @@ func prepareThemeCommit(look string, write ThemeCommitWriter) func(context.Conte
 // persistDeliveredThemeCancellation records a delivered skip independently of
 // Pi's settlement, on a bounded lifetime detached from the HTTP connection, so
 // closing before the tool result is saved keeps the History outcome. It
-// changes no library preference.
+// changes no theme.
 func (s *Session) persistDeliveredThemeCancellation(interaction Interaction) error {
 	if s.mgr == nil || s.mgr.st == nil || s.grant == nil || interaction.Theme == nil || !validThemeToken(interaction.Theme.Token) {
 		return nil
@@ -252,14 +257,16 @@ func (s *Session) persistDeliveredThemeCancellation(interaction Interaction) err
 	return nil
 }
 
-func validThemeLook(look string) bool {
-	return look != "" && store.ValidLook(look)
+// ValidThemeLook reports whether a person can choose look on the theme card.
+func ValidThemeLook(look string) bool {
+	return look == ThemeLibrary || (look != "" && store.ValidLook(look))
 }
 
-// ThemeCompletion is the only theme-to-model projection. Only a canonical
-// theme ID reaches Pi, never browser input, markup or the full settings payload.
+// ThemeCompletion is the only theme-to-model projection. Only ThemeLibrary or a
+// canonical theme ID reaches Pi, never browser input, markup or the full
+// settings payload.
 func ThemeCompletion(look string, write ThemeCommitWriter) (InteractionCompletion, error) {
-	if !validThemeLook(look) {
+	if !ValidThemeLook(look) {
 		return InteractionCompletion{}, ErrInvalidInteractionAction
 	}
 	value, _ := json.Marshal(struct {
@@ -306,7 +313,7 @@ type themeResultDetails struct {
 func themeResult(details themeResultDetails) (ThemeRequest, bool) {
 	switch details.Status {
 	case "selected":
-		if details.value() != "theme_chosen" || !validThemeLook(details.Theme) {
+		if details.value() != "theme_chosen" || !ValidThemeLook(details.Theme) {
 			return ThemeRequest{}, false
 		}
 		return ThemeRequest{Look: details.Theme}, true

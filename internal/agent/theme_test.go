@@ -29,7 +29,7 @@ func testThemeCompletion(capture *capturedTranscriptStore, look string) (Interac
 	if capture == nil {
 		return ThemeCompletion(look, nil)
 	}
-	return ThemeCompletion(look, capture.SetLibraryLookAndThemeChoices)
+	return ThemeCompletion(look, capture.SetArtifactLookAndThemeChoices)
 }
 
 func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
@@ -162,7 +162,7 @@ func (c *capturedTranscriptStore) SetTranscriptThemeChoices(_ context.Context, _
 	}
 	return nil
 }
-func (c *capturedTranscriptStore) SetLibraryLookAndThemeChoices(_ context.Context, _ store.OwnerID, _, _, title, look, choices string) error {
+func (c *capturedTranscriptStore) SetArtifactLookAndThemeChoices(_ context.Context, _ store.OwnerID, _, _, title, look, choices string) error {
 	c.look = look
 	return c.SetTranscriptThemeChoices(context.Background(), 0, "", "", title, choices)
 }
@@ -188,6 +188,16 @@ func (*capturedTranscriptStore) SessionAgentSpend(context.Context, int64, string
 }
 func (*capturedTranscriptStore) InstanceAgentSpend(context.Context, time.Time) (store.UsageTotals, error) {
 	return store.UsageTotals{}, nil
+}
+
+func TestFollowingTheLibraryIsACommittedThemeChoice(t *testing.T) {
+	capture := &capturedTranscriptStore{}
+	completion, err := testThemeCompletion(capture, ThemeLibrary)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"status":"selected","theme":"library"}`, completion.value)
+	rows := Messages(&store.Transcript{ThemeChoices: `[{"token":"token-1","look":"library"}]`})
+	require.Len(t, rows, 1)
+	assert.Equal(t, &ThemeRequest{Look: ThemeLibrary}, rows[0].Theme)
 }
 
 func TestResumedSessionRestoresCommittedThemeChoices(t *testing.T) {

@@ -785,7 +785,7 @@
   },
   "modify.outcome.themeSaved": {
     "message": "Theme saved",
-    "description": "Modify mode, the outcome notice after the agent’s turn. Heading: the person chose a library theme and no artifact code was saved."
+    "description": "Modify mode, the outcome notice after the agent’s turn. Heading: the person chose a theme for the artifact and no artifact code was saved."
   },
   "modify.outcome.thePreviewChangedSinceYouMarked": {
     "message": "The preview changed. Load the update and mark it again.",

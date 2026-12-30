@@ -44,7 +44,7 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, o
     // Setup rows and first-use prompts belong to the surrounding owner
     // page. Never mount new code under a different or retired review.
     if (!checkPageSetup(frame, preview.setup_id)) return 'new-tab-required';
-    // A library theme change that leaves this artifact's effective theme alone
+    // A theme choice that leaves this artifact's effective theme alone
     // has nothing to load and must not replace the frame. A successful
     // comparison confirms what this frame's document is showing.
     if (options?.existingTheme != null && preview.theme === options.existingTheme) {

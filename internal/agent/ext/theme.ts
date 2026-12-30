@@ -9,10 +9,10 @@ export function registerTheme(pi: ExtensionAPI) {
 		// Model-only keeps the choice a top-level card the person sees and the
 		// transcript can project, rather than a nested call inside a script.
 		exposure: "model-only",
-		description: "Show the Jigsmith themes from Settings inline in the chat and let the person choose their library theme. " +
-			"Use when they ask to change the theme or see the available themes. The card applies the person's choice to their library theme; " +
+		description: "Show the Jigsmith themes inline in the chat and let the person choose one for this artifact, or have it follow their library theme. " +
+			"Use when they ask to change the artifact's theme or see the available themes. The card applies the person's choice to this artifact only; " +
 			"never choose a theme for them or claim one was chosen before the card confirms it. " +
-			"A cancelled card leaves their theme unchanged and is not permission to pick one.",
+			"A cancelled card leaves the theme unchanged and is not permission to pick one.",
 		parameters: Type.Object({}),
 		async execute(toolCallId, _params, signal, _onUpdate, ctx) {
 			// Bind this dialog to the exact tool-call occurrence in Pi's session
@@ -37,9 +37,10 @@ export function registerTheme(pi: ExtensionAPI) {
 					// A malformed reply is not a choice: leave the theme unchanged.
 				}
 			}
-			let text = "The person did not choose a theme. Their theme is unchanged; do not treat this as a choice.";
+			let text = "The person did not choose a theme. The artifact's theme is unchanged; do not treat this as a choice.";
 			if (status === "selected") {
-				text = `The person chose the ${look} theme. It was applied to their library theme when chosen. Do not change it again unless they ask.`;
+				const choice = look === "library" ? "to follow their library theme" : `the ${look} theme`;
+				text = `The person chose ${choice}. It was applied to this artifact when chosen. Do not change it again unless they ask.`;
 			} else if (expired) {
 				text = "The theme choice was interrupted before its result was confirmed. It may already be saved; check the saved theme or ask the person instead of saying it is unchanged.";
 			}

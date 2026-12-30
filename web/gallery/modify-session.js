@@ -435,7 +435,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (savedThemes.has(requestId)) return;
       savedThemes.add(requestId);
     }
-    notifyPage('jigsmith:library-look-changed', requestId ? { requestId } : {});
+    notifyPage('jigsmith:artifact-look-changed', requestId ? { requestId } : {});
   }
 
   function rememberThemeSaved(event) {
@@ -1124,7 +1124,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // the settled rows the attachment carried, then what this page is doing.
   function announceThemeMarkup(html) {
     if (typeof html === 'string' && html.includes('data-theme-outcome="saved"')) {
-      notifyPage('jigsmith:library-look-changed');
+      notifyPage('jigsmith:artifact-look-changed');
     }
   }
 
@@ -2319,7 +2319,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.savedConversation, 'click', onViewSavedConversation);
   listen(document, 'jigsmith:resume-question', resumeQuestion);
   listen(document, 'jigsmith:interaction-resolved', onQuestionResolved);
-  listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
+  listen(document.body, 'jigsmith:artifact-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
   listen(document, 'visibilitychange', () => {

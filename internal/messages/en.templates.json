@@ -938,7 +938,7 @@
   },
   "templates.agentTheme.aria": {
     "message": "Theme choice from the agent",
-    "description": "Accessible label of the agent's card where the person chooses a library theme."
+    "description": "Accessible label of the agent's card where the person chooses the artifact's theme."
   },
   "templates.agentTheme.closed": {
     "message": "Theme choice closed.",
@@ -950,19 +950,23 @@
   },
   "templates.agentTheme.heading": {
     "message": "Choose a theme",
-    "description": "Heading of the agent's card that offers the themes from Settings."
+    "description": "Heading of the agent's card that offers themes for the artifact."
   },
   "templates.agentTheme.help": {
-    "message": "Pick a theme for Jigsmith. It applies to the gallery and artifacts that support themes.",
-    "description": "Help under the heading of the theme card in the agent conversation."
+    "message": "Pick a theme for this artifact. Library follows the theme in your settings.",
+    "description": "Help under the heading of the theme card in the agent conversation. “Library” is the label of the first choice, templates.edit.library."
   },
   "templates.agentTheme.historyLabel": {
     "message": "Theme choice",
     "description": "Accessible label of a saved theme choice in a conversation transcript."
   },
+  "templates.agentTheme.noThemeSupport": {
+    "message": "This artifact doesn’t support themes yet, so your choice won’t show until it does.",
+    "description": "Note on the agent's theme card when the artifact's code has no theme support. The person can still choose; the agent can add the support."
+  },
   "templates.agentTheme.notNow": {
     "message": "Not now",
-    "description": "Button on the theme card that closes it without changing the person's theme."
+    "description": "Button on the theme card that closes it without changing the artifact's theme."
   },
   "templates.agentTheme.saved": {
     "message": "Theme saved.",
@@ -983,6 +987,10 @@
   "templates.agentTheme.setKiln": {
     "message": "Theme set to Kiln.",
     "description": "Outcome on the theme card after the person chose the Kiln theme."
+  },
+  "templates.agentTheme.setLibrary": {
+    "message": "Theme set to follow your library.",
+    "description": "Outcome on the theme card after the person chose to follow the theme picked for the whole library."
   },
   "templates.agentTheme.setNightshade": {
     "message": "Theme set to Nightshade.",
@@ -2394,7 +2402,7 @@
   },
   "templates.edit.library": {
     "message": "Library",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it. Also on the agent’s theme card."
   },
   "templates.edit.location": {
     "message": "Location",
@@ -2566,7 +2574,7 @@
   },
   "templates.edit.useLibraryTheme": {
     "message": "Use library theme",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings. Also on the agent’s theme card."
   },
   "templates.edit.versions": {
     "message": "Versions",

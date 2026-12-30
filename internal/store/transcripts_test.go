@@ -136,31 +136,40 @@ func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
 	require.ErrorIs(t, s.SetTranscriptThemeChoices(ctx, 2, "a1", "s1", "Theme", choices), ErrNotFound)
 }
 
-func TestLibraryThemeCommitWritesPreferenceAndHistoryTogether(t *testing.T) {
+func TestArtifactThemeCommitWritesPreferenceAndHistoryTogether(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	putVersioned(t, s, "a1")
-	require.NoError(t, s.SetLibraryLook(ctx, 1, LookGrove))
+	require.NoError(t, s.SetLibraryLook(ctx, 1, LookIris))
+	require.NoError(t, s.UpdateArtifact(ctx, 1, "a1", map[string]any{"look": LookGrove}))
+	artifactLook := func() string {
+		t.Helper()
+		a, err := s.GetArtifact(ctx, 1, "a1")
+		require.NoError(t, err)
+		return a.Look
+	}
 	choices := `[{"token":"token-1","look":"studio","position":1}]`
 
-	require.ErrorIs(t, s.SetLibraryLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", "invented", choices), ErrInvalidLook)
-	require.ErrorIs(t, s.SetLibraryLookAndThemeChoices(ctx, 2, "a1", "s1", "Theme", LookStudio, choices), ErrNotFound)
-	look, err := s.GetLibraryLook(ctx, 1)
-	require.NoError(t, err)
-	assert.Equal(t, LookGrove, look, "a failed transaction changes no preference")
+	require.ErrorIs(t, s.SetArtifactLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", "invented", choices), ErrInvalidLook)
+	require.ErrorIs(t, s.SetArtifactLookAndThemeChoices(ctx, 2, "a1", "s1", "Theme", LookStudio, choices), ErrNotFound)
+	assert.Equal(t, LookGrove, artifactLook(), "a failed transaction changes no preference")
 	missing, err := s.GetTranscript(ctx, 1, "a1", "s1")
 	require.NoError(t, err)
 	assert.Nil(t, missing, "a failed transaction writes no history")
 
-	require.NoError(t, s.SetLibraryLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", LookStudio, choices))
-	look, err = s.GetLibraryLook(ctx, 1)
+	require.NoError(t, s.SetArtifactLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", LookStudio, choices))
+	assert.Equal(t, LookStudio, artifactLook())
+	library, err := s.GetLibraryLook(ctx, 1)
 	require.NoError(t, err)
-	assert.Equal(t, LookStudio, look)
+	assert.Equal(t, LookIris, library, "the library theme is a separate preference")
 	got, err := s.GetTranscript(ctx, 1, "a1", "s1")
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.False(t, got.Resumable)
 	assert.JSONEq(t, choices, got.ThemeChoices)
+
+	require.NoError(t, s.SetArtifactLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", "", choices))
+	assert.Empty(t, artifactLook(), "an empty look follows the library again")
 }
 
 func TestConversationsListMostRecentFirst(t *testing.T) {

@@ -34,7 +34,7 @@ or legacy `set_state` / `delete_state` for stored state
 `get_current_time` for the person's local date and time (Exh-yv8y),
 `get_permissions` and `request_permission` in browser Modify,
 `ask_user` for questions in the chat, and `choose_theme` for choosing the
-library theme from the Settings themes —
+artifact's theme —
 all registered by a Pi extension (`internal/agent/ext/jigsmith.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
 Jigsmith HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
@@ -699,13 +699,16 @@ it has no person-facing chat surface.
 
 ## Theme choices in the chat
 
-The agent calls `choose_theme()` when the person asks to change or see their
-theme. The tool is `model-only` and available only in a bound browser Modify
+The agent calls `choose_theme()` when the person asks to change the artifact's
+theme or see the available themes. The tool is `model-only` and available only in a bound browser Modify
 session; it is absent in background, unbound create and iPhone sessions.
-The card renders the canonical Settings themes with the same `themeSwatch`
-partial, so its previews follow `themeChoices` and the portable UI styles.
-Choosing a theme saves it as the owner's library look; cancellation leaves the
-setting unchanged. The browser posts `{"revision":N,"action":"choose","look":"studio"}`
+The card offers the same choices as the artifact's settings page: Library first,
+which follows the owner's library theme, then every canonical theme. Both pages
+share the `librarySwatch` and `themeSwatch` partials.
+Choosing saves the look of the session's artifact and never the library's;
+`"look":"library"` clears the artifact's own look. Cancellation leaves it
+unchanged. An artifact without the `jigsmith-ui-v1` marker still gets the card,
+with a note that the choice won't show yet. The browser posts `{"revision":N,"action":"choose","look":"studio"}`
 or `{"revision":N,"action":"cancel"}`; selection is a committed decision, so a
 failed delivery returns `interaction_delivery_pending` and explicit `reconcile`
 re-sends the choice recorded on the live interaction without choosing again. The stored
@@ -713,7 +716,7 @@ conversation also keeps the committed choice — and a delivered cancellation �
 beside Pi's session bytes as soon as it is made, and gives it a readable History
 row when no settled transcript exists yet, so history keeps it even when delivery
 fails and Stop ends the turn. It projects as a read-only theme summary. Only the owner can answer the card; the agent
-credential cannot set the library theme.
+credential cannot set a theme.
 
 ## Artifact state (av-lvi1)
 

@@ -15,10 +15,10 @@ import (
 
 type agentInteractionData struct {
 	agent.Interaction
-	SessionID    string
-	Proposal     *connectors.APIProposal
-	Card         *permissionCard
-	CurrentTheme string
+	SessionID string
+	Proposal  *connectors.APIProposal
+	Card      *permissionCard
+	ThemeCard *themeCard
 	// Set with Proposal, for the card that asks the person to connect it.
 	Artifact                          *store.Artifact
 	SavedAccount, SavedAuth, Conflict string
@@ -65,13 +65,13 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if interaction.Kind == agent.InteractionTheme {
-		look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(s.OwnerID))
+	if interaction.Kind == agent.InteractionTheme && interaction.Pending() {
+		card, err := ro.themeCard(r.Context(), s)
 		if err != nil {
-			fragmentServerError(w, r, "get library look", err)
+			writeArtifactError(w, r, "read artifact theme", err)
 			return
 		}
-		data.CurrentTheme = store.ResolveLook("", look)
+		data.ThemeCard = card
 	}
 	fragment, err := renderPage(requestLocale(r), "agentInteraction", data)
 	if err != nil {

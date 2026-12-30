@@ -146,7 +146,7 @@ document.getElementById('interaction-retry')?.addEventListener('click', () => {
 // controller decides which typed action to submit; free text is not approval.
 function announceThemeSaved(kind, body, requestId) {
   if (kind !== 'theme' || body?.action !== 'choose') return;
-  document.body?.dispatchEvent(new CustomEvent('jigsmith:library-look-changed', { detail: { requestId } }));
+  document.body?.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed', { detail: { requestId } }));
 }
 
 export async function respondToInteraction(sessionId, requestId, responseBody) {

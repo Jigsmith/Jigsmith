@@ -2693,7 +2693,7 @@ test('leaving the selected History transcript cancels a pending restore before i
 test("a theme choice is saved without pretending the artifact version changed", async () => {
   const h = await harness();
   const events = [];
-  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail.artifactId));
   await h.session.submit(draft('Change the theme'));
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
@@ -2715,9 +2715,9 @@ test('a direct theme save notice suppresses its later SSE notice', async () => {
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
   const events = [];
-  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail));
+  h.page.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail));
   await h.page.document.body.dispatchEvent({
-    type: 'jigsmith:library-look-changed', detail: { requestId: 't1' }
+    type: 'jigsmith:artifact-look-changed', detail: { requestId: 't1' }
   });
   h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
   assert.equal(events.length, 1);
@@ -2732,7 +2732,7 @@ test('only a saved theme summary in an attachment announces the library look cha
       transcript_html: `<section class="agent-questions agent-theme" data-theme-outcome="${outcome}"></section>`,
       running: false, stream_sequence: 0 }));
     const events = [];
-    h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
+    h.page.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail.artifactId));
     await h.session.attachExisting('session-7', { reloaded: true });
     assert.deepEqual(events, expected);
     h.dispose();
@@ -2745,7 +2745,7 @@ test('an expired committed theme still notifies the page', async () => {
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
   const events = [];
-  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail.artifactId));
   h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'expired', committed: true });
   assert.deepEqual(events, ['art-1']);
   h.dispose();
@@ -2757,7 +2757,7 @@ test('a theme change in a reconnect snapshot still notifies the page', async () 
     transcript_since: 0, transcript_html: '', running: true, stream_sequence: 5 }));
   await h.session.attachExisting('session-7', { reloaded: true });
   const events = [];
-  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:artifact-look-changed', event => events.push(event.detail.artifactId));
   // Sequence 5 is inside the snapshot the observer already accounted for.
   h.stream().deliver({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
   h.stream().deliver({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });

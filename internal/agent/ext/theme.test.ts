@@ -36,6 +36,16 @@ test("choose_theme records the call occurrence and shows the settings card", asy
 	assert.match(result.content[0].text, /studio theme/);
 });
 
+test("following the library is a choice of its own", async () => {
+	const { tool } = themeTool();
+	const result = await tool.execute("call-1", {}, new AbortController().signal, null, {
+		ui: { input: async () => JSON.stringify({ status: "selected", theme: "library" }) }
+	});
+	assert.equal(result.details.status, "selected");
+	assert.equal(result.details.theme, "library");
+	assert.match(result.content[0].text, /follow their library theme/);
+});
+
 test("cancel, abort and malformed replies leave the theme unchanged", async () => {
 	for (const [reply, aborted, expired] of [[JSON.stringify({ status: "cancelled" }), false, false], [undefined, true, true], ["not json", false, false], [JSON.stringify({ status: "selected", theme: "not a theme" }), false, false]]) {
 		const { tool } = themeTool();
