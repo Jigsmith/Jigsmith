@@ -28,7 +28,7 @@ async function loadWidgets({ intersection = true, framesOnly = false, deferred =
   }
   const timers = new Set();
   const page = loadPageScript([], {
-    Event, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver,
+    Event, queueMicrotask, IntersectionObserver: intersection ? IntersectionObserver : undefined, MutationObserver,
     setTimeout(callback) { timers.add(callback); return callback; },
     clearTimeout(callback) { timers.delete(callback); },
   });
@@ -359,6 +359,31 @@ test("reconnecting the same gallery requests fresh previews for mounted and defe
   }
   disconnect();
   assert.equal(page.visibility.observed.size, 0);
+});
+
+test("an access response belongs to one viewport visit even if cancellation is late", async () => {
+  const view = await loadWidgets();
+  const card = view.addWidget();
+  card.well.dataset.widgetKey = "saved";
+  await view.process(card);
+  view.intersect(card, false);
+  view.intersect(card, true);
+  let aborted = false;
+  const ctx = {
+    sourceElement: card.well,
+    request: { headers: {}, abort() { aborted = true; } },
+    response: { status: 200 },
+  };
+  await view.root.dispatchEvent({ type: "htmx:before:request", detail: { ctx } });
+  view.intersect(card, false);
+  assert.equal(aborted, true);
+  view.intersect(card, true);
+  let blocked = false;
+  await view.root.dispatchEvent({ type: "htmx:before:swap", detail: { ctx }, preventDefault() { blocked = true; } });
+  assert.equal(blocked, true, "discard the response even if it arrived despite the abort");
+  assert.deepEqual(card.events, ["dispose", "refresh"]);
+  await view.root.dispatchEvent({ type: "htmx:finally:request", detail: { ctx } });
+  assert.deepEqual(card.events, ["dispose", "refresh", "refresh"]);
 });
 
 test("an unsuccessful refresh can retry on re-entry without overlapping requests", async () => {

@@ -664,8 +664,24 @@ test('returning to a card after a network permission change skips its previous p
     const previous = await well.getAttribute('data-widget-key');
     await observeReturn(page);
     await scrollAway(well);
-    expect((await api.patch(url, { data: { network_allowlist: ['https://data.example'] } })).ok()).toBeTruthy();
+
+    // Hold a successful check for the first return. Leave again before
+    // receiving it, change permissions, then return a second time.
+    const pending = Promise.withResolvers<() => Promise<void>>();
+    await page.route(`**/artifacts/${id}/widget/open`, async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      pending.resolve(() => route.fulfill({ response }));
+    }, { times: 1 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    const finishFirst = await pending.promise;
+    await scrollAway(well);
+    expect((await api.patch(url, { data: { network_allowlist: ['https://data.example'] } })).ok()).toBeTruthy();
+    await page.evaluate(() => new Promise<void>(resolve => {
+      window.scrollTo(0, 0);
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    await finishFirst();
     await expect(frame).toBeVisible();
     await expect(frame).not.toHaveAttribute('data-previous-at-mount', '');
     await expect(well).not.toHaveAttribute('data-widget-key', previous!);

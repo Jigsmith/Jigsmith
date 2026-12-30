@@ -24,8 +24,7 @@ export function initializeGalleryWidgets(root) {
       const widget = widgets.get(entry.target);
       if (!widget || !entry.target.isConnected) continue;
       if (!entry.isIntersecting) {
-        widget.visible = false;
-        unmount(widget);
+        leave(widget);
       } else if (!widget.visible) {
         if (returning && !widget.node && !onScreen(entry.boundingClientRect, height)) {
           visibility.unobserve(entry.target);
@@ -73,6 +72,17 @@ export function initializeGalleryWidgets(root) {
 
   function loaded() {
     preloadTimer = setTimeout(startNearby, preloadDelayMs);
+  }
+
+  function leave(widget) {
+    widget.visible = false;
+    // A pending check belongs to the visit that requested it. Even a
+    // successful response may be out of date on the next entry.
+    if (widget.previewRequest) {
+      widget.recheck = true;
+      widget.previewRequest.request.abort();
+    }
+    unmount(widget);
   }
 
   function unmount(widget) {
@@ -168,14 +178,15 @@ export function initializeGalleryWidgets(root) {
     if (!widget) return;
     // htmx handles HX-Refresh before this point. Keep the monogram and
     // observer instead of swapping a transient error into the card.
-    if (ctx.response.status >= 400 || (widget.previewRequest === ctx && widget.fallback)) {
+    if (ctx.response.status >= 400 || ctx.request?.signal?.aborted ||
+        (widget.previewRequest === ctx && (widget.recheck || widget.fallback))) {
       event.preventDefault();
       return;
     }
     // The response already contains a freshly authorized card. If the
     // key still matches, avoid a second observer cycle and a DOM swap.
     if (ctx !== widget.previewRequest || ctx.response.status !== 200 || !widget.visible ||
-        !widget.well.isConnected || event.defaultPrevented || ctx.request.signal?.aborted) return;
+        !widget.well.isConnected || event.defaultPrevented) return;
     const next = tasks?.[0]?.fragment?.firstElementChild;
     if (!next?.matches(selector) || previewKey(next) !== widget.key) return;
     const template = next.querySelector('template[data-widget-preview]');
@@ -202,10 +213,11 @@ export function initializeGalleryWidgets(root) {
     widget.refreshing = false;
     if (widget.previewRequest === ctx) {
       widget.previewRequest = null;
-      if (widget.fallback) {
-        // A reader took priority during the access check. Let htmx finish
-        // retiring that request before asking for the full document.
-        queueMicrotask(() => refresh(widget));
+      if (widget.recheck || widget.fallback) {
+        widget.recheck = false;
+        // A fast return or a reader can arrive before htmx finishes
+        // retiring the old check. Start one new request if still visible.
+        queueMicrotask(() => { if (widget.visible) refresh(widget); });
         return;
       }
     }
@@ -306,7 +318,7 @@ export function initializeGalleryWidgets(root) {
   function release(well) {
     const widget = widgets.get(well);
     if (!widget) return;
-    unmount(widget);
+    leave(widget);
     if (visibility) visibility.unobserve(well);
     pending.delete(well);
     widgets.delete(well);
