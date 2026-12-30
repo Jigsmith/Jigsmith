@@ -19,11 +19,11 @@ import { storeBuildBrief } from './modify-build.js';
  * Modify), so it has its own panel, its own footer and its own submit.
  */
 
-let currentMode = 'agent';
+const agentPanel = document.getElementById('agent-panel');
+let currentMode = agentPanel ? 'agent' : 'templates';
 window.pendingIngestArtifactId = '';
 let ingestPending = false;
 let buildPending = false;
-let buildAvailable = true;
 let createdArtifactId = '';
 let ingestComplete = false;
 let buildComplete = false;
@@ -53,7 +53,12 @@ function setMode(mode) {
     if (on) document.getElementById('route-description').textContent = tile.querySelector('.route-note').textContent;
   });
   const ingesting = mode !== 'agent';
-  document.getElementById('agent-panel').hidden = ingesting;
+  if (agentPanel) agentPanel.hidden = ingesting;
+  const templates = document.getElementById('template-fields');
+  if (templates) {
+    templates.hidden = mode !== 'templates';
+    document.getElementById('import-title').hidden = !templates.hidden;
+  }
   document.getElementById('ingest-panel').hidden = !ingesting;
   // Hide the field *wrappers*, not the controls: the mounted CodeMirror sets
   // .cm-editor{display:flex!important} on itself and would win against an
@@ -120,7 +125,7 @@ const BUILD_PLACEHOLDER_BODY = [
 // is what a submit triggered any other way falls back on.
 async function startBuild(event) {
   if (event) event.preventDefault();
-  if (buildPending || !buildAvailable || createdArtifactId) return;
+  if (buildPending || ingestPending || currentMode !== 'agent' || createdArtifactId) return;
   clearFeedback();
   const titleField = document.getElementById('agent-title');
   const descriptionField = document.getElementById('agent-description');
@@ -219,8 +224,8 @@ function lockBuild(pending) {
     field.disabled = pending;
     field.readOnly = created;
   }
-  for (const button of panel.querySelectorAll('.ingest-foot button')) {
-    button.disabled = pending || created || (button.type === 'submit' && !buildAvailable);
+  for (const button of panel.querySelectorAll('.ingest-foot button, [data-starter]')) {
+    button.disabled = pending || created;
   }
 }
 
@@ -245,22 +250,55 @@ function showBuildRecovery(id) {
   status.replaceChildren(msgFragment('new.buildRecovery', { link }));
 }
 
-// A server with no agent can still take pasted HTML and page URLs, so only
-// Build is turned off — with a reason on screen, because a disabled button that
-// explains nothing reads as a broken page. The page's view says which server
-// this is; anything but "false" is an agent-capable server.
-function applyAgentAvailability() {
-  const panel = document.getElementById('agent-panel');
-  if (panel.dataset.agentAvailable !== 'false') return;
-  buildAvailable = false;
-  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,.ingest-foot button')) {
-    if (field.type === 'submit') { field.disabled = true; field.setAttribute('aria-disabled', 'true'); }
-  }
-  showBuildError(msg("new.buildingWithTheAgentIsNot"));
-}
+agentPanel?.addEventListener('submit', startBuild);
 
-document.getElementById('agent-panel').addEventListener('submit', startBuild);
-applyAgentAvailability();
+// One in-memory draft per choice. Moving between examples or back to the
+// person's own idea must never discard edits or send an AI request.
+function initializeStarters() {
+  const choices = [...document.querySelectorAll('[data-starter]')];
+  if (!choices.length) return;
+  const title = document.getElementById(agentPanel ? 'agent-title' : 'template-title');
+  const description = document.getElementById('agent-description');
+  const ownIdea = choices.find(button => button.dataset.starter === '');
+  const drafts = new Map();
+  let active = '';
+
+  function choose(button) {
+    if (buildPending || ingestPending || createdArtifactId) return;
+    const { starter, title: name, brief } = button.dataset;
+    if (starter === active) return;
+    clearFeedback();
+    drafts.set(active, { title: title.value, description: description?.value });
+    const draft = drafts.get(starter);
+    title.value = draft?.title ?? name;
+    if (description) {
+      description.value = draft?.description ?? brief;
+      ownIdea.hidden = !starter;
+      if (!starter) description.focus();
+    } else {
+      document.getElementById('template-summary').textContent = brief;
+    }
+    active = starter;
+    for (const option of choices) {
+      if (option !== ownIdea) option.setAttribute('aria-pressed', String(option === button));
+    }
+  }
+
+  for (const button of choices) {
+    button.addEventListener('click', () => {
+      choose(button);
+      // Keep reloads and copied links on the same template, never the draft.
+      const url = new URL(location.href);
+      if (active) url.searchParams.set('template', active);
+      else url.searchParams.delete('template');
+      history.replaceState(history.state, '', url);
+    });
+  }
+  const key = new URLSearchParams(location.search).get('template');
+  const initial = choices.find(button => button.dataset.starter === key);
+  if (initial) choose(initial);
+  else if (!agentPanel) choose(choices[0]);
+}
 
 // errorMessage extracts something readable from a failed response, whatever
 // shape it came in. JSON {error: …} is preferred; the API's http.Error path
@@ -299,6 +337,7 @@ function clearFeedback() {
   for (const error of document.querySelectorAll('.field-error')) error.hidden = true;
   for (const id of ['status', 'agent-status']) {
     const status = document.getElementById(id);
+    if (!status) continue;
     status.textContent = '';
     status.classList.remove('is-error');
   }
@@ -317,11 +356,11 @@ function lockIngest(pending) {
   for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea,#snapshot-toggle')) field.disabled = pending || !!createdArtifactId;
   sourceEditor?.setReadOnly(pending || !!createdArtifactId);
   for (const control of panel.querySelectorAll('#network-approval button,#network-approval input')) control.disabled = pending;
-  for (const control of document.querySelectorAll('.route, #ingest-panel .ingest-foot button')) control.disabled = pending || !!createdArtifactId;
+  for (const control of document.querySelectorAll('.route, #ingest-panel .ingest-foot button, #ingest-panel [data-starter]')) control.disabled = pending || !!createdArtifactId;
 }
 
 async function ingest() {
-  if (ingestPending || createdArtifactId) return;
+  if (buildPending || ingestPending || currentMode === 'agent' || createdArtifactId) return;
   clearFeedback();
   const title = document.getElementById('title').value.trim();
   const status = document.getElementById('status');
@@ -329,7 +368,11 @@ async function ingest() {
   scanDiv.style.display = 'none';
 
   let payload;
-  if (currentMode === 'url') {
+  if (currentMode === 'templates') {
+    const selected = document.querySelector('[data-starter][aria-pressed=true]');
+    const name = document.getElementById('template-title').value.trim();
+    payload = {title: name || selected.dataset.title, body: selected.dataset.source, network_allowlist: []};
+  } else if (currentMode === 'url') {
     const url = document.getElementById('url-input').value.trim();
     if (!url) { showFieldError(document.getElementById('url-input'), msg("new.enterAUrlFirst")); return; }
     try {
@@ -585,3 +628,5 @@ document.getElementById('ingest-panel').addEventListener('submit', event => {
 for (const field of document.querySelectorAll('#agent-description,#body,#url-input')) {
   field.addEventListener('input', () => { if (!ingestPending && !buildPending && !createdArtifactId) clearFeedback(); });
 }
+
+initializeStarters();

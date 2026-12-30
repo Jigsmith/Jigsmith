@@ -3323,17 +3323,89 @@
     "message": "Network warnings",
     "description": "Accessible label of the list of warnings about a tool's requests."
   },
+  "templates.starters.add": {
+    "message": "Add",
+    "description": "Button to add an item in the checklist or expense log."
+  },
+  "templates.starters.amount": {
+    "message": "Amount",
+    "description": "Amount field for a purchase in the expense log."
+  },
+  "templates.starters.browse": {
+    "message": "Browse the library",
+    "description": "Link from Starred to Search, which also includes artifacts shared with this person."
+  },
+  "templates.starters.choose": {
+    "message": "Or start with a template",
+    "description": "Heading above buttons for starter artifacts in the library."
+  },
+  "templates.starters.heading": {
+    "message": "Build your first artifact",
+    "description": "Invitation on Starred and Search when the viewer owns no artifacts."
+  },
+  "templates.starters.invitation": {
+    "message": "Describe a small app you’d like to use. AI will build it, and you can ask for changes as you go.",
+    "description": "Introduction to creating a first artifact from the library."
+  },
+  "templates.starters.item": {
+    "message": "Purchase",
+    "description": "Name field for a purchase in the expense log."
+  },
+  "templates.starters.label": {
+    "message": "Start with a template",
+    "description": "Heading for optional starter choices on the creation form."
+  },
+  "templates.starters.offline": {
+    "message": "Use a ready-made artifact without AI.",
+    "description": "Explanation for the template creation method."
+  },
+  "templates.starters.own": {
+    "message": "My own idea",
+    "description": "Button to return to the custom description draft after choosing a template."
+  },
+  "templates.starters.pause": {
+    "message": "Pause",
+    "description": "Button to pause the focus timer."
+  },
+  "templates.starters.progress": {
+    "message": "Completed tasks",
+    "description": "Accessible label for the progress bar in the checklist."
+  },
+  "templates.starters.remove": {
+    "message": "Remove",
+    "description": "Button to remove an item in the checklist or expense log."
+  },
+  "templates.starters.reset": {
+    "message": "Reset",
+    "description": "Button to reset the focus timer."
+  },
+  "templates.starters.start": {
+    "message": "Start",
+    "description": "Button to start the focus timer."
+  },
+  "templates.starters.tab": {
+    "message": "Templates",
+    "description": "First creation method on servers without AI."
+  },
+  "templates.starters.task": {
+    "message": "New task",
+    "description": "Label of the task entry field in the starter checklist."
+  },
+  "templates.starters.total": {
+    "message": "Total",
+    "description": "Sum of amounts in the starter expense log."
+  },
   "templates.new.agentCompact": {
-    "message": "Agent",
-    "description": "On the page for adding a tool. Short tab label on phones for building with the agent."
+    "message": "AI builder",
+    "description": "Compact tab for building an artifact with AI."
   },
   "templates.new.agentNote": {
-    "message": "Describe what you want to build.",
-    "description": "On the page for adding a tool. Note under the agent tab."
+    "message": "Describe your idea or adapt a template.",
+    "description": "Help below the AI creation method."
   },
   "templates.new.agentWide": {
-    "message": "Build with an agent",
-    "description": "On the page for adding a tool. Tab label on wide screens."
+    "message": "Build with AI",
+    "description": "Primary action in the library and creation method on large screens."
   },
   "templates.new.creationMethod": {
     "message": "Ways to add an artifact",
@@ -3344,16 +3416,16 @@
     "description": "On the page for adding a tool. Error when the description is empty."
   },
   "templates.new.descriptionHelp": {
-    "message": "What should it remember? You can also ask for a Home Screen widget for iPhone or iPad.",
-    "description": "On the page for adding a tool. Help under the description field."
+    "message": "You can refine it with AI after the first build.",
+    "description": "Reassurance below the editable request to the AI builder."
   },
   "templates.new.descriptionLabel": {
     "message": "What should it do?",
     "description": "On the page for adding a tool. Label of the description field."
   },
   "templates.new.descriptionPlaceholder": {
-    "message": "A timer with work and break sessions…",
-    "description": "On the page for adding a tool. Example in the empty description field."
+    "message": "I want an app that…",
+    "description": "Hint in the empty request to the AI builder."
   },
   "templates.new.heading": {
     "message": "Add artifact",

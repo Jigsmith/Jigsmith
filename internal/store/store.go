@@ -625,6 +625,7 @@ type ArtifactStore interface {
 	// exist: (nil, nil), which handlers render as 404. Never a 403, for the
 	// reason in this type's comment.
 	GetArtifactReadableBy(ctx context.Context, viewerID ViewerID, id string) (*Artifact, error)
+	HasOwnedArtifacts(ctx context.Context, ownerID int64) (bool, error)
 	ListArtifacts(ctx context.Context, opts ListOptions) ([]*Artifact, error)
 	// ListArtifactsSharedWith lists incoming grants, excluding the viewer's
 	// own artifacts, in the same order and with the same search/paging as

@@ -1522,17 +1522,9 @@
     "message": "Could not check the scheduled refresh limit.",
     "description": "Status of a scheduled refresh: the account's allowance could not be checked."
   },
-  "server.api.searchgallery.createFirstArtifact": {
-    "message": "Create your first artifact",
-    "description": "Button in the empty library that opens the page for adding a tool."
-  },
   "server.api.searchgallery.title": {
     "message": "Search",
     "description": "Heading of the Search tab of the library."
-  },
-  "server.api.searchgallery.welcome": {
-    "message": "Welcome to Jigsmith",
-    "description": "Heading shown in an empty library. 'Jigsmith' is the product name."
   },
   "server.api.sharelink.openSharedArtifact": {
     "message": "Open shared artifact",
@@ -1633,6 +1625,42 @@
   "server.api.sourceedits.glanceRequired": {
     "message": "Save a complete HTML document before editing the glance.",
     "description": "API error when a client tries to edit the glance before creating it."
+  },
+  "server.api.starters.checklist": {
+    "message": "Checklist",
+    "description": "Name of the task list artifact template in the library and builder."
+  },
+  "server.api.starters.checklistBrief": {
+    "message": "Make a checklist where I can add tasks, tick them off and clear completed items. Show my progress and remember the list between visits.",
+    "description": "Editable request to AI for the checklist template."
+  },
+  "server.api.starters.checklistSummary": {
+    "message": "Add tasks, check them off and see how much you’ve finished. Your list is saved between visits.",
+    "description": "Summary of the ready-to-use checklist artifact shown before adding it without AI."
+  },
+  "server.api.starters.expenses": {
+    "message": "Expense log",
+    "description": "Name of the spending chart artifact template in the library and builder."
+  },
+  "server.api.starters.expensesBrief": {
+    "message": "Let me log expenses by amount, date and category. Show this month’s total and a bar chart by category. Save my entries and let me correct mistakes.",
+    "description": "Editable request to AI for the expense log template."
+  },
+  "server.api.starters.expensesSummary": {
+    "message": "Record purchases and see your running total and each expense’s share of it.",
+    "description": "Summary of the ready-to-use expenses artifact shown before adding it without AI."
+  },
+  "server.api.starters.timer": {
+    "message": "Focus timer",
+    "description": "Name of the timer artifact template in the library and builder."
+  },
+  "server.api.starters.timerBrief": {
+    "message": "Build a focus timer with 25 minutes of work and a 5-minute break. Show a countdown ring, let me pause or reset it and count my completed sessions today.",
+    "description": "Editable request to AI for the focus timer template."
+  },
+  "server.api.starters.timerSummary": {
+    "message": "Count down 25 minutes with controls to pause, resume and reset.",
+    "description": "Summary of the ready-to-use timer artifact shown before adding it without AI."
   },
   "server.api.starredgallery.browse": {
     "message": "Browse your artifacts",

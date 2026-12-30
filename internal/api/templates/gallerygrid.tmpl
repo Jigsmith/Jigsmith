@@ -17,36 +17,35 @@
 
 {{/* Both the first page and every appended page execute this exact card loop.
      Replacing only the sentinel leaves existing widget frames running. */}}
-{{define "galleryGrid"}}{{if .Activity}}{{template "activityItems" .}}{{else}}{{if eq .Offset 0}}{{template "galleryFilterChips" .}}{{end}}{{range .Cards}}{{template "galleryCard" .}}{{end}}
+{{define "galleryGrid"}}{{if .Activity}}{{template "activityItems" .}}{{else}}{{if eq .Offset 0}}{{template "galleryFilterChips" .}}{{end}}
+{{if and .Starters (not .RetryURL)}}{{template "galleryWelcome" .}}{{end}}
+{{range .Cards}}{{template "galleryCard" .}}{{end}}
 {{if .RetryURL}}{{template "galleryMore" .}}{{else}}
-  {{if and (not .Cards) (eq .Offset 0)}}{{template "galleryEmpty" .EmptyState}}{{end}}
+  {{if and (not .Starters) (not .Cards) (eq .Offset 0)}}{{template "galleryEmpty" .EmptyState}}{{end}}
   {{if .NextURL}}{{template "galleryMore" .}}{{end}}
 {{end}}{{end}}{{end}}
 
-{{/* Data: galleryEmptyState. Every destination and miss shares the same text
-     hierarchy and controls; only first-artifact Search uses the illustration. */}}
-{{define "galleryEmpty"}}<section class="gallery-empty{{if .Welcome}} gallery-welcome{{end}}">
-  {{if .Welcome}}{{template "galleryWelcomeArt"}}{{else if .Icon}}<i class="ph {{.Icon}}" aria-hidden="true"></i>{{end}}
+{{define "galleryEmpty"}}<section class="gallery-empty">
+  {{if .Icon}}<i class="ph {{.Icon}}" aria-hidden="true"></i>{{end}}
   <h2 class="empty">{{.Message}}</h2>
   {{if .Hint}}<p class="empty-hint">{{.Hint}}</p>{{end}}
-  {{if .ActionURL}}<a class="btn{{if not .Welcome}} btn-sec{{end}}" href="{{.ActionURL}}"{{if .ResetAction}} data-gallery-space-link hx-get="{{.ActionURL}}" hx-target="#gallery-content" hx-swap="outerHTML" hx-push-url="true" hx-sync="#gallery-shell:replace"{{end}}>{{if .Welcome}}<i class="ph ph-palette" aria-hidden="true"></i>{{end}}{{.ActionLabel}}</a>{{end}}
+  {{if .ActionURL}}<a class="btn btn-sec" href="{{.ActionURL}}"{{if .ResetAction}} data-gallery-space-link hx-get="{{.ActionURL}}" hx-target="#gallery-content" hx-swap="outerHTML" hx-push-url="true" hx-sync="#gallery-shell:replace"{{end}}>{{.ActionLabel}}</a>{{end}}
 </section>{{end}}
 
-{{define "galleryWelcomeArt"}}  <div class="welcome-art" aria-hidden="true">
-    <div class="welcome-tool welcome-tool-list">
-      <i class="ph ph-check-square"></i>
-      <div class="welcome-checks"><i class="ph ph-check-circle"></i><span></span><i class="ph ph-check-circle"></i><span></span><i class="ph ph-circle"></i><span></span></div>
-    </div>
-    <div class="welcome-tool welcome-tool-timer">
-      <i class="ph ph-timer"></i>
-      <div class="welcome-progress"></div>
-    </div>
-    <div class="welcome-tool welcome-tool-chart">
-      <i class="ph ph-chart-bar"></i>
-      <div class="welcome-bars"><span></span><span></span><span></span><span></span><span></span></div>
-    </div>
-  </div>
-{{end}}
+{{define "galleryWelcome"}}<section class="gallery-empty gallery-welcome{{if .Cards}} with-shared{{end}}">
+  <h2 class="empty">{{msg "templates.starters.heading"}}</h2>
+  {{if .AgentAvailable}}
+  {{if not .Cards}}<p class="empty-hint">{{msg "templates.starters.invitation"}}</p>{{end}}
+  <a class="btn" href="/new"><i class="ph ph-sparkle" aria-hidden="true"></i>{{msg "templates.new.agentWide"}}</a>
+  {{else}}
+  <a class="btn" href="/new"><i class="ph ph-plus" aria-hidden="true"></i>{{msg "templates.new.heading"}}</a>
+  {{end}}
+  <h3{{if .Cards}} class="sr-only"{{end}}>{{msg "templates.starters.choose"}}</h3>
+  <form class="starters" action="/new" method="get">
+    {{range .Starters}}<button class="starter" name="template" value="{{.Key}}">{{template "starterFace" .}}</button>{{end}}
+  </form>
+  {{if and (not .SearchPage) (not .Cards)}}<a class="browse-library" href="/search">{{msg "templates.starters.browse"}}</a>{{end}}
+</section>{{end}}
 
 {{define "galleryMore"}}<div class="gallery-more">
   <p class="gallery-error" data-gallery-load-error role="alert"{{if not .RetryURL}} hidden{{end}}>{{if .Activity}}{{msg "templates.galleryGrid.errorActivity"}}{{else}}{{msg "templates.galleryGrid.errorArtifacts"}}{{end}}</p>

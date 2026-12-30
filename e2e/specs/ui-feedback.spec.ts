@@ -11,16 +11,20 @@ test('the missing page labels its search field on a phone', async ({ page }) => 
   await expect(search).toBeFocused();
 });
 
-test('without Pi, Build explains why it is disabled and import validation still works', async ({ page }) => {
+test('without Pi, ready-made templates and import validation still work', async ({ page }) => {
   let submissions = 0;
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/artifacts') submissions++;
   });
   await page.goto('/new');
-  await expect(page.getByRole('button', { name: 'Start building', exact: true })).toBeDisabled();
-  const buildStatus = page.locator('#agent-panel').getByRole('status');
-  await expect(buildStatus).toBeVisible();
-  await expect(buildStatus).toHaveText('Building with the agent is not available here. Use Paste HTML or From URL instead.');
+  await expect(page.locator('#agent-panel')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Focus timer' }).click();
+  await expect(page.locator('#template-title')).toHaveValue('Focus timer');
+  await page.locator('#template-title').fill('Writing timer');
+  await page.getByRole('button', { name: 'Checklist' }).click();
+  await page.getByRole('button', { name: 'Focus timer' }).click();
+  await expect(page.locator('#template-title')).toHaveValue('Writing timer');
+  expect(submissions).toBe(0);
 
   await page.locator('[data-mode=paste]').click();
   const source = page.getByRole('textbox', { name: 'HTML source', exact: true });

@@ -1313,15 +1313,12 @@ func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpac
 
 // newPageData feeds the add-artifact form, which creates artifacts through the API.
 type newPageData struct {
+	Starters     []artifactStarter
 	GalleryTheme string
 	Header       appHeaderView
 	Favicon      template.URL
 	pageCredentials
-	// AgentUnavailable is whether this instance has no agent at all, in which
-	// case "Build with agent" cannot run and says so rather than leading to a
-	// form whose submission is refused (Exh-xj41). Both import modes stay
-	// usable: a brief is a promise the agent will build when one exists, and
-	// nothing about importing needs it.
+	// Without an agent, templates supply complete documents for ingest.
 	AgentUnavailable bool
 }
 
@@ -1331,6 +1328,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
 		Favicon:          template.URL(faviconDataURI),
 		AgentUnavailable: agentUnavailable,
+		Starters:         artifactStarters(creds.locale()),
 		pageCredentials:  creds,
 	})
 }

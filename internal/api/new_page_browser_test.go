@@ -259,3 +259,49 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactStartersBrowser(t *testing.T) {
+	t.Parallel()
+	ro := newTestRouter(t)
+	ro.cfg.Agent = &agent.Manager{}
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	for _, width := range []int64{390, 1280} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			b := newModalBrowser(t, width)
+			if width == 390 {
+				_, err := chromedp.Call(b.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}})
+				require.NoError(t, err)
+			}
+			b.run(chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(".gallery-welcome .starter")), chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise))
+			b.check(`document.querySelectorAll('.gallery-welcome button[name=template]').length === 3 && document.documentElement.scrollWidth <= innerWidth`)
+			b.capture("welcome", width)
+			b.run(chromedp.Focus(chromedp.CSS(`button[value=timer]`)))
+			_, err := chromedp.RunResponse(b.ctx, chromedp.KeyEvent(kb.Enter))
+			require.NoError(t, err)
+			b.wait(`location.search === '?template=timer' && document.querySelector('#agent-title')?.value === 'Focus timer'`)
+			b.run(chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise))
+			b.capture("timer", width)
+			b.eval(`window.titleField = document.querySelector('#agent-title'); window.brief = document.querySelector('#agent-description')`)
+			b.check(`brief.value.includes('25 minutes') && document.querySelector('[data-starter=timer]').ariaPressed === 'true'`)
+			b.eval(`titleField.value = 'Writing'; brief.value = 'Give me 40 minutes'`)
+			b.run(chromedp.Click(chromedp.CSS("[data-starter=expenses]")))
+			b.check(`titleField.value === 'Expense log' && brief.value.includes('bar chart') && location.search === '?template=expenses'`)
+			b.run(chromedp.Click(chromedp.CSS(".own-idea")))
+			b.check(`!brief.value && !titleField.value && document.activeElement === brief`)
+			b.eval(`brief.value = 'My own draft'`)
+			b.run(chromedp.Click(chromedp.CSS("[data-starter=checklist]")))
+			b.check(`titleField.value === 'Checklist' && brief.value.includes('tasks')`)
+			b.run(chromedp.Click(chromedp.CSS("[data-starter=timer]")))
+			b.check(`titleField.value === 'Writing' && brief.value === 'Give me 40 minutes'`)
+			b.run(chromedp.Click(chromedp.CSS(".own-idea")))
+			b.check(`brief.value === 'My own draft' && !location.search && !sessionStorage.getItem('exhibit:modify-build-brief')`)
+			b.run(chromedp.Navigate(app.URL+"/new?template=unknown"), chromedp.WaitVisible(chromedp.CSS("#agent-description")))
+			b.check(`!document.querySelector('#agent-description').value && !document.querySelector('.starter[aria-pressed=true]')`)
+		})
+	}
+	owned, err := ro.cfg.Store.HasOwnedArtifacts(t.Context(), defaultOwnerID)
+	require.NoError(t, err)
+	require.False(t, owned)
+}

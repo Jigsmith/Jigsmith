@@ -283,10 +283,6 @@
     "message": "Applying…",
     "description": "On the page for adding a tool. Status while allowed sites are saved."
   },
-  "new.buildingWithTheAgentIsNot": {
-    "message": "Building with the agent is not available here. Use Paste HTML or From URL instead.",
-    "description": "On the page for adding a tool. Error when the agent is not installed."
-  },
   "new.bytes": {
     "message": "{value} B",
     "description": "On the page for adding a tool. A file size in bytes. {value} is a number."

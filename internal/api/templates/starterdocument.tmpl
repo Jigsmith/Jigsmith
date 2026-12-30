@@ -1,0 +1,128 @@
+{{/* Self-contained artifacts for installations without AI. New carries the
+     serialized document as text. Only the artifact renderer runs it. */}}
+{{define "starterDocument"}}<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>
+:root{color-scheme:light dark;font:1rem/1.5 system-ui,sans-serif}
+body{max-width:32rem;margin:auto;padding:1rem;overflow-wrap:anywhere}
+button,input{box-sizing:border-box;font:inherit;min-width:0;min-height:44px;padding:.5rem .75rem;border:1px solid GrayText;border-radius:.5rem}
+button{cursor:pointer;background:CanvasText;color:Canvas}
+form,li,label{display:flex;gap:.75rem;align-items:center}
+form{flex-wrap:wrap}
+input,label,li span{flex:1}
+input[type=checkbox]{flex:none;width:1.4rem;margin:0}
+ul{list-style:none;padding:0}
+li{padding:.5rem 0;border-bottom:1px solid GrayText}
+li button{background:Canvas;color:CanvasText}
+label:has(:checked){text-decoration:line-through;color:GrayText}
+progress,meter{display:block;width:100%;height:1rem}
+output{display:block;text-align:center;font-size:clamp(3rem,18vw,6rem);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+{{if eq .Key "timer"}}
+<output role="timer" id="clock">25:00</output>
+<form>
+<button type="button" id="toggle">{{msg "templates.starters.start"}}</button>
+<button type="button" id="reset">{{msg "templates.starters.reset"}}</button>
+</form>
+<script>
+const clock = document.getElementById('clock');
+const toggle = document.getElementById('toggle');
+const duration = 25 * 60 * 1000;
+let remaining = duration;
+let end = 0;
+let interval;
+function display() {
+  const seconds = Math.ceil(remaining / 1000);
+  clock.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+function pause() {
+  clearInterval(interval);
+  end = 0;
+  toggle.textContent = {{msg "templates.starters.start"}};
+}
+function tick() {
+  remaining = Math.max(0, end - Date.now());
+  display();
+  if (!remaining) pause();
+}
+toggle.onclick = () => {
+  if (end) { tick(); pause(); return; }
+  end = Date.now() + (remaining || duration);
+  toggle.textContent = {{msg "templates.starters.pause"}};
+  interval = setInterval(tick, 200);
+  tick();
+};
+document.getElementById('reset').onclick = () => { pause(); remaining = duration; display(); };
+</script>
+{{else}}
+<form>
+<input required maxlength="120" name="item" aria-label="{{if eq .Key "checklist"}}{{msg "templates.starters.task"}}{{else}}{{msg "templates.starters.item"}}{{end}}" placeholder="{{if eq .Key "checklist"}}{{msg "templates.starters.task"}}{{else}}{{msg "templates.starters.item"}}{{end}}">
+{{if eq .Key "expenses"}}<input required type="number" name="amount" min="0.01" max="999999999" step="0.01" aria-label="{{msg "templates.starters.amount"}}" placeholder="{{msg "templates.starters.amount"}}">{{end}}
+<button>{{msg "templates.starters.add"}}</button>
+</form>
+{{if eq .Key "checklist"}}<progress value="0" aria-label="{{msg "templates.starters.progress"}}"></progress>
+{{else}}<p>{{msg "templates.starters.total"}} <strong aria-live="polite"></strong></p>{{end}}
+<ul></ul>
+<script>
+const form = document.querySelector('form');
+const items = JSON.parse(localStorage.getItem('items') || '[]');
+function save() {
+  localStorage.setItem('items', JSON.stringify(items));
+  render();
+}
+form.onsubmit = event => {
+  event.preventDefault();
+  const name = form.elements.namedItem("item").value.trim();
+  if (!name) return;
+  items.push({name, {{if eq .Key "checklist"}}done: false{{else}}amount: Math.round(form.elements.amount.valueAsNumber * 100){{end}} });
+  form.reset();
+  form.elements.namedItem("item").focus();
+  save();
+};
+function render() {
+  const list = document.querySelector('ul');
+  list.replaceChildren();
+  {{if eq .Key "checklist"}}
+  document.querySelector('progress').value = items.filter(item => item.done).length / (items.length || 1);
+  {{else}}
+  const total = items.reduce((sum, item) => sum + item.amount, 0);
+  const format = cents => (cents / 100).toLocaleString(document.documentElement.lang, {minimumFractionDigits:2, maximumFractionDigits:2});
+  document.querySelector('strong').textContent = format(total);
+  {{end}}
+  items.forEach((item, index) => {
+    const row = document.createElement('li');
+    {{if eq .Key "checklist"}}
+    const label = document.createElement('label');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = item.done;
+    check.onchange = () => { item.done = check.checked; save(); list.children[index].querySelector('input').focus(); };
+    label.append(check, item.name);
+    {{else}}
+    const label = document.createElement('span');
+    const bar = document.createElement('meter');
+    bar.max = total;
+    bar.value = item.amount;
+    label.append(item.name, bar);
+    {{end}}
+    const remove = document.createElement('button');
+    remove.textContent = {{msg "templates.starters.remove"}};
+    remove.onclick = () => { items.splice(index, 1); save(); form.elements.namedItem("item").focus(); };
+    row.append(label, {{if eq .Key "expenses"}}format(item.amount), {{end}}remove);
+    list.append(row);
+  });
+}
+render();
+</script>
+{{end}}
+</main>
+</body>
+</html>{{end}}

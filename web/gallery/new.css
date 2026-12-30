@@ -9,26 +9,30 @@
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 
-/* --- lede -------------------------------------------------------------- */
-/* The page states its premise before offering controls: three routes, one
- * outcome. The measure is capped so the line doesn't run the panel's width. */
 .lede h2{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em}
-.lede p{font-size:0.875rem;color:var(--color-muted);margin-top:7px;line-height:1.55;max-width:620px}
 
-/* --- route tiles ------------------------------------------------------- */
-/* Three modes share the chooser; switching keeps each working copy intact.
- * Desktop keeps the explanatory cards, while phones show one note below. */
-.routes{--route-tint:var(--color-accent-tint);display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-5);margin:26px 0 var(--space-8)}
-.route{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3);padding:var(--space-6);border:1px solid var(--color-hairline);border-radius:var(--radius-lg);background:var(--color-panel);color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+/* Give the builder the first and widest position. Imports remain one tap away. */
+.routes{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;margin:20px 0}
+.route{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 12px;padding:14px 16px;min-width:0;min-height:44px;border:1px solid var(--color-card-border);border-radius:var(--radius-md);background:transparent;color:var(--color-ink);font:inherit;text-align:left;cursor:pointer}
 .route-label-compact,.route-description{display:none}
 .route:focus-visible{outline:2px solid var(--color-ink);outline-offset:4px}
-.route:hover{border-color:var(--color-border)}
-/* A persistent tint and inset ring distinguish the selected method from focus. */
-.route.is-selected{border-color:var(--brand-blue);background:var(--color-accent-tint);box-shadow:inset 0 0 0 1px var(--brand-blue)}
-.route-icon{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:var(--radius-md);background:var(--color-ground);color:var(--color-label);font-size:1.1875rem}
-.route.is-selected .route-icon{background:var(--route-tint);color:var(--brand-blue)}
-.route b{font-size:0.875rem;font-weight:600}
-.route-note{font-size:0.78125rem;color:var(--color-muted);line-height:1.5}
+.route:hover{border-color:var(--color-accent)}
+.route.is-selected{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-on-accent)}
+.route-icon{grid-row:span 2;display:flex;font-size:1.375rem}
+.route b{font-size:.9375rem;font-weight:600}
+.route-note{font-size:.8125rem;line-height:1.45;color:var(--color-muted)}
+.route.is-selected .route-note{color:inherit}
+.starter-picker{margin-bottom:20px}
+.starter-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-top:-12px;overflow-wrap:anywhere}
+.starter-heading .ingest-label{margin:0}
+.own-idea{min-height:44px;border:0;background:none;color:var(--color-link);font:500 .875rem var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.starter-picker .starter{flex-direction:row;justify-content:center;gap:10px;padding:10px 6px;font-size:.875rem}
+.starter-picker .starter[aria-pressed=false]:not(:hover){box-shadow:none}
+.starter-picker .starter-art{width:50px;height:40px;font-size:9px}
+@media(max-width:767px){
+  .starter-picker .starter{flex-direction:column;gap:6px;padding:8px 3px}
+  .route{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px 6px}
+}
 
 /* --- panels ------------------------------------------------------------ */
 /* .card carries the surface (components.css); this adds the field rhythm.
@@ -41,8 +45,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 /* The brief's description is prose, not source: it opts out of the monospace
  * code box the ingest textarea rules below establish. An id beats those
  * selectors everywhere, the phone-height override included. */
-#agent-description{height:132px;font-family:inherit;font-size:var(--field-font-size);line-height:1.55}
+#agent-description{height:118px;min-height:5lh;font-family:inherit;font-size:var(--field-font-size);line-height:1.55}
+@supports (field-sizing:content){
+  #agent-description{height:auto;min-height:max(118px,5lh);max-height:18lh;field-sizing:content}
+}
 .ingest-field{margin-bottom:var(--space-6)}
+#template-summary{color:var(--color-ink-mid);line-height:1.5}
 .ingest-field[hidden]{display:none}
 /* Sentence-case captions share the form hierarchy used by sibling pages. */
 .ingest-label{display:block;font-size:var(--text-label);font-weight:600;letter-spacing:0;text-transform:none;color:var(--color-label);margin-bottom:var(--space-2)}
@@ -90,13 +98,15 @@ a.btn{text-decoration:none}
 @media (max-width:640px){
   main{padding:var(--page-top) var(--page-gutter);padding-bottom:max(var(--page-top),env(safe-area-inset-bottom))}
   .lede h2{font-size:var(--page-title-size)}
-  .routes{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);margin:var(--space-6) 0 var(--space-3)}
+  .routes{grid-template-columns:1.4fr 1fr 1fr;gap:var(--space-2);margin:var(--space-6) 0 var(--space-3)}
   .route{min-width:0;min-height:44px;padding:10px 6px;align-items:center;justify-content:center;text-align:center}
   .route b{font-size:.875rem;overflow-wrap:anywhere}
   .route-icon,.route-label-wide,.route-note{display:none}
   .route-label-compact{display:inline}
   .route-description{display:block;margin-bottom:var(--space-5);font-size:.875rem;line-height:1.5;color:var(--color-ink-mid);overflow-wrap:anywhere}
   .ingest-panel{padding:14px}
+  .starter-picker,.ingest-field{margin-bottom:14px}
+  .ingest-foot{margin-top:14px;padding-top:14px}
   .ingest-panel textarea,.ingest-panel .cm-editor{height:240px}
   .ingest-foot{flex-direction:column;align-items:stretch}
   .ingest-foot .spacer{display:none}

@@ -10,7 +10,8 @@ import (
 )
 
 var starredGallery = galleryDefinition{
-	ID: "starred-gallery", Title: messages.Text(messages.EnglishUS, "server.api.starredgallery.title"), PagePath: "/", FragmentPath: "/partials/gallery-grid",
+	OfferCreation: true,
+	ID:            "starred-gallery", Title: messages.Text(messages.EnglishUS, "server.api.starredgallery.title"), PagePath: "/", FragmentPath: "/partials/gallery-grid",
 	NoFilters: true, HideSearch: true, Select: selectStarred,
 	Empty: galleryEmptyState{Icon: "ph-star", Message: messages.Text(messages.EnglishUS, "server.api.starredgallery.empty"), Hint: messages.Text(messages.EnglishUS, "server.api.starredgallery.emptyHint"), ActionURL: "/search", ActionLabel: messages.Text(messages.EnglishUS, "server.api.starredgallery.browse")},
 }

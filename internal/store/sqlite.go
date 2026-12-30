@@ -396,6 +396,12 @@ func hasIndexableChar(token string) bool {
 	return false
 }
 
+func (s *SQLiteStore) HasOwnedArtifacts(ctx context.Context, ownerID int64) (bool, error) {
+	var exists bool
+	err := s.reads.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artifacts WHERE owner_id = ?)", ownerID).Scan(&exists)
+	return exists, err
+}
+
 func (s *SQLiteStore) ListArtifacts(ctx context.Context, opts ListOptions) ([]*Artifact, error) {
 	query, args := listArtifactsQuery(opts)
 

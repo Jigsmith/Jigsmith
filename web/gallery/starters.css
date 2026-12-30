@@ -1,0 +1,26 @@
+/* The same three miniature artifacts link to New and select a draft there. */
+.starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,2vw,14px);width:100%}
+.starter{display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;padding:16px 8px;border:1px solid var(--color-card-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);background:var(--color-panel);color:var(--color-ink);font:600 .9375rem/1.35 var(--font-sans);overflow-wrap:anywhere;cursor:pointer}
+.starter:hover{border-color:var(--color-accent);box-shadow:var(--shadow-card-hover)}
+.starter:focus-visible,.own-idea:focus-visible{outline:2px solid var(--color-ink);outline-offset:3px}
+.starter[aria-pressed=true]{border-color:var(--color-accent);box-shadow:inset 0 0 0 1px var(--color-accent);background:var(--color-accent-tint)}
+.starter-art{display:grid;place-items:center;flex-shrink:0;width:100%;max-width:100px;height:72px;border-radius:var(--radius-md);font-size:16px}
+.starter-checklist{color:var(--color-success);background:var(--color-success-tint)}
+.starter-tasks{display:grid;grid-template-columns:auto 1fr;gap:.27em .4em;align-items:center;width:72%}
+.starter-tasks span{height:.25em;border-radius:1em;background:currentColor}
+.starter-tasks span:nth-child(4){width:70%}
+.starter-tasks span:last-child{opacity:.45}
+.starter-timer{color:var(--color-warn-ink);background:var(--color-warn-tint)}
+.starter-timer i{font-size:3.5em}
+.starter-expenses{color:var(--color-info-ink);background:var(--color-info-tint)}
+.starter-bars{display:flex;align-items:flex-end;gap:.3em;height:60%;width:68%}
+.starter-bars span{flex:1;border-radius:2px 2px 0 0;background:currentColor;height:35%;opacity:.55}
+.starter-bars span:nth-child(2){height:70%}
+.starter-bars span:nth-child(3){height:48%}
+.starter-bars span:nth-child(4){height:100%;opacity:1}
+.starter-bars span:last-child{height:78%}
+@media(max-width:640px){
+  .starter{padding:10px 5px;gap:8px;font-size:.875rem;text-wrap:balance}
+  .starter-art{height:56px;max-width:76px;font-size:13px}
+}
+@media(forced-colors:active){.starter[aria-pressed=true]{border:3px double Highlight}}
