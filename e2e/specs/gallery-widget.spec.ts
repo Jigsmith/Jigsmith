@@ -1388,6 +1388,30 @@ for (const { destination, loginFirst } of [
     });
 }
 
+test('a failed live frame stays hidden after a saved picture leaves', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = finishedGlance(`<p>Balance</p><script>
+      if (localStorage.getItem('fail')) throw new Error('Balance unavailable');
+    </script>`);
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    await page.goto('/search');
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'fail', value: 'true' } })).status()).toBe(204);
+    await recordPreviousPictures(page);
+    const pending = Promise.withResolvers<Route>();
+    await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+    await page.reload({ waitUntil: 'commit' });
+    const request = await pending.promise;
+    await expect.poll(() => previousPixel(well)).toBeDefined();
+    await request.continue();
+    await expect(well).toHaveClass(/widget-failed/);
+    await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+    await expect(well.locator('.card-widget-monogram')).toBeVisible();
+    await expect(well.locator('iframe')).toHaveCSS('display', 'none');
+  });
+
 test('a slow live render cannot leave stale values on screen', { tag: '@picture' },
   async ({ page, glance }) => {
     const well = await glance(finishedGlance('<p>Balance</p>'));
