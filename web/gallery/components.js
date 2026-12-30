@@ -188,7 +188,6 @@
     function mount(template) {
       if (!template.isConnected) return;
       template.content.firstElementChild.loading = 'eager';
-      template.parentNode.classList.add('has-frame');
       template.replaceWith(template.content);
     }
     // Give a saved picture a short head start. Starting every iframe first
@@ -197,13 +196,17 @@
     var waiting = [];
     visible.forEach(function(template) {
       var well = template.parentNode;
+      // Avoid painting (and then hiding) the fallback under each picture.
+      well.classList.add('has-frame');
       if (event.detail && well.dataset.pictureKey) {
         waiting.push({ template: template, well: well, frame: template.content.firstElementChild });
       } else mount(template);
     });
     if (waiting.length) {
       var start = function() { waiting.forEach(function(item) { mount(item.template); }); };
-      var timer = setTimeout(start, 140);
+      // Only a stalled lookup or a suspended paint needs this backstop.
+      // Misses mount immediately and hits start after their first paint.
+      var timer = setTimeout(start, 240);
       event.detail.then(function(module) { return module?.firstScreen(waiting, mount); })
         .catch(function() {}).finally(function() { clearTimeout(timer); start(); });
     }

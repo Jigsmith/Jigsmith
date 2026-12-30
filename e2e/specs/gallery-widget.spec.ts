@@ -1804,18 +1804,17 @@ async function showSavedPictures(page: Page, wells: Locator[]) {
   // A fast render can correctly beat the disk read. Hold it until we
   // have observed the pixels this test needs, then let it take over.
   const release = Promise.withResolvers<void>();
-  const hold = async (route: Route) => {
+  await page.route('**/w/**', async route => {
     await release.promise;
     await route.continue();
-  };
-  await page.route('**/w/**', hold);
+  });
   try {
     await page.reload({ waitUntil: 'commit' });
     for (const well of wells) await expect.poll(() => previousPixel(well)).toBeDefined();
   } finally {
     release.resolve();
-    await page.unroute('**/w/**', hold);
   }
+  await page.waitForLoadState('load');
   for (const well of wells) {
     await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
