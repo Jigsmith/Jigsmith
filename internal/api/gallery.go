@@ -1264,11 +1264,12 @@ func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
 	if v.Wrapped {
 		return v
 	}
-	v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)
 	if urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
+		v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)
 		v.Image = true
 		v.URL = urls.widgetImage(a.ID) + "&preview=" + v.PreviewID
 	} else {
+		v.PreviewID = render.GalleryPlaceholderID(urls.signer, a, urls.viewerID, urls.anonymous)
 		v.URL += "&preview=1"
 	}
 	return v

@@ -110,7 +110,9 @@ func (rd *Renderer) ServeWidgetImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	image, ok := widgetImage(body)
+	image, ok := widgetImageForLook(body, func() string {
+		return rd.sourceThemes.Look(r.Context(), rd.cfg.Store, rd.cfg.Blob, a)
+	})
 	if !ok {
 		// A save between listing and loading can change the required sandbox.
 		w.WriteHeader(http.StatusNotAcceptable)
@@ -131,9 +133,11 @@ var imageDoctype = regexp.MustCompile(`(?i)^\s*<!doctype\s+html\s*>`)
 // inside foreignObject at the card's actual width and height. Unsupported
 // markup goes through the normal widget document without stripping features.
 func widgetImage(body []byte) ([]byte, bool) {
-	// Portable themes require the live renderer to materialize the owner's
-	// current stylesheet, including when the viewer is a recipient.
-	if len(body) > maxWidgetImageBytes || portableui.SupportsThemes(string(body)) {
+	return widgetImageForLook(body, func() string { return portableui.LookFolio })
+}
+
+func widgetImageForLook(body []byte, look func() string) ([]byte, bool) {
+	if len(body) > maxWidgetImageBytes {
 		return nil, false
 	}
 	// A browser consumes the leading UTF-8 signature before HTML parsing.
@@ -152,6 +156,15 @@ func widgetImage(body []byte) ([]byte, bool) {
 	}
 	var out bytes.Buffer
 	out.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">`)
+	// Only the renderer supplies this layer. Do not exempt any author style
+	// from the normal SVG checks, even if it claims to be a theme.
+	if css := portableui.WidgetImageStyles(string(body), look); css != "" {
+		out.WriteString("<style>")
+		if xml.EscapeText(&out, []byte(css)) != nil {
+			return nil, false
+		}
+		out.WriteString("</style>")
+	}
 	// A frame whose scheme differs from the gallery gets an opaque canvas.
 	// Keep the backing outside the author's markup, backgrounds and stacking
 	// contexts. The adaptive scheme always matches the host.

@@ -268,7 +268,7 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
 /* Gallery wells have a fixed height and never size to their contents.
  * Loading one preview need not invalidate the layout of the other cards. */
 .card-widget[data-gallery-widget]{contain:strict}
-.card-widget-image,.card-widget-frame,.card-widget-snapshot,.card-widget-previous{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
+.card-widget-image,.card-widget-frame,.card-widget-previous{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
 /* Keep the themed panel visible through the browser's blank first paint.
  * Opacity lets lazy loading, intersection and the guest's animation frame
  * run normally while we wait for its ready message. */

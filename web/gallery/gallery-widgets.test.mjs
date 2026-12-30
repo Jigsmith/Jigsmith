@@ -348,7 +348,7 @@ test("a picture belongs to one server key and cannot re-enter a refreshed galler
   assert.equal(takePreview(card("other")), undefined);
   assert.equal(takePreview(card("")), undefined);
   const renamed = card("first");
-  renamed.node.title = "Renamed";
+  renamed.node.alt = "Renamed";
   assert.equal(takePreview(renamed), original.node);
   assert.equal(original.node.alt, "Renamed");
   assert.equal(takePreview(renamed), undefined, "a picture has only one mount");
@@ -364,21 +364,11 @@ test("a picture belongs to one server key and cannot re-enter a refreshed galler
   assert.equal(keepPreview(pending), false);
 });
 
-test("detached pictures are bounded by both card count and bitmap area", async () => {
+test("only static images can be reused and their count is bounded", async () => {
   const { card, keepPreview, takePreview } = await loadPictures();
   for (let i = 0; i < 257; i++) keepPreview(card(String(i)));
   assert.equal(takePreview(card("0")), undefined);
   assert.ok(takePreview(card("1")));
-  for (let i = 0; i < 17; i++) {
-    const bitmap = card("bitmap-" + i, "CANVAS");
-    Object.assign(bitmap.node, {
-      width: 1024, height: 1024, dataset: { viewport: "280/130/1/false/false" }, setAttribute() {},
-    });
-    keepPreview(bitmap);
-  }
-  assert.equal(takePreview(card("bitmap-0")), undefined);
-  assert.ok(takePreview(card("bitmap-1")));
-  const resized = card("bitmap-2");
-  resized.well.clientWidth++;
-  assert.equal(takePreview(resized), undefined);
+  assert.equal(keepPreview(card("bitmap", "CANVAS")), false);
+  assert.equal(takePreview(card("2", "IFRAME")), undefined);
 });

@@ -2,7 +2,7 @@
 // asks once, after the health check and the author's completion signal.
 // Only a finished bitmap crosses the channel. Failure leaves the original
 // sandbox in place.
-function galleryPreview(appOrigin, id) {
+function galleryPreview(appOrigin, id, waitForGlance) {
   if (parent !== top || parent === window) return;
   // A closed shadow tree cannot be discovered from its host after creation.
   // Remember only that one was attached. Its fallback text may be obsolete.
@@ -17,12 +17,15 @@ function galleryPreview(appOrigin, id) {
     });
   }
 
-  // A healthy document may still be showing a loading indicator. Only
-  // the author knows when the value or its empty state has finished drawing.
-  document.addEventListener('jigsmith:glance-ready', () => {
+  // Authors with asynchronous work can identify their first complete draw.
+  // Older glances get a best-effort picture after load. A picture is only a
+  // brief placeholder on the next visit, never a replacement for this frame.
+  function ready() {
     addEventListener('message', receive);
     parent.postMessage({ __avWidget: true, status: 'picture' }, appOrigin);
-  }, { once: true });
+  }
+  if (waitForGlance) document.addEventListener('jigsmith:glance-ready', ready, { once: true });
+  else addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(ready)), { once: true });
   function receive(event) {
     if (event.source !== parent || event.origin !== appOrigin ||
         event.data !== 'jigsmith:glance' || !event.ports.length) return;
@@ -46,6 +49,10 @@ function galleryPreview(appOrigin, id) {
   // in a different document can change :root, inheritance and media queries.
   function collectProperties(rules, byElement) {
     for (const rule of rules) {
+      if (window.CSSLayerBlockRule && rule instanceof CSSLayerBlockRule) {
+        if (!collectProperties(rule.cssRules, byElement)) return false;
+        continue;
+      }
       if (rule instanceof CSSMediaRule) {
         if (matchMedia(rule.conditionText).matches && !collectProperties(rule.cssRules, byElement)) return false;
         continue;
@@ -75,7 +82,7 @@ function galleryPreview(appOrigin, id) {
     if (styles.display !== 'block' && (el !== document.body || !['flex', 'grid'].includes(styles.display))) return false;
     const simple = new Set(['box-sizing', 'color', 'color-scheme', 'display', 'height', 'width', 'position',
       'line-height', 'letter-spacing', 'white-space', 'white-space-collapse', 'text-wrap-mode', 'text-align',
-      'text-transform', '-webkit-font-smoothing']);
+      'text-transform', '-webkit-font-smoothing', 'text-size-adjust', '-webkit-text-size-adjust']);
     for (const property of properties) {
       if (property.startsWith('--') || /^(background|font|margin|padding|overflow)-/.test(property)) continue;
       if (!simple.has(property)) return false;
@@ -114,6 +121,14 @@ function galleryPreview(appOrigin, id) {
       if (styles.position === 'fixed' || styles.position === 'sticky' ||
           (styles.containerType && styles.containerType !== 'normal')) return;
       for (const name of properties) {
+        // Preserve a rotated icon using its laid-out matrix. Translations
+        // can depend on a box that changes during the second layout.
+        if (name === 'transform' && styles.transform !== 'none') {
+          const matrix = new DOMMatrixReadOnly(styles.transform);
+          if (!matrix.is2D || matrix.e || matrix.f) return;
+          target.transform = styles.transform;
+          continue;
+        }
         if (/^(?:-webkit-)?(?:transform|translate|rotate|scale|perspective|offset-path|zoom|content-visibility)$/.test(name)) return;
       }
       // Drawing a local SVG can omit shadows or scale their offsets
@@ -149,7 +164,7 @@ function galleryPreview(appOrigin, id) {
     const html = doc.importNode(document.documentElement, true);
     const copies = [html, ...html.querySelectorAll('body, body *')];
     let i = 0;
-    for (const [el, { properties, clamp }] of byElement) {
+    for (const [el, { properties, clamp, transform }] of byElement) {
       const styles = getComputedStyle(el);
       const copy = copies[i++];
       // Unitless line heights are inherited as ratios. Sizes in vw/vh can
@@ -176,6 +191,7 @@ function galleryPreview(appOrigin, id) {
       for (const property of properties) {
         copy.style.setProperty(property, styles.getPropertyValue(property));
       }
+      if (transform) copy.style.transform = transform;
       if (clamp) {
         // WebKit serializes the property as "line-clamp: 2 -webkit-legacy",
         // which its image parser does not apply. Keep the original syntax.
@@ -198,7 +214,7 @@ function galleryPreview(appOrigin, id) {
         document.fonts?.size || document.getAnimations().length ||
         // Metadata can determine the canvas and ink even while the root's
         // computed color-scheme still reports normal.
-        document.querySelector('meta[name="color-scheme" i], [popover], [is]') ||
+        document.querySelector('meta[name="color-scheme" i]:not([content="light dark" i]), [popover], [is]') ||
         matchMedia('(forced-colors: active)').matches) return;
     const elements = document.querySelectorAll('*');
     if (elements.length > 512) return;

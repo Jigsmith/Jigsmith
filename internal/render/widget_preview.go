@@ -24,11 +24,24 @@ func GalleryPreviewID(signer *rendertoken.Signer, a *store.Artifact, viewer int6
 	return signer.GalleryPreviewID(string(revision), viewer)
 }
 
-// Only opt-in glances need the helper. The HTML parser consumes declarative
-// shadow roots before the helper can inspect the tree. Keep those documents
-// and scripts that parse new declarative roots in their original frame.
+// GalleryPlaceholderID scopes temporary pixels to the data the viewer may
+// read. Unlike a reusable static image, a placeholder can span ordinary
+// edits: every display starts a fresh sandbox with current credentials.
+func GalleryPlaceholderID(signer *rendertoken.Signer, a *store.Artifact, viewer int64, anonymous bool) string {
+	if anonymous {
+		viewer = 0
+	}
+	scope, _ := json.Marshal([]any{
+		"placeholder", a.ID, a.OwnerID, a.ShareStateMode, anonymous,
+		a.NetworkAllowlist, a.NetworkUnrestricted,
+	})
+	return signer.GalleryPreviewID(string(scope), viewer)
+}
+
+// The parser consumes declarative shadow roots before the helper can
+// inspect the tree. Skip them and scripts that parse new declarative roots.
 func supportsGalleryCapture(body string) bool {
-	if len(body) > maxWidgetImageBytes || !strings.Contains(body, "jigsmith:glance-ready") {
+	if len(body) > maxWidgetImageBytes || !imageDoctype.MatchString(strings.TrimPrefix(body, "\ufeff")) {
 		return false
 	}
 	lower := strings.ToLower(body)

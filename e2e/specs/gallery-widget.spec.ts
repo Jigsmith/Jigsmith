@@ -594,7 +594,7 @@ test('a frame can recover after a failed or canceled credential refresh', async 
   await expect(page).toHaveURL(/\/auth\/login\?/);
 });
 
-test('a scripted glance keeps its first saved values until a pull to refresh', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
+test('a scripted glance stays live and rechecks saved values after scrolling, filtering and pulling', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
   const { id } = await artifacts.create('<p>Account</p>', 'Account');
   const state = async (value: string) => {
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'balance', value } })).status()).toBe(204);
@@ -615,44 +615,32 @@ test('a scripted glance keeps its first saved values until a pull to refresh', {
   await page.goto('/search?q=Acc');
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
   const well = card.locator('.card-widget');
-  const picture = well.getByRole('img', { name: 'Account glance' });
-  const color = () => picture.evaluate((c: HTMLCanvasElement) =>
-    [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
-  await expect(picture).toBeVisible();
-  await expect(well.locator('iframe')).toHaveCount(0);
-  await expect(well).not.toContainText('Balance 12');
-  await expect(picture).toHaveCSS('pointer-events', 'none');
-  expect(await color()).toEqual([181, 48, 48, 255]);
+  const frame = well.locator('iframe.widget-ready');
+  const heading = frame.contentFrame().getByRole('heading');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(heading).toHaveText('Balance 12');
+  await expect.poll(() => storedPicture(well)).toBeTruthy();
+  await expect(well.locator('canvas')).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Read glance for Account' })).toHaveCount(0);
   await state('34');
-  const container = await well.elementHandle();
   await scrollAway(well);
   const recheck = page.waitForResponse(res => res.url().endsWith(`/artifacts/${id}/widget/open`));
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await recheck).status()).toBe(200);
-  expect(await color()).toEqual([181, 48, 48, 255]);
-  expect(await well.evaluate((current, first) => current === first, container)).toBe(true);
+  await expect(heading).toHaveText('Balance 34');
   const query = page.locator('[data-gallery-query]');
   await query.fill('no match');
   await expect(card).toHaveCount(0);
+  await state('56');
   await query.fill('Account');
-  await expect(card).toBeVisible();
-  expect(await color()).toEqual([181, 48, 48, 255]);
-  expect(renders).toBe(1);
-
+  await expect(heading).toHaveText('Balance 56');
+  expect(renders).toBe(3);
+  await state('78');
   await pullToRefresh(phoneTouch);
-  await expect.poll(color).toEqual([22, 128, 68, 255]);
-  expect(renders).toBe(2);
+  await expect(heading).toHaveText('Balance 78');
+  expect(renders).toBe(4);
   await expect(query).toHaveValue('Account');
   await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
-  const read = card.getByRole('button', { name: 'Read glance for Account' });
-  await read.focus();
-  await page.keyboard.press('Enter');
-  const frame = well.locator('iframe.widget-ready');
-  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
-  await expect(frame.contentFrame().getByRole('heading', { name: 'Balance 34' })).toBeVisible();
-  await expect(well).toBeFocused();
-  await expect(read).toHaveCount(0);
-  await expect(picture).toHaveCount(0);
 });
 
 async function storedPicture(well: Locator, alter?: 'date' | 'ciphertext') {
@@ -697,6 +685,77 @@ async function setListingTime(page: Page, time: number, delayed = 0) {
   }, { time, delayed });
 }
 
+test('a portable static glance paints the same themed artwork as a frame', async ({ page, glancePair }) => {
+  const { preview, reference } = await glancePair(`<!doctype html><style>html{color-scheme:light dark}
+    .ex-widget{background:var(--ex-ink);color:var(--ex-surface)}</style>
+    <main class="jigsmith-ui-v1"><div class="ex-widget"><strong class="ex-widget-figure">42</strong></div></main>`);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/search');
+    await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    await expect(preview.locator('iframe')).toHaveCount(0);
+    await expect(reference.locator('iframe.widget-ready')).toBeVisible();
+    const image = await sampleCanvas(preview);
+    const frame = await sampleCanvas(reference);
+    expect(frame.ink).toBeGreaterThan(50);
+    expect(Math.abs(image.background - frame.background)).toBeLessThan(5);
+    expect(Math.abs(image.ink / frame.ink - 1)).toBeLessThan(0.15);
+  }
+});
+
+test('a themed placeholder survives edits and yields to the live updated frame', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const { id } = await artifacts.create('<p>Water</p>', 'Water');
+    const save = async (value: number, legacy: boolean) => {
+      const body = `<!doctype html><meta name="color-scheme" content="light dark"><style>
+        html{color-scheme: light dark} .drop{transform:rotate(45deg);display:inline-block}
+        .ex-widget{background:var(--ex-accent);color:var(--ex-on-accent)}
+        </style><main class="${legacy ? 'exhibit' : 'jigsmith'}-ui-v1">
+        <div class="ex-widget"><span class="ex-widget-figure"><i class="drop">◆</i> <b></b></span>
+        <span class="ex-widget-label">Cups today</span></div></main>
+        <script>
+          const total = document.querySelector('b');
+          total.textContent = '${value}';
+          ${legacy ? '' : "document.dispatchEvent(new Event('jigsmith:glance-ready'));"}
+          addEventListener('next-cup', () => total.textContent = String(Number(total.textContent) + 1));
+        </script>`;
+      expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+    };
+    const look = async (look: string) => expect((await api.put('/api/library/look', { data: { look } })).ok()).toBeTruthy();
+    const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    const frame = well.locator('iframe.widget-ready');
+    const total = frame.contentFrame().locator('b');
+    await page.emulateMedia({ colorScheme: 'light' });
+    try {
+      await look('folio');
+      await save(2, true);
+      await page.goto('/search');
+      await expect(total).toHaveText('2');
+      await expect.poll(() => storedPicture(well)).toBeTruthy();
+      const old = (await storedPicture(well))!;
+      await save(4, false);
+      await look('studio');
+      const pending = Promise.withResolvers<Route>();
+      await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+      await page.reload({ waitUntil: 'commit' });
+      const route = await pending.promise;
+      const previous = well.locator('.card-widget-previous');
+      await expect(previous).toBeVisible();
+      expect(await previous.evaluate((c: HTMLCanvasElement) =>
+        [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data])).toEqual([122, 77, 13, 255]);
+      await route.continue();
+      await expect(total).toHaveText('4');
+      await expect(previous).toHaveCount(0);
+      await expect(frame.contentFrame().locator('.ex-widget')).toHaveCSS('background-color', 'rgb(36, 86, 214)');
+      await expect.poll(async () => (await storedPicture(well))?.iv || old.iv).not.toEqual(old.iv);
+      await total.evaluate(() => window.dispatchEvent(new Event('next-cup')));
+      await expect(total).toHaveText('5');
+      await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+    } finally {
+      await look('');
+    }
+  });
+
 test('encrypted gallery pictures paint the last visit while the sandbox refreshes', { tag: '@picture' },
   async ({ page, api, artifacts, phoneTouch }) => {
     const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
@@ -709,7 +768,7 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
     await set('old');
     const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
     const previous = well.locator('.card-widget-previous');
-    const fresh = well.locator('.card-widget-snapshot');
+    const fresh = well.locator('iframe.widget-ready');
     const pixel = (canvas: Locator) => canvas.evaluate((c: HTMLCanvasElement) =>
       [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
     await page.goto('/search');
@@ -728,7 +787,7 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
       return pending;
     };
     const reload = await hold();
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'commit' });
     const render = await reload.promise;
     await expect(previous).toBeVisible();
     expect(await pixel(previous)).toEqual([181, 48, 48, 255]);
@@ -737,7 +796,7 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
     await render.continue();
     await expect(fresh).toBeVisible();
     await expect(previous).toHaveCount(0);
-    expect(await pixel(fresh)).toEqual([22, 128, 68, 255]);
+    await expect(fresh.contentFrame().locator('body')).toHaveCSS('background-color', 'rgb(22, 128, 68)');
     await expect.poll(async () => (await storedPicture(well))?.iv || old.iv).not.toEqual(old.iv);
     const pull = await hold();
     await pullToRefresh(phoneTouch);
@@ -765,7 +824,7 @@ test('expired or altered gallery pictures cannot cover a fresh frame', { tag: '@
       }).observe(document, { childList: true, subtree: true });
     });
     await page.goto('/search');
-    const picture = well.locator('.card-widget-snapshot');
+    const picture = well.locator('iframe.widget-ready');
     await expect(picture).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     for (const change of ['ciphertext', 'date', 'size', 'week'] as const) {
@@ -790,7 +849,7 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     });
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const session = await page.locator('html').getAttribute('data-picture-session');
     expect(session).toBeTruthy();
@@ -799,7 +858,7 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     const checks: string[] = [];
     page.on('request', r => { if (r.url().endsWith('/gallery/session')) checks.push(r.method()); });
     await page.reload();
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     expect(checks).toEqual([]);
     const other = await context.newPage();
     await other.goto('/profile');
@@ -814,9 +873,9 @@ test('a new login and logout clear gallery pictures across tabs', { tag: '@pictu
     const check = Promise.withResolvers<Route>();
     await page.route('**/gallery/session', route => check.resolve(route), { times: 1 });
     await page.goto('/search', { waitUntil: 'domcontentloaded' });
-    await expect(well.locator('.card-widget-snapshot')).toBeAttached();
+    await expect(well.locator('iframe.widget-ready')).toBeAttached();
     await (await check.promise).continue();
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     expect(await page.locator('html').getAttribute('data-picture-session')).not.toBe(session);
     await other.close();
@@ -839,7 +898,7 @@ test('a browser without secure storage keeps the live gallery on every login', {
     await login(context);
     for (let i = 0; i < 2; i++) {
       await page.goto('/search');
-      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('iframe.widget-ready')).toBeVisible();
       await expect(page.locator('[data-picture-key]')).toHaveCount(0);
     }
     expect(checks).toEqual([]);
@@ -862,7 +921,7 @@ for (const denied of ['writes', 'access']) {
       }, denied);
       const well = await glance(finishedGlance('<h2>Private</h2>'));
       await page.goto('/search', { waitUntil: 'commit' });
-      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('iframe.widget-ready')).toBeVisible();
       const first = await page.locator('html').getAttribute('data-picture-session');
       expect(first).toBeTruthy();
       // A cookie event may start the check even before visibility returns.
@@ -879,7 +938,7 @@ for (const denied of ['writes', 'access']) {
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       resumed.resolve();
       await expect(page.locator('html')).toHaveAttribute('data-picture-session', next);
-      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('iframe.widget-ready')).toBeVisible();
       await expect(well.locator('.card-widget-previous')).toHaveCount(0);
       // No successful publication meant no acknowledgement on behalf of other tabs.
       expect((await context.cookies()).some(cookie => cookie.name === 'jigsmith_gallery_recheck')).toBe(true);
@@ -902,7 +961,7 @@ test('an unavailable session check retires the old gallery and falls back to a f
     });
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const first = await page.locator('html').getAttribute('data-picture-session');
     // Simulate a tab that missed the brief sign-in notification. The
@@ -922,7 +981,7 @@ test('an unavailable session check retires the old gallery and falls back to a f
     expect(next).toBeTruthy();
     expect(next).not.toBe(first);
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     expect(checks).toBe(2);
     expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
@@ -954,7 +1013,7 @@ test('an unavailable session check retires the old gallery and falls back to a f
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', next!);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', last!);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     await other.close();
   });
@@ -989,7 +1048,7 @@ for (const during of ['listing', 'check']) {
       expect(after).toBeTruthy();
       expect(after).not.toBe(before);
       await expect(page.locator('html')).toHaveAttribute('data-picture-session', after);
-      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('iframe.widget-ready')).toBeVisible();
       await expect(well.locator('.card-widget-previous')).toHaveCount(0);
       expect(listings).toBe(3);
       expect(await page.evaluate(() => history.state?.galleryLoginRetry)).toBeUndefined();
@@ -1021,7 +1080,7 @@ test('a stalled listing cannot unlock a previous login after the notice has disa
   async ({ page, context, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const first = await page.locator('html').getAttribute('data-picture-session');
     await page.goto('about:blank');
@@ -1045,14 +1104,14 @@ test('a stalled listing cannot unlock a previous login after the notice has disa
     await release();
     await visiting;
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
   });
 
 test('a returning gallery checks the login even after the notification expired', { tag: '@picture' },
   async ({ page, context, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     const first = await page.locator('html').getAttribute('data-picture-session');
     // A change to the hosted login hint only triggers a server check.
     // The server still confirms this browser has the same session.
@@ -1063,19 +1122,19 @@ test('a returning gallery checks the login even after the notification expired',
     });
     expect((await checked).status()).toBe(204);
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', first!);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     // Simulate a suspended tab missing the whole notification window.
     await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '__client_uat=1' }); });
     await login(context);
     await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
     // Check synchronously in the same task, before the server can answer.
-    const visibility = await well.locator('.card-widget-snapshot').evaluate(node => {
+    const visibility = await well.locator('iframe.widget-ready').evaluate(node => {
       document.dispatchEvent(new Event('visibilitychange'));
       return getComputedStyle(node).visibility;
     });
     expect(visibility).toBe('hidden');
     await expect(page.locator('html')).not.toHaveAttribute('data-picture-session', first!);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
   });
 
@@ -1110,7 +1169,7 @@ test('an older session check cannot consume a second login during the check', { 
     await releasePage();
     await visiting;
     await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await settings.close();
   });
 
@@ -1138,7 +1197,7 @@ test('a failed connection on return preserves the admitted gallery and retries o
   async ({ page, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    const picture = well.locator('.card-widget-snapshot');
+    const picture = well.locator('iframe.widget-ready');
     await expect(picture).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const original = await picture.elementHandle();
@@ -1160,7 +1219,7 @@ test('a hosted gallery renews an expired token on return without replacing its p
   async ({ page, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    const picture = well.locator('.card-widget-snapshot');
+    const picture = well.locator('iframe.widget-ready');
     await expect(picture).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const original = await picture.elementHandle();
@@ -1196,7 +1255,7 @@ test('a login going straight to the public render origin retires the old gallery
   async ({ page, context, glance }) => {
     const well = await glance(finishedGlance('<h2>Private</h2>'));
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const first = await page.locator('html').getAttribute('data-picture-session');
     const other = await context.newPage();
@@ -1208,7 +1267,7 @@ test('a login going straight to the public render origin retires the old gallery
     await page.bringToFront();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('jigsmith-gallery-pictures'))).not.toContain(first);
     await expect(page.locator('html')).not.toHaveAttribute('data-picture-session', first!);
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     await other.close();
   });
@@ -1223,7 +1282,7 @@ for (const { destination, loginFirst } of [
     async ({ page, context, glance }) => {
       const well = await glance(finishedGlance('<h2>Private</h2>'));
       await page.goto('/search');
-      await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(well.locator('iframe.widget-ready')).toBeVisible();
       await expect.poll(() => storedPicture(well)).toBeTruthy();
       const first = await page.locator('html').getAttribute('data-picture-session');
       expect(first).toBeTruthy();
@@ -1262,12 +1321,47 @@ for (const { destination, loginFirst } of [
       await resume();
       await visiting;
       await expect(late.locator('html')).toHaveAttribute('data-picture-session', next);
-      await expect(late.locator('.card-widget-snapshot')).toBeVisible();
+      await expect(late.locator('iframe.widget-ready')).toBeVisible();
       expect(await marker()).toBe(current);
       await late.close();
       await other.close();
     });
 }
+
+test('a slow live render cannot leave stale values on screen', { tag: '@picture' },
+  async ({ page, glance }) => {
+    const well = await glance(finishedGlance('<p>Balance</p>'));
+    await page.goto('/search');
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const pending = Promise.withResolvers<Route>();
+    await page.route('**/w/**', route => pending.resolve(route), { times: 1 });
+    await page.addInitScript(() => {
+      if (window !== top) return;
+      let shown: number;
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) shown = performance.now();
+          }
+          for (const node of record.removedNodes) {
+            if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
+              document.documentElement.dataset.pictureDuration = String(performance.now() - shown);
+            }
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload({ waitUntil: 'commit' });
+    const request = await pending.promise;
+    await expect(page.locator('html')).toHaveAttribute('data-picture-duration', /[0-9]/);
+    const duration = Number(await page.locator('html').getAttribute('data-picture-duration'));
+    // Allow for event loop scheduling while still detecting a return to the six-second timeout.
+    expect(duration).toBeGreaterThan(400);
+    expect(duration).toBeLessThan(1500);
+    await expect(well.locator('canvas')).toHaveCount(0);
+    await request.continue();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
+  });
 
 test('a previous picture yields to a healthy glance that no longer opts in', { tag: '@picture' },
   async ({ page, api, artifacts }) => {
@@ -1279,7 +1373,7 @@ test('a previous picture yields to a healthy glance that no longer opts in', { t
     expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
     const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
     await page.goto('/search');
-    await expect(well.locator('.card-widget-snapshot')).toBeVisible();
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const old = await storedPicture(well);
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'updated', value: 'yes' } })).status()).toBe(204);
@@ -1302,12 +1396,10 @@ test('Back from an artifact rechecks the gallery and updates the picture', { tag
     </script>`);
     expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
     const card = page.locator(`[data-href="/artifacts/${id}"]`);
-    const picture = card.locator('.card-widget-snapshot');
-    const sample = () => picture.evaluate((canvas: HTMLCanvasElement) =>
-      [...canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
+    const picture = card.locator('iframe.widget-ready');
+    const background = picture.contentFrame().locator('body');
     await page.goto('/search');
-    await expect(picture).toBeVisible();
-    expect(await sample()).toEqual([181, 48, 48, 255]);
+    await expect(background).toHaveCSS('background-color', 'rgb(181, 48, 48)');
     await expect.poll(() => storedPicture(card.locator('.card-widget'))).toBeTruthy();
     await card.getByRole('link', { name: 'Account', exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/artifacts/' + id));
@@ -1316,7 +1408,7 @@ test('Back from an artifact rechecks the gallery and updates the picture', { tag
     await page.goBack({ waitUntil: 'commit' });
     expect((await response).status()).toBe(200);
     await expect(picture).toBeVisible();
-    await expect.poll(sample).toEqual([22, 128, 68, 255]);
+    await expect(background).toHaveCSS('background-color', 'rgb(22, 128, 68)');
   });
 
 test('blocked picture storage keeps the live gallery and manual refresh working', { tag: '@picture' },
@@ -1326,7 +1418,7 @@ test('blocked picture storage keeps the live gallery and manual refresh working'
       if (window === top) Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Unavailable'); } });
     });
     await page.goto('/search');
-    const picture = well.locator('.card-widget-snapshot');
+    const picture = well.locator('iframe.widget-ready');
     await expect(picture).toBeVisible();
     const first = await picture.elementHandle();
     await pullToRefresh(phoneTouch);
@@ -1349,14 +1441,15 @@ function observedGlance(markup: string) {
   </script>`);
 }
 
-test('Read glance takes precedence over a delayed preview check', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('Read glance takes precedence over a delayed preview check', { tag: '@picture' }, async ({ page, api, artifacts, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit already uses a readable frame');
   const { id } = await artifacts.create('<p>Balance</p>', 'Balance');
-  const body = finishedGlance('<h2>Balance $420</h2>');
+  const body = '<!doctype html><h2>Balance $420</h2>';
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   const card = page.locator(`[data-href="/artifacts/${id}"]`);
   const well = card.locator('.card-widget');
   await page.goto('/search');
-  await expect(well.locator('canvas')).toBeVisible();
+  await expect(well.locator('img')).toBeVisible();
   await scrollAway(well);
   const url = `/artifacts/${id}/widget/open`;
   const delayed = Promise.withResolvers<Route>();
@@ -1377,12 +1470,12 @@ test('Read glance takes precedence over a delayed preview check', { tag: '@pictu
   await expect(well.locator('canvas')).toHaveCount(0);
 });
 
-test('returning to a gallery reuses previews and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
+test('returning to a gallery renews live frames and a failed refresh can retry', { tag: '@picture' }, async ({ page, api, artifacts, phoneTouch }) => {
   const { id } = await artifacts.create('<p>Plan</p>', 'Plan');
   const body = finishedGlance('<p>Next run</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   expect((await api.put(`/api/artifacts/${id}/starred`, { data: { starred: true } })).ok()).toBeTruthy();
-  const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
+  const picture = page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`);
   const refresh = page.locator('[data-gallery-refresh]');
   let renders = 0;
   page.on('request', r => {
@@ -1396,8 +1489,8 @@ test('returning to a gallery reuses previews and a failed refresh can retry', { 
   await expect(refresh).toHaveCount(0);
   await page.locator('.gallery-spaces [href="/"]').click();
   await expect(picture).toBeVisible();
-  expect(await picture.evaluate((current, first) => current === first, original)).toBe(true);
-  expect(renders).toBe(1);
+  expect(await picture.evaluate((current, first) => current === first, original)).toBe(false);
+  expect(renders).toBe(2);
 
   for (const failure of ['network', 'server', 'retry']) {
     await page.route('**/partials/gallery-grid*', route => failure === 'network' ? route.abort() :
@@ -1407,15 +1500,15 @@ test('returning to a gallery reuses previews and a failed refresh can retry', { 
     await expect(page.locator('[data-gallery-search-error]')).toBeVisible();
     await expect(refresh).toBeHidden();
     await expect(picture).toBeVisible();
-    expect(renders).toBe(1);
+    expect(renders).toBe(2);
   }
   await page.locator('[data-gallery-search-error] button').click();
-  await expect.poll(() => renders).toBe(2);
+  await expect.poll(() => renders).toBe(3);
   await expect(picture).toBeVisible();
   await expect(page.locator('[data-gallery-search-error]')).toBeHidden();
 });
 
-test('a resize or scheme change updates the bitmap and an unavailable capture leaves the frame intact', { tag: '@picture' }, async ({ page, api, artifacts }) => {
+test('a resize or scheme change updates the live frame and an unavailable capture leaves the frame intact', { tag: '@picture' }, async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Progress</p>', 'Progress');
   const body = finishedGlance(`<style>
     :root { color-scheme: light dark; --accent: #abcdef }
@@ -1425,23 +1518,22 @@ test('a resize or scheme change updates the bitmap and an unavailable capture le
   const url = `/api/artifacts/${id}/widget`;
   expect((await api.put(url, { data: { body } })).ok()).toBeTruthy();
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
-  const picture = well.locator('canvas');
-  const pixel = () => picture.evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(4, 4, 1, 1).data[0]);
+  const frame = well.locator('iframe.widget-ready');
+  const background = frame.contentFrame().locator('body');
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/search');
-  expect(await pixel()).toBe(0xab);
+  await expect(background).toHaveCSS('background-color', 'rgb(171, 205, 239)');
+  const original = await frame.elementHandle();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(pixel).toBe(0x34);
+  await expect(background).toHaveCSS('background-color', 'rgb(52, 86, 120)');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) =>
-    Math.abs(canvas.width - canvas.clientWidth * Math.min(devicePixelRatio, 2)))).toBeLessThanOrEqual(2);
-  expect(await pixel()).toBe(0x34);
+  expect(await frame.evaluate((el, first) => el === first, original)).toBe(true);
   await scrollAway(well);
   const drawing = finishedGlance('<canvas></canvas><p>Custom drawing</p>');
   expect((await api.put(url, { data: { body: drawing } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Custom drawing');
-  await expect(picture).toHaveCount(0);
+  await expect(well.locator('canvas')).toHaveCount(0);
 });
 
 test('a phone pull tracks the finger, resists long drags and cancels on reversal', { tag: '@picture' }, async ({ page, phoneTouch: touch }) => {
@@ -1509,7 +1601,7 @@ test('pulling from the top refreshes once and leaves ordinary scrolling alone', 
   const body = finishedGlance('<p>Counter</p>');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
   await page.goto('/search?q=Counter');
-  const picture = page.locator(`[data-href="/artifacts/${id}"] canvas`);
+  const picture = page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`);
   await expect(picture).toBeVisible();
   await page.evaluate(() => { document.body.style.minHeight = '2000px'; });
   const indicator = page.locator('[data-gallery-refresh] [role=status]');
@@ -1664,14 +1756,34 @@ test('a loading screen stays live until the author finishes drawing', { tag: '@p
       await pullToRefresh(phoneTouch);
       await page.waitForFunction(well => !well.isConnected, previous);
     }
-    const picture = finished.locator('canvas');
-    await expect(picture).toBeVisible();
-    expect(await picture.evaluate((c: HTMLCanvasElement) =>
-      [...c.getContext('2d')!.getImageData(5, 5, 1, 1).data])).toEqual([22, 128, 68, 255]);
+    await expect(finished.locator('iframe.widget-ready[data-widget-picture]').contentFrame().locator('p')).toHaveText('Balance $420');
+    await expect.poll(() => storedPicture(finished)).toBeTruthy();
     await expect(live.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Balance $420');
     await expect(live.locator('canvas')).toHaveCount(0);
   }
 });
+
+// Retain the actual decoded placeholder from a second visit so pixel tests
+// can sample it after the short handoff, even on slow CI machines.
+async function showSavedPictures(page: Page, wells: Locator[]) {
+  for (const well of wells) await expect.poll(() => storedPicture(well)).toBeTruthy();
+  await page.addInitScript(() => {
+    if (window !== top) return;
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
+          (record.target as any).previousPicture = node;
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.reload();
+  for (const well of wells) {
+    await expect(well.locator('iframe.widget-ready')).toBeVisible();
+    await expect(well.locator('.card-widget-previous')).toHaveCount(0);
+    await well.evaluate((element: any) => element.prepend(element.previousPicture));
+  }
+}
 
 test('a bitmap keeps SVG chart colors and a negative stacking level keeps the native balance', { tag: '@picture' },
   async ({ page, glance }) => {
@@ -1686,6 +1798,7 @@ test('a bitmap keeps SVG chart colors and a negative stacking level keeps the na
       </svg>`));
     await page.goto('/search');
     await expect(balance.locator('iframe').contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
+    await showSavedPictures(page, [chart]);
     const pixels = await chart.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
       const ctx = canvas.getContext('2d')!;
       const scale = canvas.height / canvas.clientHeight;
@@ -1748,6 +1861,7 @@ test('relative SVG text positions preserve the same balance as pixel coordinates
   }
   await page.goto('/search');
   const [root, viewport, pixels] = wells;
+  await showSavedPictures(page, [pixels]);
   await expect(pixels.locator('canvas')).toBeVisible();
   const picture = await sampleCanvas(pixels);
   expect(picture.ink).toBeGreaterThan(150);
@@ -1773,6 +1887,7 @@ test('a clipped document background keeps the balance readable above its content
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/search');
   const [clipped, ordinary] = wells;
+  await showSavedPictures(page, [ordinary]);
   await expect(ordinary.locator('canvas')).toBeVisible();
   const frame = clipped.locator('iframe.widget-ready');
   await expect(frame.contentFrame().locator('body')).toHaveAttribute('data-requested', 'true');
@@ -1827,6 +1942,7 @@ test('a flex row or column sizes its balance only once', { tag: '@picture' }, as
     pairs.push({ ...await glancePair(finishedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`), row });
   }
   await page.goto('/search');
+  await showSavedPictures(page, pairs.map(pair => pair.preview));
   for (const { preview, reference, row } of pairs) {
     const frame = reference.locator('iframe.widget-ready').contentFrame();
     await expect(frame.locator('div').first()).toHaveCSS(row ? 'width' : 'height', row ? '100px' : '48px');
@@ -1911,6 +2027,7 @@ test('truncating a long label keeps the balance visible underneath', { tag: '@pi
     pairs.push({ ...await glancePair(observedGlance(markup), `<!doctype html>${markup}<script>void 0</script>`), competingDisplay });
   }
   await page.goto('/search');
+  await showSavedPictures(page, pairs.filter(pair => !pair.competingDisplay).map(pair => pair.preview));
   for (const { preview, reference, competingDisplay } of pairs) {
     await expect(reference.locator('iframe.widget-ready')).toHaveCount(1);
     if (competingDisplay) {

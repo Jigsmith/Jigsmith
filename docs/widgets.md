@@ -62,7 +62,9 @@ This keeps rules for SVG icons from styling the outer image.
 HTML fragments without a standards doctype keep the existing frame. They
 can depend on browser quirks for default margins, line spacing or percentage
 heights. Converting them to XHTML can push a value off the bottom of a card.
-Scripts, portable themes, resource references, unsupported markup, source
+A portable wrapper such as `<main class="jigsmith-ui-v1">` gets the owner’s
+current theme on the render origin. The same markup and CSS checks apply.
+Scripts, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances also keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
 Glances with nested rules, attribute selectors, `:scope`, `:has()`, `:lang()`,
@@ -85,29 +87,28 @@ eligibility from the regular frame render and remembers up to 4,096 blob IDs
 in memory. After a restart or eviction those older glances use a frame once
 more. Listing cards never reads blobs to determine eligibility.
 
-### One picture per gallery visit
+### Pictures while live glances load
 
-The gallery can also keep a picture of a scripted glance. The first time
-the card comes into view, the browser runs it in the normal read-only
-sandbox with the viewer's current data. After the ordinary health check and
-the author's completion signal, a helper copies the layout and resolved styles
-into an image and sends the finished pixels to the gallery. The gallery
-replaces the frame with a canvas. Timers and scripts stop with the frame.
-The gallery never needs to infer whether the glance used saved data.
+A dynamic glance always runs in its normal read-only sandbox. During a
+login the gallery can show the last encrypted picture for up to 500 ms
+while that frame loads. The gallery reveals the live frame when it is
+healthy and the glance has drawn its first result. It never replaces a
+working frame with a picture. Timers and updates continue until the card
+leaves the area near the viewport.
 
-To opt in, use `<!doctype html>` and include the literal event name in the
-glance source. Dispatch the event once at the end of the script that draws
-the final result or empty state. For an asynchronous glance, wait until the
-data has arrived and the card has drawn it.
+Start with `<!doctype html>`. After drawing the first complete value or
+empty state, dispatch this event once, including for glances that will
+continue updating. Wait for any asynchronous work needed for that result.
 
 ```js
 document.dispatchEvent(new Event('jigsmith:glance-ready'));
 ```
 
-Without this event, a scripted glance stays in its original sandbox. This
-keeps a loading message from becoming the picture for the entire visit.
-Omit the event if the glance needs to continue updating. The event grants
-no permission and has no effect in the editor or on a public embed.
+If the source includes the literal event name, the helper waits for the
+event before taking a picture. For older documents without the name, it
+tries once just after load. That can capture an intermediate value, so
+async glances should send the event explicitly. The event grants no
+permission and has no effect in the editor or on a public embed.
 
 This works for small, self-contained, standards-mode documents, including
 the Run Log, Reading List and Marathon Plan samples. The helper resolves
@@ -121,32 +122,23 @@ Competing display rules on a clamped label keep the original frame.
 
 The helper accepts simple text, containers and SVG shapes. The
 document and body must fill the card with a solid or transparent background.
-The gallery keeps the frame if either box uses clipping or a mask. CSS
-transforms, shadows, filters, size query containers, fixed or sticky positioning and SVG
-attributes whose lengths depend on the font, viewport or container also
-keep the frame.
+Capture skips documents with clipped or masked backgrounds, unsupported
+transforms, shadows, filters, size query containers, fixed or sticky
+positioning, or SVG geometry that depends on font or viewport units.
+It supports portable theme layers and simple rotated icons. External
+images, canvas drawings, animations, generated content, negative stacking
+levels, scrolled containers and shadow trees can prevent capture. If the
+picture cannot be saved, the live frame still works.
 
-Connection-protected glances, materialized themes, external images, canvas
-drawings, animations, generated content, negative stacking levels, scrolled
-containers, shadow trees and color schemes set by a meta tag also keep the
-original frame. If a layout is unsupported, capture fails or the browser
-cannot transfer the picture, the working frame stays visible.
+Pictures expire after seven days. A fresh listing or viewport access check
+must authorize the card and its data scope. A previous picture may briefly
+show an older theme, source or value. It disappears on completion, failure
+or timeout. Only a new capture can replace it. A change in card dimensions,
+display scale or browser color preferences can cause a miss. Static images
+can be reused inside the gallery document, up to 256 detached images.
 
-A visit lasts for the current gallery document. Scrolling, filtering and
-switching between gallery spaces can reuse pictures. A change in card size,
-display scale, color scheme or forced colors invalidates the affected bitmap.
-The gallery keeps at most 256 detached pictures in memory, with a budget of
-16 megapixels. Older cards render again after eviction.
-
-During a login the browser can also keep encrypted pictures for up to
-seven days. On a new visit the server first checks access to each card.
-Only a matching picture can appear while the regular sandbox loads the
-latest data. A previous picture disappears on completion, failure or
-timeout. It never becomes the new picture. Pulling to refresh clears
-both stores and skips the previous picture. Signing out or switching
-accounts retires the saved pictures. A resize that requires a fresh frame
-can leave the next visit without a matching picture. Only gallery listings
-can supply keys for new captures.
+Pull to refresh clears both stores and skips the previous picture.
+Signing out or switching accounts retires saved pictures.
 
 This optimization requires a secure browser context with Web Crypto and
 IndexedDB. It applies to compatible scripted glances. Static images load

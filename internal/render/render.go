@@ -790,11 +790,12 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	}
 	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
 	preview := previewDocument{channel: artifactChannel, version: a.VersionSeq}
-	// Only small, unmodified glances with a successful state read may
-	// supply a picture. Keep materialized portable themes in their frame.
-	if widget && !doc.publicShare && !protected && stateErr == nil && body == withIcon &&
-		r.URL.Query().Get("preview") == "1" && supportsGalleryCapture(body) {
-		preview.glanceID = GalleryPreviewID(rd.cfg.Tokens, a, viewer.ViewerID, viewer.Anonymous)
+	// Check the author's document before the renderer adds theme CSS.
+	// Capture runs after theme resolution, inside the ordinary sandbox.
+	if widget && !doc.publicShare && !protected && stateErr == nil &&
+		r.URL.Query().Get("preview") == "1" && supportsGalleryCapture(withIcon) {
+		preview.glanceID = GalleryPlaceholderID(rd.cfg.Tokens, a, viewer.ViewerID, viewer.Anonymous)
+		preview.waitForGlance = strings.Contains(withIcon, "jigsmith:glance-ready")
 	}
 	if ownerView && !widget && !versionView && !doc.publicShare {
 		// Map back to the saved source in reverse order of application.
@@ -3073,7 +3074,7 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		shim += "\n" + widgetBaseCSS
 		shim += "\n" + fmt.Sprintf(widgetHealthScript, appOrigin)
 		if preview.glanceID != "" {
-			shim += "\n<script>(" + widgetPreviewJS + ")(" + strconv.Quote(appOrigin) + "," + strconv.Quote(preview.glanceID) + ")</script>"
+			shim += "\n<script>(" + widgetPreviewJS + ")(" + strconv.Quote(appOrigin) + "," + strconv.Quote(preview.glanceID) + "," + strconv.FormatBool(preview.waitForGlance) + ")</script>"
 		}
 	} else if !noHost {
 		// The snippet element-picker (Exh-edjk) rides along with the shim: inert

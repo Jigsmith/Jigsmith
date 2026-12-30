@@ -19,6 +19,14 @@ func (ro *Router) galleryImageEligibility(r *http.Request) func(string) bool {
 	return ro.widgetImages.Eligible
 }
 
+// Only a freshly authorized listing or viewport refresh may unlock a
+// placeholder. Wrapped frames have no preview ID.
+func (ro *Router) authorizePicture(view *widgetView, session string, viewer int64) {
+	if session != "" && view.PreviewID != "" && !view.Image {
+		view.PictureKey = ro.tokens.GalleryPictureKey(session, view.PreviewID, viewer)
+	}
+}
+
 // openGalleryWidget refreshes the short-lived render credential when an
 // offscreen gallery widget is brought back. Its iframe remains sandboxed and
 // the final document is still served exclusively by the render origin.
@@ -65,6 +73,7 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 	var view widgetView
 	if partial && r.Header.Get("X-Jigsmith-Preview") == "true" {
 		view = newGalleryWidgetView(a, urls)
+		ro.authorizePicture(&view, ro.galleryPictureSession(r), ownerIDFromCtx(r.Context()))
 	} else {
 		view = newWidgetView(a, urls)
 	}

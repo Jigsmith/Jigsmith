@@ -147,7 +147,7 @@ func TestWidgetImage(t *testing.T) {
 		"<style media='print'>html{color-scheme:dark}</style>value",
 		"<style>:root{color-scheme:dark}html{color-scheme:light}</style>value",
 		"<svg><use href='#shape'/></svg>", "<meta http-equiv='refresh' content='1'>text",
-		`<div class="jigsmith-ui-v1">Themed</div>`, "<canvas></canvas>", "<iframe></iframe>", "<form></form>", strings.Repeat("a", maxWidgetImageBytes+1),
+		`<div class="jigsmith-ui-v1" onclick="alert()">Themed</div>`, "<canvas></canvas>", "<iframe></iframe>", "<form></form>", strings.Repeat("a", maxWidgetImageBytes+1),
 	} {
 		_, ok := widgetImage([]byte("<!doctype html>" + body))
 		assert.False(t, ok, "%.80s", body)
