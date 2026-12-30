@@ -1799,6 +1799,23 @@ const barScript = `
       var resizedAt = -Infinity;
       window.addEventListener('resize', function() { resizedAt = Date.now(); }, { passive: true });
       var BAND_SETTLE_MS = 50, BAND_PX = 120;
+      // Editing can scroll the field and its ancestors to reveal the caret.
+      // Keep tracking their positions, but don't resize the editor in response.
+      function isEditor(el) {
+        return el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+          (el.tagName === 'INPUT' && /^(text|search|url|tel|email|password|number)$/.test(el.type)));
+      }
+      var editor = null, editTimer;
+      function clearEdit() { editor = null; }
+      window.addEventListener('input', function(e) {
+        if (!isEditor(e.target)) return;
+        editor = e.target;
+        clearTimeout(editTimer);
+        editTimer = setTimeout(clearEdit, 150);
+      }, { capture: true, passive: true });
+      window.addEventListener('wheel', clearEdit, { capture: true, passive: true });
+      window.addEventListener('touchstart', clearEdit, { capture: true, passive: true });
+
       var lastTop = new WeakMap();
       var lastDir = '';
       // The scrollers the person has taken to their end, and the one that moved
@@ -1830,6 +1847,7 @@ const barScript = `
         else if (Math.abs(delta) >= (trackScroll ? 0 : 3)) dir = delta > 0 ? 'down' : 'up';
         if (!dir || (trackScroll && !delta)) return;
         lastTop.set(el, top);
+        if (editor && el.contains(editor)) return;
         lastEl = el;
         // During a drag the band resizes every frame. Suppressing all
         // movement after a resize would swallow the next drag step.
@@ -1878,13 +1896,17 @@ const barScript = `
       // A new tap can land before the preceding scroll settles. Only
       // movement since this press can turn it into a drag.
       window.addEventListener('pointerdown', function(e) {
+        clearEdit();
         if (trackScroll && e.pointerType === 'touch') scrolledSincePress = false;
         else barUsed();
       }, { capture: true, passive: true });
       window.addEventListener('pointerup', function(e) {
         if (trackScroll && e.pointerType === 'touch' && !scrolledSincePress) barUsed();
       }, { capture: true, passive: true });
-      window.addEventListener('keydown', barUsed, { capture: true, passive: true });
+      window.addEventListener('keydown', function(e) {
+        clearEdit();
+        if (!isEditor(e.target)) barUsed();
+      }, { capture: true, passive: true });
 
       // Mode. <meta name="jigsmith-bar" content="overlay"> lets the bar float
       // over the page; anything else, including no meta at all, keeps the
