@@ -307,7 +307,8 @@ export function initializeGalleryWidgets(root) {
     if (!visibility) {
       if (template && node) node.loading = 'lazy';
       enter(widget);
-    } else if (initial && template && node && !framesOnly) {
+    } else if (initial && !framesOnly && widget.node && (template || widget.key)) {
+      // Include frames that bootstrap mounted while a picture was visible.
       pending.add(well);
     } else {
       visibility.observe(well);
@@ -342,21 +343,21 @@ export function initializeGalleryWidgets(root) {
   events.on(root, 'htmx:before:swap', beforeSwap);
   events.on(root, 'htmx:finally:request', refreshFinished);
   visit(root, well => register(well, true));
-  // A space switch and a scroll during startup both leave visible
-  // templates. Measure them together before inserting any documents.
+  // Measure the initial screen together, before inserting any documents.
   const visible = Array.from(pending).filter(well => onScreen(well.getBoundingClientRect()));
   for (const well of visible) {
     const widget = widgets.get(well);
     pending.delete(well);
     widget.showPrevious = true;
-    widget.node.loading = 'eager';
+    if (widget.node.parentNode !== well) widget.node.loading = 'eager';
     enter(widget);
     visibility.observe(well);
   }
   // The page may have scrolled between bootstrap and connection. Retire
   // those pictures now, before a quick return can skip the first observation.
   for (const well of pending) {
-    if (well.classList.contains('has-frame')) leave(widgets.get(well));
+    const widget = widgets.get(well);
+    if (widget.node.parentNode === well || well.classList.contains('has-frame')) leave(widget);
   }
   if (pending.size) deferNearby();
   return disconnect;
