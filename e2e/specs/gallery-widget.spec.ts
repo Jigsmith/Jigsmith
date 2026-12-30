@@ -645,10 +645,32 @@ test('a scripted glance stays live and rechecks saved values after scrolling, fi
   await state('78');
   await pullToRefresh(phoneTouch);
   await expect(heading).toHaveText('Balance 78');
+  await expect(frame).not.toHaveAttribute('data-previous-at-mount', '');
   expect(renders).toBe(4);
   await expect(query).toHaveValue('Account');
   await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
 });
+
+test('returning to a card after a network permission change skips its previous picture', { tag: '@picture' },
+  async ({ page, api, artifacts }) => {
+    const { id } = await artifacts.create('<p>Account</p>');
+    const url = `/api/artifacts/${id}`;
+    const body = finishedGlance('<p>Account</p>');
+    expect((await api.put(`${url}/widget`, { data: { body } })).ok()).toBeTruthy();
+    await page.goto('/search');
+    const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+    const frame = well.locator('iframe.widget-ready');
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+    const previous = await well.getAttribute('data-widget-key');
+    await observeReturn(page);
+    await scrollAway(well);
+    expect((await api.patch(url, { data: { network_allowlist: ['https://data.example'] } })).ok()).toBeTruthy();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(frame).toBeVisible();
+    await expect(frame).not.toHaveAttribute('data-previous-at-mount', '');
+    await expect(well).not.toHaveAttribute('data-widget-key', previous!);
+    await expect.poll(() => storedPicture(well)).toBeTruthy();
+  });
 
 // Observe the handoff synchronously. A fast frame can finish between two
 // Playwright calls, so a later screenshot might only see the live result.
@@ -1600,6 +1622,8 @@ test('a resize or scheme change updates the live frame and an unavailable captur
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/search');
   await expect(background).toHaveCSS('background-color', 'rgb(171, 205, 239)');
+  await expect.poll(() => storedPicture(well)).toBeTruthy();
+  await observeReturn(page);
   const original = await frame.elementHandle();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(background).toHaveCSS('background-color', 'rgb(52, 86, 120)');
@@ -1610,6 +1634,7 @@ test('a resize or scheme change updates the live frame and an unavailable captur
   expect((await api.put(url, { data: { body: drawing } })).ok()).toBeTruthy();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(well.locator('iframe.widget-ready').contentFrame().locator('p')).toHaveText('Custom drawing');
+  await expect(frame).not.toHaveAttribute('data-previous-at-mount', '');
   await expect(well.locator('canvas')).toHaveCount(0);
 });
 

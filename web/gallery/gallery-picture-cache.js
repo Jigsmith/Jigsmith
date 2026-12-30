@@ -7,6 +7,9 @@ const ready = name + '-ready';
 const lifetime = 7 * 24 * 60 * 60 * 1000;
 const maxBytes = 256 * 1024;
 const maxEntries = 128;
+// Each capture is at most one megapixel. Keep at most 64 MiB of pixels
+// for the next return in this document, alongside their encrypted records.
+const maxRecent = 16;
 const page = document.documentElement?.dataset;
 const enabled = Boolean(window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout);
 const session = enabled && page?.pictureSession;
@@ -67,30 +70,41 @@ export function forgetLoginPictures() {
 
 async function open() {
   const version = epoch;
-  placeholders = new AbortController();
+  const controller = new AbortController();
+  const { signal } = controller;
+  placeholders = controller;
   hasPictures = localStorage.getItem(ready) === version;
   const request = indexedDB.open(name, 1);
   request.onupgradeneeded = () => {
     request.result.createObjectStore('pictures').createIndex('created', 'created');
   };
   const db = await requestResult(request);
-  db.onversionchange = () => db.close();
-  if (!current(version)) {
+  if (signal.aborted || !current(version)) {
     db.close();
     return;
   }
+  const recent = new Map();
+  db.onclose = db.onversionchange = () => controller.abort();
+  signal.addEventListener('abort', () => {
+    recent.clear();
+    db.close();
+  }, { once: true });
   // Recheck age on every read. Keep sweeping while the page stays open,
   // including when there are no more writes to trigger eviction.
   function sweep() {
-    if (!current(version)) return;
+    if (signal.aborted || !current(version)) return;
     try {
+      const cutoff = now() - lifetime;
+      for (const [id, { record }] of recent) {
+        if (record.created <= cutoff) recent.delete(id);
+      }
       const store = db.transaction('pictures', 'readwrite').objectStore('pictures');
-      removeOldest(store, IDBKeyRange.upperBound(now() - lifetime));
+      removeOldest(store, IDBKeyRange.upperBound(cutoff));
       setTimeout(sweep, 60 * 60 * 1000);
     } catch { /* The browser can close the database at any time. */ }
   }
   setTimeout(sweep, 1000);
-  return db;
+  return { db, recent, signal };
 }
 
 function removeOldest(store, range, count = Infinity) {
@@ -239,7 +253,7 @@ function resume() {
 if (gallery) {
   // A frozen document must get a new authenticated listing before reappearing.
   window.addEventListener('pagehide', event => {
-    database?.then(db => db?.close());
+    placeholders?.abort();
     if (event.persisted) document.documentElement.hidden = true;
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
@@ -326,19 +340,24 @@ async function decodePicture(png) {
 
 export async function loadPicture(access, viewport) {
   if (!hasPictures || !current(access.version)) return;
-  const db = await database;
-  if (!db || !current(access.version)) return;
-  const record = await requestResult(db.transaction('pictures').objectStore('pictures').get(access.id));
+  const cache = await database;
+  if (!cache || !current(access.version)) return;
+  // Consume a detached canvas at most once. Even a memory hit must open
+  // the sealed record with the freshly issued key and matching viewport.
+  const cached = cache.recent.get(access.id);
+  cache.recent.delete(access.id);
+  const record = cached?.record ?? await requestResult(
+    cache.db.transaction('pictures').objectStore('pictures').get(access.id));
   if (!record) return;
   const { iv, created, data } = record;
   if (!Number.isSafeInteger(created) || created > now() || now() - created >= lifetime ||
       !(iv instanceof Uint8Array) || iv.length !== 12 ||
       !(data instanceof ArrayBuffer) || data.byteLength > maxBytes) return;
   const png = await crypto.subtle.decrypt(parameters(access, viewport, created, iv), await access.key, data);
-  const bitmap = await decodePicture(png);
+  const bitmap = cached?.canvas ?? await decodePicture(png);
   const expiresIn = created + lifetime - now();
-  if (current(access.version) && expiresIn > 0) return { bitmap, expiresIn, signal: placeholders.signal };
-  bitmap.close();
+  if (current(access.version) && expiresIn > 0) return { bitmap, expiresIn, signal: cache.signal };
+  bitmap.close?.();
 }
 
 export async function savePicture(access, canvas) {
@@ -349,15 +368,21 @@ export async function savePicture(access, canvas) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(parameters(access, canvas.dataset.viewport, created, iv),
     await access.key, await png.arrayBuffer());
-  const db = await database;
-  if (!db || !current(access.version) || now() - created >= lifetime) return;
-  const store = db.transaction('pictures', 'readwrite').objectStore('pictures');
+  const cache = await database;
+  if (!cache || !current(access.version) || now() - created >= lifetime) return;
+  const store = cache.db.transaction('pictures', 'readwrite').objectStore('pictures');
   const existing = store.get(access.id);
   existing.onsuccess = () => {
     if (existing.result?.created > created && existing.result.created <= now()) return;
-    store.put({ iv, created, data }, access.id);
-    if (!hasPictures) store.transaction.oncomplete = () => {
-      if (hasPictures || !current(access.version)) return;
+    const record = { iv, created, data };
+    store.put(record, access.id);
+    store.transaction.oncomplete = () => {
+      if (cache.signal.aborted || !current(access.version)) return;
+      const { recent } = cache;
+      recent.delete(access.id);
+      recent.set(access.id, { record, canvas });
+      if (recent.size > maxRecent) recent.delete(recent.keys().next().value);
+      if (hasPictures) return;
       try {
         localStorage.setItem(ready, access.version);
         hasPictures = true;

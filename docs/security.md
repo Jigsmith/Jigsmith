@@ -1120,6 +1120,12 @@ page to load. The store holds up to 128 ciphertexts of at most 256 KiB each.
 Expired ciphertext may remain while the browser is closed. The gallery
 sweeps it on opening the store and hourly while it stays open.
 
+After a successful write the page can retain the last 16 detached canvases
+with their encrypted records. A return can use a canvas once to skip a disk
+read and PNG decode. It must still decrypt the record with the key from
+the fresh access check and pass the same age and viewport checks.
+Closing the store discards those canvases.
+
 A pull, sign-out, account deletion or change of login retires the local
 storage marker and requests deletion of the database. Pending encodes
 check the marker before writing. Neither the marker nor the hint that a
@@ -1166,7 +1172,7 @@ Storage failures cannot prevent a confirmed login change from retiring
 the old gallery. A tab that cannot publish the change leaves the notice
 for other tabs. If Web Crypto, storage or a valid record is unavailable,
 the current render stays in charge. The previous picture covers a loading card only
-briefly. It never enters the in-memory reuse map or supplies a new
+briefly. Only a new capture from a live frame can supply a new
 encrypted record. Encryption protects the stored copy. A compromised app
 origin can still see what an authorized page shows.
 

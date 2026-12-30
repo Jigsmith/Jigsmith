@@ -139,9 +139,13 @@ Pictures expire after seven days. A fresh listing or viewport access check
 must authorize the card and its data scope. A previous picture may briefly
 show an older theme, source or value. It disappears on completion, failure
 or timeout. Only a new capture can replace it. A change in card dimensions,
-display scale or browser color preferences can cause a miss. The gallery keeps up to 256 detached
-static images within a document. Themed images fetch the owner's current
-palette each time the card returns.
+display scale or browser color preferences can cause a miss. The page can
+keep the last 16 captures in memory for one return each. It still checks
+access and decrypts the matching record before showing those pixels.
+
+The gallery keeps up to 256 detached unthemed static images within a
+document. Themed images fetch the owner's current palette each time
+the card returns.
 
 Pull to refresh clears both stores and skips the previous picture.
 Signing out or switching accounts retires saved pictures.
@@ -249,8 +253,8 @@ or a card below the viewport wait for `loading="lazy"`.
 
 **Gallery document lifetime (av-1a9m).** After the first screen loads, the
 gallery keeps previews within 400 px of the viewport. It removes more distant
-frames and retains only unthemed static images in memory for reuse. Loading
-more cards leaves nearby previews in place. The editor manages its preview
+frames. Only unthemed static images can return without a new render.
+Loading more cards leaves nearby previews in place. The editor manages its preview
 separately.
 
 Initial preview requests use the render URL minted with the card. When an

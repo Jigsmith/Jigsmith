@@ -57,6 +57,7 @@ function canvasFor(bitmap, well, size, previous = false) {
   if (!width || !height || width * height > 1024 * 1024 ||
       Math.abs(width - well.clientWidth * scale) > (previous ? 2 + 2 * scale : 2) ||
       Math.abs(height - well.clientHeight * scale) > 2) return;
+  if (previous && bitmap.tagName === 'CANVAS') return bitmap;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -126,7 +127,7 @@ export async function preparePreview(frame, well, template) {
       (frame.parentNode === well ? frame : template).before(canvas);
       return true;
     } finally {
-      bitmap.close();
+      bitmap.close?.();
     }
   }).catch(() => {}); // A miss leaves the live render in charge.
 }
