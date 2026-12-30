@@ -157,6 +157,14 @@ func TestArtifactThemeCommitWritesPreferenceAndHistoryTogether(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, missing, "a failed transaction writes no history")
 
+	_, err = s.db.Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON agent_transcript_theme_choices
+		BEGIN SELECT RAISE(ABORT, 'history unavailable'); END`)
+	require.NoError(t, err)
+	require.ErrorContains(t, s.SetArtifactLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", LookStudio, choices), "history unavailable")
+	assert.Equal(t, LookGrove, artifactLook(), "a failed history write rolls the theme back")
+	_, err = s.db.Exec(`DROP TRIGGER fail_history`)
+	require.NoError(t, err)
+
 	require.NoError(t, s.SetArtifactLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", LookStudio, choices))
 	assert.Equal(t, LookStudio, artifactLook())
 	library, err := s.GetLibraryLook(ctx, 1)

@@ -65,7 +65,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if interaction.Kind == agent.InteractionTheme && interaction.Pending() {
+	if interaction.Kind == agent.InteractionTheme && interaction.Pending() && !interaction.DeliveryPending {
 		card, err := ro.themeCard(r.Context(), s)
 		if err != nil {
 			writeArtifactError(w, r, "read artifact theme", err)

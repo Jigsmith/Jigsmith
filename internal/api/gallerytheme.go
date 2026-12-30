@@ -23,6 +23,14 @@ func themeChoices(loc messages.Locale) []themeChoice {
 	return choices
 }
 
+// librarySwatchView is the tile that follows the library theme. NameID is the
+// element its radio is described by, unique on the page.
+type librarySwatchView struct{ NameID, Look string }
+
+func newLibrarySwatchView(nameID, look string) librarySwatchView {
+	return librarySwatchView{NameID: nameID, Look: look}
+}
+
 // themeName names a theme for people. An empty ID, which follows the library,
 // has no name of its own.
 func themeName(loc messages.Locale, id string) string {

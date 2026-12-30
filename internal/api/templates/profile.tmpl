@@ -289,11 +289,11 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 </div>
 {{end}}
 
-{{/* Data: the library's theme ID. Its radio is described by #library-theme-name. */}}
+{{/* Data: librarySwatchView. */}}
 {{define "librarySwatch"}}
 <span class="theme-preview">
   <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> {{msg "templates.edit.library"}}</span>
-  <strong id="library-theme-name">{{themeName .}}</strong>
+  <strong id="{{.NameID}}">{{themeName .Look}}</strong>
 </span>
 <i class="ph ph-check" aria-hidden="true"></i>
 {{end}}

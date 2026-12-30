@@ -65,7 +65,8 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	assert.Contains(t, fragment, `data-controller="theme-strip"`)
 	assert.Equal(t, len(themeChoices(messages.EnglishUS))+1, strings.Count(fragment, `name="theme"`))
 	assert.Regexp(t, regexp.MustCompile(`value="library"[^>]* checked>`), fragment, "an artifact without its own theme follows the library")
-	assert.Contains(t, fragment, `<strong id="library-theme-name">Grove</strong>`)
+	assert.Contains(t, fragment, `<strong id="library-theme-name-`+requestID+`">Grove</strong>`)
+	assert.Contains(t, fragment, `aria-describedby="library-theme-name-`+requestID+`"`)
 	assert.Less(t, strings.Index(fragment, `value="library"`), strings.Index(fragment, `value="folio"`), "Library comes first")
 	assert.Contains(t, fragment, "support themes yet", "the unmarked demo says its choice will not show")
 	for _, choice := range themeChoices(messages.EnglishUS) {
@@ -165,6 +166,19 @@ func TestAgentThemeChoiceFollowsLibrary(t *testing.T) {
 	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
 	assert.Contains(t, history, "Theme set to follow your library.")
 	assert.Contains(t, history, `data-theme-outcome="saved"`)
+}
+
+func TestAgentThemeCardOfDeletedArtifactIsNotFound(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
+	defer unsubscribe()
+	_, err := h.router.cfg.Store.DeleteArtifact(context.Background(), defaultOwnerID, artifact)
+	require.NoError(t, err)
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
 
 func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {

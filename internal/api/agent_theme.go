@@ -24,6 +24,9 @@ func (ro *Router) themeCard(ctx context.Context, s *agent.Session) (*themeCard, 
 	if err != nil {
 		return nil, err
 	}
+	if artifact == nil { // deleted while the card was open
+		return nil, store.ErrNotFound
+	}
 	library, err := ro.cfg.Store.GetLibraryLook(ctx, store.OwnerID(s.OwnerID))
 	if err != nil {
 		return nil, err
@@ -86,7 +89,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookUnsupported"))
 			return
 		}
-		serverError(w, r, "choose theme", err)
+		writeArtifactError(w, r, "choose theme", err)
 	case "cancel":
 		if req.Look != "" {
 			invalid()
@@ -115,7 +118,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 				return agent.ThemeCompletion(current.Theme.Look, ro.saveThemeChoice)
 			})
 		if !writeInteractionResult(w, r, err) {
-			serverError(w, r, "redeliver theme", err)
+			writeArtifactError(w, r, "redeliver theme", err)
 		}
 	default:
 		invalid()

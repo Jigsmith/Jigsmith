@@ -15,8 +15,8 @@
         <div class="appearance-strip artifact-theme-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
           <div class="appearance-choices" role="radiogroup" aria-label="{{msg "templates.agentTheme.themeLabel"}}">
             <label class="appearance-choice library-choice">
-              <input type="radio" name="theme" value="library" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name"{{if eq .ThemeCard.Look "library"}} checked{{end}}>
-              {{template "librarySwatch" .ThemeCard.LibraryLook}}
+              <input type="radio" name="theme" value="library" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name-{{.ID}}"{{if eq .ThemeCard.Look "library"}} checked{{end}}>
+              {{template "librarySwatch" (librarySwatchView (printf "library-theme-name-%s" .ID) .ThemeCard.LibraryLook)}}
             </label>
             {{range themeChoices}}
             <label class="appearance-choice">

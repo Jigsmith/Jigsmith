@@ -707,7 +707,7 @@ which follows the owner's library theme, then every canonical theme. Both pages
 share the `librarySwatch` and `themeSwatch` partials.
 Choosing saves the look of the session's artifact and never the library's;
 `"look":"library"` clears the artifact's own look. Cancellation leaves it
-unchanged. An artifact without the `jigsmith-ui-v1` marker still gets the card,
+unchanged. An artifact without the `jigsmith-ui-v1` marker (or its old name, `exhibit-ui-v1`) still gets the card,
 with a note that the choice won't show yet. The browser posts `{"revision":N,"action":"choose","look":"studio"}`
 or `{"revision":N,"action":"cancel"}`; selection is a committed decision, so a
 failed delivery returns `interaction_delivery_pending` and explicit `reconcile`

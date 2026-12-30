@@ -41,6 +41,7 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"helpTip":             newHelpTipView,
 	"helpTipPoint":        newHelpTipPoint,
 	"helpTipButton":       newHelpTipButtonView,
+	"librarySwatchView":   newLibrarySwatchView,
 }).Funcs(template.FuncMap{
 	// Parsing needs only the names; pageTemplatesFor binds them to a locale.
 	"lang":          func() messages.Locale { return "" },
