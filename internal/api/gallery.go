@@ -73,7 +73,7 @@ type renderURLs struct {
 	// The callback is request-scoped like the minted viewer credential. A
 	// failed policy read selects the protective wrapper, never an open frame.
 	documentPolicy func(string) (string, bool, error)
-	imageEligible  func(string) bool
+	classifyImage  func(string) (bool, bool)
 }
 
 // renderURLs relies on ro.tokens being non-nil (see the signer field's
@@ -88,7 +88,7 @@ func (ro *Router) renderURLs(r *http.Request) renderURLs {
 		viewerID:                    viewer,
 		anonymous:                   publicVisitor(r.Context()),
 		navigationWithoutCredential: publicVisitor(r.Context()) || (!ro.loginEnabled() && ro.cfg.AuthToken == ""),
-		imageEligible:               ro.galleryImageEligibility(r),
+		classifyImage:               ro.galleryImageEligibility(r),
 		documentPolicy: func(artifact string) (string, bool, error) {
 			return ro.renderDocumentPolicy(r.Context(), viewer, artifact)
 		},
@@ -1082,8 +1082,9 @@ func (v capabilityView) HasTrigger() bool {
 // visit and stays recognizable at a glance.
 type widgetView struct {
 	// URL points to the render-origin preview and is empty for a monogram.
-	URL   string
-	Image bool
+	URL         string
+	Image       bool
+	ThemedImage bool
 	// PreviewID is set only for gallery previews that can be reused.
 	PreviewID string
 	// PictureKey unlocks a previous bitmap for this login on the app origin.
@@ -1264,9 +1265,11 @@ func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
 	if v.Wrapped {
 		return v
 	}
-	if urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
+	if urls.classifyImage != nil {
+		v.Image, v.ThemedImage = urls.classifyImage(a.WidgetBlobID)
+	}
+	if v.Image {
 		v.PreviewID = render.GalleryPreviewID(urls.signer, a, urls.viewerID, urls.anonymous)
-		v.Image = true
 		v.URL = urls.widgetImage(a.ID) + "&preview=" + v.PreviewID
 	} else {
 		v.PreviewID = render.GalleryPlaceholderID(urls.signer, a, urls.viewerID, urls.anonymous)

@@ -1086,7 +1086,7 @@ guest markup, URL or instruction is interpreted by the app. Disposing the
 mount or reaching the timeout closes the channel. The frame stays live.
 
 A fresh listing or owner/recipient viewport refresh must authorize each
-card. Static images can be reused within a document under a revision key.
+card. Only unthemed static images can be reused under a revision key.
 Temporary pictures use a separate comparison key covering the viewer,
 owner, artifact, anonymous status, state-sharing mode and network settings.
 The renderer independently computes that key for the document it serves.

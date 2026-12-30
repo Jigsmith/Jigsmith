@@ -291,7 +291,7 @@ export function clearSavedPictures() {
   } catch { database = undefined; }
 }
 
-// Only a listing can supply the key. Import it without export permission,
+// Only a fresh access check supplies the key. Import it without export permission,
 // then keep it out of the DOM, History API and the render-origin iframe.
 export async function pictureAccess(well) {
   const secret = well.dataset.pictureKey;
@@ -341,8 +341,7 @@ export async function loadPicture(access, viewport) {
   bitmap.close();
 }
 
-export async function savePicture(permission, canvas) {
-  const access = await permission;
+export async function savePicture(access, canvas) {
   if (!access || !current(access.version)) return;
   const { created } = access;
   const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));

@@ -134,8 +134,9 @@ Pictures expire after seven days. A fresh listing or viewport access check
 must authorize the card and its data scope. A previous picture may briefly
 show an older theme, source or value. It disappears on completion, failure
 or timeout. Only a new capture can replace it. A change in card dimensions,
-display scale or browser color preferences can cause a miss. Static images
-can be reused inside the gallery document, up to 256 detached images.
+display scale or browser color preferences can cause a miss. The gallery keeps up to 256 detached
+static images within a document. Themed images fetch the owner's current
+palette each time the card returns.
 
 Pull to refresh clears both stores and skips the previous picture.
 Signing out or switching accounts retires saved pictures.

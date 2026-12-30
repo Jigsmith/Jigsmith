@@ -377,6 +377,8 @@ test('root-relative text keeps the frame font metrics and fits the card', async 
   await page.setViewportSize({ width: 1280, height: 800 });
   const { preview, reference } = await glancePair(
     '<!doctype html><style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>');
+  const portable = await glancePair(
+    '<!doctype html><style>html{font-size:10px}</style><main class="jigsmith-ui-v1"><span class="ex-widget-figure">$123,456</span></main>');
   await page.goto('/search');
   const widths = [];
   for (const card of [preview, reference]) {
@@ -386,6 +388,9 @@ test('root-relative text keeps the frame font metrics and fits the card', async 
       clipped: node.getBoundingClientRect().right > window.innerWidth }));
     expect(rect.clipped).toBe(false);
     widths.push(rect.width);
+  }
+  for (const card of [portable.preview, portable.reference]) {
+    await expect(card.locator('iframe.widget-ready').contentFrame().locator('span')).toHaveCSS('font-size', '20px');
   }
   expect(widths[0]).toBe(widths[1]);
 });
@@ -700,6 +705,29 @@ test('a portable static glance paints the same themed artwork as a frame', async
     expect(frame.ink).toBeGreaterThan(50);
     expect(Math.abs(image.background - frame.background)).toBeLessThan(5);
     expect(Math.abs(image.ink / frame.ink - 1)).toBeLessThan(0.15);
+  }
+});
+
+test('returning to a themed static glance fetches the current owner palette', async ({ page, glance, api }) => {
+  const well = await glance(`<!doctype html><style>html{color-scheme:light dark}
+    .ex-widget{background:var(--ex-accent)}</style>
+    <main class="jigsmith-ui-v1"><div class="ex-widget">Balance</div></main>`);
+  const setTheme = async (look: string) => expect((await api.put('/api/library/look', { data: { look } })).ok()).toBeTruthy();
+  const background = async () => {
+    await well.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    return (await sampleCanvas(well)).background;
+  };
+  try {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await setTheme('folio');
+    await page.goto('/search');
+    expect(await background()).toBe(122);
+    await scrollAway(well);
+    await setTheme('studio');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await background()).toBe(36);
+  } finally {
+    await setTheme('');
   }
 });
 
@@ -1379,7 +1407,7 @@ test('a previous picture yields to a healthy glance that no longer opts in', { t
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'updated', value: 'yes' } })).status()).toBe(204);
     const pending = Promise.withResolvers<Route>();
     await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'commit' });
     const previous = well.locator('.card-widget-previous');
     await expect(previous).toBeVisible();
     await (await pending.promise).continue();
@@ -1772,7 +1800,7 @@ async function showSavedPictures(page: Page, wells: Locator[]) {
     new MutationObserver(records => {
       for (const record of records) for (const node of record.addedNodes) {
         if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
-          (record.target as any).previousPicture = node;
+          Object.assign(record.target, { previousPicture: node });
         }
       }
     }).observe(document, { childList: true, subtree: true });
@@ -1781,7 +1809,12 @@ async function showSavedPictures(page: Page, wells: Locator[]) {
   for (const well of wells) {
     await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
-    await well.evaluate((element: any) => element.prepend(element.previousPicture));
+    await well.evaluate(element => {
+      const previous = (element as HTMLElement & { previousPicture?: HTMLCanvasElement }).previousPicture;
+      if (!previous) throw new Error('Expected the authorized picture during reload');
+      element.querySelector('iframe')!.before(previous);
+    });
+    await expect(well.locator('iframe')).toHaveCSS('opacity', '0');
   }
 }
 

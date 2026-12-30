@@ -11,12 +11,12 @@ import (
 // WebKit paints SVG images with a light color scheme even on a dark card.
 // Keep its native frame canvas until the image can match the host. This is
 // only a presentation choice. The render origin independently checks access.
-func (ro *Router) galleryImageEligibility(r *http.Request) func(string) bool {
+func (ro *Router) galleryImageEligibility(r *http.Request) func(string) (bool, bool) {
 	ua := r.UserAgent()
 	if strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/") && !strings.Contains(ua, "Chromium/") {
 		return nil
 	}
-	return ro.widgetImages.Eligible
+	return ro.widgetImages.Classify
 }
 
 // Only a freshly authorized listing or viewport refresh may unlock a

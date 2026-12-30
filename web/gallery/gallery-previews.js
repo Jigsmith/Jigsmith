@@ -22,7 +22,8 @@ export function previewKey(well) {
 export function keepPreview(widget) {
   const { key, node, well } = widget;
   if (!key || key !== previewKey(well) || widget.fallback) return false;
-  if (node.tagName !== 'IMG' || !node.complete || !node.naturalWidth) return false;
+  // The owner's default palette can change independently of the artifact.
+  if (node.tagName !== 'IMG' || node.dataset?.themedImage !== undefined || !node.complete || !node.naturalWidth) return false;
   pictures.delete(key);
   pictures.set(key, node);
   if (pictures.size > 256) pictures.delete(pictures.keys().next().value);
@@ -132,14 +133,20 @@ export async function firstScreen(templates, mount) {
     if (await preparePreview(frame, well, template)) return true;
     mount(template);
   }));
-  if (shown.some(Boolean)) await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+  // Give the browser a paint before the burst of iframe mounts. The
+  // bootstrap timer still starts the frames if this tab stops painting.
+  if (shown.some(Boolean)) {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+  }
 }
 
 // Ask exactly this opaque frame for one bitmap. No guest markup, URLs or
 // instructions are interpreted on the app origin. The port is scoped to
 // this mount, and its reply is just as untrusted as the original artwork.
 export async function capturePreview(frame, well) {
-  if (!window.ImageBitmap || !window.MessageChannel || !await accessByFrame.get(frame)) return;
+  if (!window.ImageBitmap || !window.MessageChannel) return;
+  const access = await accessByFrame.get(frame);
+  if (!access) return;
   // Let the live screen paint before asking guests to measure and serialize
   // their layouts. Other cards may still be handing off their placeholders.
   await new Promise(resolve => requestAnimationFrame(() => {
@@ -166,7 +173,7 @@ export async function capturePreview(frame, well) {
       const canvas = canvasFor(bitmap, well, size);
       if (!canvas) return;
       // Encode off-DOM. The sandbox stays visible and continues updating.
-      savePicture(accessByFrame.get(frame), canvas).catch(() => {});
+      savePicture(access, canvas).catch(() => {});
     } finally {
       bitmap.close();
     }

@@ -153,8 +153,9 @@ async function waitForPictures(page) {
     const db = await request(indexedDB.open('jigsmith-gallery-pictures'));
     try {
       const store = db.transaction('pictures').objectStore('pictures');
-      const saved = await Promise.all(frames.map(w => request(store.getKey(w.dataset.widgetKey))));
-      return saved.every(Boolean);
+      const saved = await Promise.all(frames.map(w => request(store.get(w.dataset.widgetKey))));
+      const issued = Number(document.documentElement.dataset.pictureTime);
+      return saved.every(record => record?.created >= issued);
     } finally { db.close(); }
   }), { timeout: 10000 }).toBe(true);
 }
