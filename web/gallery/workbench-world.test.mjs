@@ -100,3 +100,31 @@ test('fit keeps all sizes in view and sleeps across frame rates', () => {
     }
   }
 });
+
+test('one touch stops a fling and the next tap can open the card', () => {
+  const world = new World(ids,390,620);
+  world.down({...point(150,410,0), touch:true});
+  world.move(point(150,210,70));
+  world.up(point(150,210,75));
+  world.step(1/60);
+  const card = world.cards[2];
+  world.down({...point(150,320,90),touch:true,card});
+  world.up(point(150,320,100));
+  assert.equal(world.moved,true);
+  settle(world);
+  world.down({...point(150,320,160),touch:true,card});
+  world.up(point(150,320,175));
+  assert.equal(world.moved,false);
+});
+
+test('focus reveals the star at the edge of a magnified card', () => {
+  const world = new World(ids,390,620);
+  world.magnify(1.95);
+  const card = world.cards[3];
+  const star = {x:136,y:87,width:44,height:44};
+  world.reveal(card,star);
+  settle(world);
+  const right = world.x.value + (card.x.value+star.x+22)*world.zoom.value;
+  const bottom = world.y.value + (card.y.value+star.y+22)*world.zoom.value;
+  assert.ok(right <= world.w && bottom <= world.h);
+});

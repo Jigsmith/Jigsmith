@@ -236,6 +236,9 @@ function resume() {
   if (!document.documentElement.hidden) checkLogin(true);
 }
 
+// The workbench also runs on browsers without persistent preview support.
+// A restored document must reauthenticate even when pictures are unavailable.
+export const managesGallerySession = gallery;
 if (gallery) {
   // A frozen document must get a new authenticated listing before reappearing.
   window.addEventListener('pagehide', event => {

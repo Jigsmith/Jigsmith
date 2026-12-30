@@ -1,3 +1,5 @@
+import type { Route } from "@playwright/test";
+import { owner } from "../environment";
 import { expect, test } from '../fixtures';
 
 test('reorder, undo, restore, search and launch a real artifact', async ({ page, artifacts }) => {
@@ -95,4 +97,63 @@ test('touch gestures, page bounds and idle work with a larger library', async ({
   await expect.poll(() => live.count()).toBeGreaterThanOrEqual(2);
   await page.getByRole('link',{name:'Previous page'}).click();
   await expect(cards).toHaveCount(24);
+});
+
+test('another login retires an already open workbench', async ({page, context, artifacts}) => {
+  await artifacts.create('<p>Visible only to the current viewer</p>');
+  await page.goto('/workbench');
+  const root = page.locator('html');
+  const first = await root.getAttribute('data-picture-session');
+  expect(first).toBeTruthy();
+  const other = await context.newPage();
+  await other.goto('/auth/login?next=/settings');
+  await other.locator('#username').fill(owner.username);
+  await other.locator('#password').fill(owner.password);
+  await other.locator('button[type=submit]').click();
+  await expect(other).toHaveURL(/\/settings$/);
+  await page.bringToFront();
+  await expect(root).not.toHaveAttribute('data-picture-session',first!);
+  await expect(page.locator('.deck article')).toBeVisible();
+  await other.close();
+});
+
+test('scrolling past a slow initial frame starts the next previews before load', async ({page, api, artifacts}) => {
+  await page.setViewportSize({width:390,height:844});
+  for (let i=0;i<7;i++) {
+    const item = await artifacts.create('<p>Ready</p>');
+    const saved = await api.put('/api/artifacts/'+item.id+'/widget',{data:{body:'<script>void 0</script><p>Preview</p>'}});
+    expect(saved.ok()).toBeTruthy();
+  }
+  const held = Promise.withResolvers<Route>();
+  await page.route('**/w/**',route => held.resolve(route),{times:1});
+  await page.goto('/workbench',{waitUntil:'domcontentloaded'});
+  const frame = await held.promise;
+  try {
+    await page.mouse.move(140,400);
+    await page.mouse.wheel(0,720);
+    await expect(page.locator('.card').nth(4).locator('.widget-ready')).toBeVisible();
+  } finally {
+    await frame.abort().catch(()=>{});
+  }
+});
+
+test('keyboard focus stays in view and the landscape dock leaves the last row accessible', async ({page,artifacts}) => {
+  for (let i=0;i<6;i++) await artifacts.create('<p>Ready</p>');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/workbench');
+  const zoom = page.locator('[data-act=in]');
+  for (let i=0;i<3;i++) await zoom.click();
+  await expect(page.locator('[data-act=reset]')).toHaveText('195%');
+  await page.locator('.card-title').first().focus();
+  await page.keyboard.press('Tab');
+  const star = page.locator('.star').first();
+  await expect(star).toBeFocused();
+  await expect(star).toBeInViewport({ratio:.99});
+  await page.setViewportSize({width:844,height:390});
+  await page.mouse.move(160,225);
+  await page.mouse.wheel(0,2000);
+  const lastLeft = page.locator('.star').nth(4);
+  await expect(lastLeft).toBeInViewport({ratio:.99});
+  await lastLeft.click();
+  await expect(lastLeft).toHaveAttribute('aria-pressed','true');
 });

@@ -8,7 +8,7 @@ No fixture data is installed. The usual home page is unchanged.
 ## Try it
 
 - Swipe to browse. Grab a grip immediately, or hold a card for 260 ms to lift
-  it. Move near an edge to carry it to another row. The outlined slot shows
+  it. Tap once to stop a moving page. Move near an edge to carry it to another row. The outlined slot shows
   where it will land. A second finger cancels the move and starts a pinch.
 - Pinch around an artifact, or use Ctrl/Command + wheel. Fit all picks the
   column count that gives each artifact the most space. Tap the percentage
@@ -49,4 +49,6 @@ after building the assets. For the browser journeys, follow
 [the browser test setup](../e2e/README.md), rebuild the server, and run
 `npx --no-install playwright test workbench.spec.ts` in `e2e/`. The suite
 checks a real artifact launch, saved order and star changes, then drives a
-27-artifact library with touch input and checks that the loop sleeps.
+27-artifact library with touch input and checks that the loop sleeps. It also
+checks login changes, slow previews, keyboard focus while zoomed and access
+to the last row in landscape.

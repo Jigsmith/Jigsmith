@@ -11,4 +11,3 @@ assignee: Max Omdal
 # Experiment with a physics-driven Jigsmith gallery
 
 Build an opt-in event-loop frontend with direct manipulation, real tools and tactile mobile interactions.
-

@@ -300,6 +300,13 @@ export function initializeGalleryWidgets(root, viewport = null) {
     visibility.observe(well);
   }
   if (pending.size) {
+    // A transform camera never generates a native scroll event. Start
+    // observing on first input even if a slow iframe has delayed load.
+    if (viewport) {
+      for (const type of ['pointerdown', 'wheel', 'focusin', 'click', 'keydown']) {
+        preload.on(document, type, startNearby, { passive: true, capture: true });
+      }
+    }
     preload.on(window, 'scroll', startNearby, { passive: true });
     preload.on(window, 'resize', startNearby);
     if (document.readyState === 'complete') loaded();

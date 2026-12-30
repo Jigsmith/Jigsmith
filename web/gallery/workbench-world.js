@@ -123,16 +123,24 @@ export class World {
     this.aim(x + (this.x.target - x) * ratio, y + (this.y.target - y) * ratio, z);
   }
 
-  reveal(card) {
+  reveal(card, control) {
     const z = this.zoom.target;
-    const dx = Math.min(this.w / 2, width * z / 2 + 12);
-    const dy = Math.min(this.h / 2, height * z / 2 + 12);
-    this.aim(clamp(this.x.target, dx - card.x.target*z, this.w - dx - card.x.target*z),
-      clamp(this.y.target, dy - card.y.target*z, this.h - dy - card.y.target*z), z);
+    function axis(camera, center, extent, viewport, offset, size) {
+      const detail = control && extent*z + 24 > viewport;
+      const margin = Math.min(viewport/2, (detail ? size : extent)*z/2 + 12);
+      const point = (center + (detail ? offset : 0))*z;
+      return clamp(camera, margin - point, viewport - margin - point);
+    }
+    this.aim(axis(this.x.target,card.x.target,width,this.w,control?.x,control?.width),
+      axis(this.y.target,card.y.target,height,this.h,control?.y,control?.height), z);
   }
 
   down(p) {
     if (this.pointers.size >= 2) return;
+    // The first tap catches a moving table. Only a stationary tap opens
+    // the artifact. Ignore the final subpixel tail of a settling spring.
+    const braking = p.touch && (Math.hypot(this.x.target-this.x.value, this.y.target-this.y.value) > 5 ||
+      Math.hypot(this.x.speed,this.y.speed) > 90 || Math.abs(this.zoom.target-this.zoom.value) > .02);
     this.pointers.set(p.id, p);
     this.x.set(this.x.value);
     this.y.set(this.y.value);
@@ -144,7 +152,7 @@ export class World {
       this.moved = true;
       return;
     }
-    this.moved = false;
+    this.moved = braking;
     this.begin(p);
     if (p.card && !this.reduced) p.card.lift.target = -.32;
   }

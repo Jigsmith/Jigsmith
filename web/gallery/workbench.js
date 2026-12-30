@@ -1,6 +1,6 @@
 import { World, width, height } from './workbench-world.js';
 import { initializeGalleryWidgets } from './gallery-widgets.js';
-import { clearGalleryPreviews } from './gallery-previews.js';
+import { managesGallerySession } from './gallery-picture-cache.js';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('.stage'), plane = $('.plane'), slot = $('.slot');
@@ -8,7 +8,7 @@ const search = $('input[type=search]'), alert = $('[role=alert]');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const percent = new Intl.NumberFormat(document.documentElement.lang, {style:'percent'});
 const controls = Object.fromEntries([...document.querySelectorAll('[data-act]')].map(node => [node.dataset.act,node]));
-const partition = document.body.dataset.partition;
+const partition = document.documentElement.dataset.pictureSession || '';
 const pendingStars = new Set();
 let starRevision = 0;
 let world, deck, nodes, bounds, storageKey;
@@ -84,13 +84,13 @@ function paint() {
 
 // Keep a live preview in place only when the server returns its same
 // viewer-specific reuse key. Reparenting an iframe restarts the document.
-function receiveCards(next, fresh) {
+function receiveCards(next) {
   const incoming = new Map();
   for (const article of next.querySelectorAll('.card')) {
     const id = article.dataset.id;
     const current = nodes?.get(id);
     const key = article.querySelector('.card-widget').dataset.widgetKey;
-    if (!fresh && key && current?.querySelector('.card-widget').dataset.widgetKey === key &&
+    if (key && current?.querySelector('.card-widget').dataset.widgetKey === key &&
         current.querySelector('a').textContent === article.querySelector('a').textContent &&
         !current.querySelector('.widget-failed')) {
       const star = article.querySelector('.star');
@@ -110,11 +110,11 @@ function receiveCards(next, fresh) {
   nodes = incoming;
 }
 
-function install(next, fresh = false) {
-  if (next.dataset.partition !== partition) { location.reload(); return; }
+function install(next) {
+  if (next.dataset.partition !== partition) { retire(); return; }
   const first = !deck;
   const oldCards = new Map(world?.cards.map(card => [card.id,card]));
-  receiveCards(next,fresh);
+  receiveCards(next);
   starredOnly = deck.dataset.starred === 'true';
   const ids = [...nodes.keys()];
   lastZoom = null;
@@ -130,7 +130,7 @@ function install(next, fresh = false) {
   world = new World(ids,bounds.width,bounds.height,reduced.matches);
   // A search or star filter changes destinations, not the identities of
   // surviving cards. Start from their previous position in screen space.
-  if (previousWorld && !world.reduced && !fresh) {
+  if (previousWorld && !world.reduced) {
     for (const card of world.cards) {
       const old = oldCards.get(card.id);
       if (!old) continue;
@@ -184,22 +184,29 @@ async function notify(key) {
   dismissal = setTimeout(() => send({type:'dismiss'}),4500);
 }
 
-function load(url, delay = 0, fresh = false) {
+function retire() {
+  document.documentElement.hidden = true;
+  location.reload();
+}
+
+function load(url, delay = 0) {
   clearTimeout(debounce);
   request?.abort();
   const controller = request = new AbortController();
   debounce = setTimeout(async () => {
     const revision = starRevision;
     try {
-      const response = await fetch(url,{signal:controller.signal, headers:{'X-Jigsmith-Workbench':'cards'}});
+      const headers = {'X-Jigsmith-Workbench':'cards', 'HX-Request':'true'};
+      if (partition) headers['X-Jigsmith-Gallery-Session'] = partition;
+      const response = await fetch(url,{signal:controller.signal, headers});
       if (controller.signal.aborted) return;
-      if (response.redirected) { location.assign(url); return; }
+      if (response.redirected || response.status === 401) { retire(); return; }
       if (!response.ok) throw Error();
       const template = document.createElement('template');
       template.innerHTML = await response.text();
       const next = template.content.querySelector('.deck');
       if (!next) throw Error();
-      send({type:'results',controller,next,url,fresh,revision});
+      send({type:'results',controller,next,url,revision});
     } catch {
       if (!controller.signal.aborted) send({type:'results',controller});
     }
@@ -280,7 +287,7 @@ function handle(e) {
         world.insert(from,to);
         save(card);
       }
-      world.reveal(card);
+      world.reveal(card,e.control);
       break;
     }
     case 'filter':
@@ -296,9 +303,9 @@ function handle(e) {
       request = null;
       if (!e.next) { starredOnly = deck.dataset.starred === 'true'; notify('workbench.error'); break; }
       // A late list response must not overwrite a confirmed star change.
-      if (e.revision !== starRevision) { load(e.url,0,e.fresh); break; }
+      if (e.revision !== starRevision) { load(e.url); break; }
       history.replaceState(null,'',e.url);
-      install(e.next,e.fresh);
+      install(e.next);
       break;
     case 'star': toggle(e.id,e.button); break;
     case 'starred':
@@ -316,12 +323,30 @@ const observer = new ResizeObserver(() => send({type:'resize'}));
 observer.observe(stage);
 reduced.addEventListener('change', () => send({type:'resize'}));
 window.addEventListener('blur', () => send({type:'cancel'}));
-window.addEventListener('pageshow', e => {
-  if (e.persisted) {
-    clearGalleryPreviews();
-    load(location.href,0,true);
-  }
-});
+if (partition) {
+  deck.addEventListener('htmx:before:request', event => {
+    event.detail.ctx.request.headers['X-Jigsmith-Gallery-Session'] = partition;
+  });
+}
+if (!managesGallerySession) {
+  window.addEventListener('pagehide', e => { if (e.persisted) document.documentElement.hidden = true; });
+  window.addEventListener('pageshow', e => { if (e.persisted) retire(); });
+  // Non-secure development origins cannot use the encrypted picture cache.
+  // Check the session directly when such a tab becomes visible again.
+  if (partition) document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    const root = document.documentElement;
+    root.classList.add('checking-gallery-login');
+    try {
+      const response = await fetch('/gallery/session',{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(3000)});
+      if (response.status === 204 && response.headers.get('X-Jigsmith-Gallery-Session') === partition) {
+        root.classList.remove('checking-gallery-login');
+        return;
+      }
+    } catch { /* Re-enter the authenticated page on an uncertain result. */ }
+    retire();
+  });
+}
 
 function point(type,e) {
   return {type,id:e.pointerId,x:e.clientX-bounds.left,y:e.clientY-bounds.top,time:e.timeStamp};
@@ -359,7 +384,16 @@ stage.addEventListener('click',e => {
   if (!e.target.closest('a')) node.querySelector('a').click();
 });
 stage.addEventListener('focusin',e => {
-  if (e.target.matches(':focus-visible')) send({type:'focus',id:e.target.closest('.card')?.dataset.id});
+  const card = e.target.closest('.card');
+  if (!card || !e.target.matches(':focus-visible')) return;
+  // Coordinates relative to the card center, before camera scaling.
+  const box = e.target.getBoundingClientRect(), base = card.getBoundingClientRect();
+  const z = world.zoom.value;
+  send({type:'focus',id:card.dataset.id,control:{
+    x:(box.left+box.width/2-base.left-base.width/2)/z,
+    y:(box.top+box.height/2-base.top-base.height/2)/z,
+    width:box.width/z,height:box.height/z,
+  }});
 });
 $('main').addEventListener('click',e => {
   const button = e.target.closest('button');
