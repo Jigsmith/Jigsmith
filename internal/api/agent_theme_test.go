@@ -67,7 +67,7 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	assert.Regexp(t, regexp.MustCompile(`value="library"[^>]* checked>`), fragment, "an artifact without its own theme follows the library")
 	assert.Contains(t, fragment, `<strong id="library-theme-name-`+requestID+`">Grove</strong>`)
 	assert.Contains(t, fragment, `aria-describedby="library-theme-name-`+requestID+`"`)
-	assert.Less(t, strings.Index(fragment, `value="library"`), strings.Index(fragment, `value="folio"`), "Library comes first")
+	assert.Less(t, strings.Index(fragment, `value="library"`), strings.Index(fragment, `value="folio"`), "Gallery comes first")
 	assert.Contains(t, fragment, "support themes yet", "the unmarked demo says its choice will not show")
 	for _, choice := range themeChoices(messages.EnglishUS) {
 		assert.Contains(t, fragment, `value="`+choice.ID+`" aria-label="`+choice.Name+`"`)

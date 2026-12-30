@@ -81,6 +81,15 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 				&& tiles.every(tile => Math.abs(tile.width - tiles[0].width) < 1 && Math.abs(tile.height - tiles[0].height) < 1)
 				&& strip.scrollWidth <= strip.clientWidth;
 		})()`)
+		// Enlarged text must not push one tile's radio over its neighbor.
+		check(`(() => {
+			const root = document.documentElement;
+			root.style.fontSize = '20px';
+			const boxes = [...document.querySelectorAll('[data-controller="agent-theme"] input[name="theme"]')].map(input => input.getBoundingClientRect());
+			root.style.fontSize = '';
+			return boxes.every((a, i) => boxes.slice(i + 1).every(b =>
+				a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
+		})()`)
 		if width == 390 {
 			check(`document.documentElement.dataset.galleryTheme === 'iris'`)
 		}

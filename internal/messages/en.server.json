@@ -2460,7 +2460,7 @@
   },
   "server.api.themes.nightshade": {
     "message": "Dusk",
-    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Dusk: berry and lilac colors, with pink, lavender and cyan in dark mode. Keep it short, because it is shown in a small tile. Its saved ID is “nightshade”."
+    "description": "Name of a color theme for Jigsmith’s pages and artifacts that support themes, shown on its swatch in the theme picker on Settings and on an artifact’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Dusk: berry and lilac colors, with pink, lavender and cyan in dark mode. Keep it short, because it is shown in a small tile. Its saved ID is “nightshade”."
   },
   "server.api.themes.studio": {
     "message": "Studio",

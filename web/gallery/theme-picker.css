@@ -77,6 +77,8 @@
    the agent's theme card share this layout. */
 .artifact-theme-strip{overflow-x:visible}
 .artifact-theme-strip .appearance-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto}
+/* Columns set the width here: a minimum would overlap neighbors at large text sizes. */
+.artifact-theme-strip .appearance-choice{min-width:0}
 @media(max-width:859px){
   .artifact-theme-strip .appearance-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
