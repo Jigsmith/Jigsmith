@@ -628,11 +628,13 @@ test('a scripted glance stays live and rechecks saved values after scrolling, fi
   await expect(well.locator('canvas')).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Read glance for Account' })).toHaveCount(0);
   await state('34');
+  await observeReturn(page);
   await scrollAway(well);
   const recheck = page.waitForResponse(res => res.url().endsWith(`/artifacts/${id}/widget/open`));
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await recheck).status()).toBe(200);
   await expect(heading).toHaveText('Balance 34');
+  await expect(frame).toHaveAttribute('data-previous-at-mount', '');
   const query = page.locator('[data-gallery-query]');
   await query.fill('no match');
   await expect(card).toHaveCount(0);
@@ -647,6 +649,17 @@ test('a scripted glance stays live and rechecks saved values after scrolling, fi
   await expect(query).toHaveValue('Account');
   await expect(page.locator('[data-gallery-refresh]')).toBeHidden();
 });
+
+// Observe the handoff synchronously. A fast frame can finish between two
+// Playwright calls, so a later screenshot might only see the live result.
+async function observeReturn(page: Page) {
+  await page.evaluate(() => {
+    document.addEventListener('jigsmith:widget-mounted', event => {
+      const frame = event.target as HTMLElement;
+      if (frame.previousElementSibling?.matches('.card-widget-previous')) frame.dataset.previousAtMount = '';
+    });
+  });
+}
 
 async function storedPicture(well: Locator, alter?: 'date' | 'ciphertext') {
   return well.evaluate(async (element, field) => {
@@ -1517,11 +1530,15 @@ test('returning to a gallery renews live frames and a failed refresh can retry',
   await page.goto('/');
   await expect(picture).toBeVisible();
   const original = await picture.elementHandle();
+  const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  await expect.poll(() => storedPicture(well)).toBeTruthy();
+  await observeReturn(page);
   await page.locator('.gallery-spaces [href="/activity"]').click();
   await expect(page.locator('.activity-feed')).toBeAttached();
   await expect(refresh).toHaveCount(0);
   await page.locator('.gallery-spaces [href="/"]').click();
   await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute('data-previous-at-mount', '');
   expect(await picture.evaluate((current, first) => current === first, original)).toBe(false);
   expect(renders).toBe(2);
 

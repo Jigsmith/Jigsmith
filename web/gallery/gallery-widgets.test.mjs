@@ -192,6 +192,21 @@ test("deferred widgets keep their first URL only while near the viewport", async
   assert.deepEqual(far.events, ["refresh"]);
 });
 
+test("scrolling away during a picture lookup discards the pending frame and allows a fresh check", async () => {
+  const page = await loadWidgets();
+  const card = page.addWidget({ deferred: true });
+  card.well.dataset.widgetKey = "saved";
+  card.well.dataset.pictureKey = "listing";
+  await page.process(card);
+  page.intersect(card, true);
+  page.intersect(card, false);
+  page.intersect(card, true);
+  page.runTimers();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(card.frame.parentNode, card.well);
+  assert.deepEqual(card.events, ["dispose", "refresh"]);
+});
+
 test("deferred widgets mount without IntersectionObserver", async () => {
   const page = await loadWidgets({ intersection: false });
   const card = page.addWidget({ deferred: true });
@@ -265,6 +280,25 @@ test("offscreen previews wait until the first screen has settled", async () => {
   assert.equal(visibility.observed.size, 0);
   runTimers();
   assert.ok(visibility.observed.has(first.well));
+});
+
+test("a jump back checks visible cards before adjacent rows, and another scroll starts the rest", async () => {
+  const page = await loadWidgets();
+  const neighbor = page.addWidget();
+  await page.process(neighbor);
+  page.intersect(page.first, false);
+  page.intersect(neighbor, false);
+  page.visibility.callback([
+    { target: neighbor.well, isIntersecting: true, boundingClientRect: { top: 880, bottom: 1012 } },
+    { target: page.first.well, isIntersecting: true, boundingClientRect: { top: 60, bottom: 192 } },
+  ]);
+  assert.deepEqual(page.first.events, ["dispose", "refresh"]);
+  assert.deepEqual(neighbor.events, ["dispose"]);
+  assert.ok(!page.visibility.observed.has(neighbor.well));
+  await page.page.dispatchOnWindow("scroll");
+  assert.ok(page.visibility.observed.has(neighbor.well));
+  page.intersect(neighbor, true);
+  assert.deepEqual(neighbor.events, ["dispose", "refresh"]);
 });
 
 test("a disconnected gallery cannot start loading its delayed previews", async () => {

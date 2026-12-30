@@ -176,11 +176,13 @@ func widgetImageForLook(body []byte, look func() string) ([]byte, bool) {
 	// Only the renderer supplies this layer. Do not exempt any author style
 	// from the normal SVG checks, even if it claims to be a theme.
 	if css != "" {
-		out.WriteString("<style>")
-		if xml.EscapeText(&out, []byte(css)) != nil {
+		// Keep the theme as one XML text section, like the author styles.
+		if strings.Contains(css, "]]>") {
 			return nil, false
 		}
-		out.WriteString("</style>")
+		out.WriteString("<style><![CDATA[")
+		out.WriteString(css)
+		out.WriteString("]]></style>")
 	}
 	// A frame whose scheme differs from the gallery gets an opaque canvas.
 	// Keep the backing outside the author's markup, backgrounds and stacking

@@ -72,6 +72,7 @@ function canvasFor(bitmap, well, size, previous = false) {
 export function claimPreview(frame, well) {
   if (frame?.tagName !== 'IFRAME' || !well.dataset.pictureKey) return;
   accessByFrame.set(frame, pictureAccess(well));
+  return true;
 }
 
 export async function preparePreview(frame, well, template) {
@@ -127,6 +128,10 @@ export async function preparePreview(frame, well, template) {
   }).catch(() => {}); // A miss leaves the live render in charge.
 }
 
+function afterPaint() {
+  return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+}
+
 export async function firstScreen(templates, mount) {
   const shown = await Promise.all(templates.map(async ({ frame, well, template }) => {
     if (!well.isConnected) return;
@@ -135,9 +140,16 @@ export async function firstScreen(templates, mount) {
   }));
   // Give the browser a paint before the burst of iframe mounts. The
   // bootstrap timer still starts the frames if this tab stops painting.
-  if (shown.some(Boolean)) {
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
-  }
+  if (shown.some(Boolean)) await afterPaint();
+}
+
+// Returning cards get new credentials individually. Keep each frame inert
+// until its authorized picture gets a paint, or start it at once on a miss.
+export function returnPreview(frame, well, template, mount) {
+  const timer = setTimeout(mount, 240);
+  preparePreview(frame, well, template)
+    .then(shown => shown && afterPaint())
+    .finally(() => { clearTimeout(timer); mount(); });
 }
 
 // Ask exactly this opaque frame for one bitmap. No guest markup, URLs or

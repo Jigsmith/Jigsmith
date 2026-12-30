@@ -1,6 +1,6 @@
 import { eventScope } from './event-scope.js';
 import { focusAndReveal } from './focus-reveal.js';
-import { capturePreview, claimPreview, keepPreview, preparePreview, previewKey, takePreview } from './gallery-previews.js';
+import { capturePreview, claimPreview, keepPreview, preparePreview, previewKey, returnPreview, takePreview } from './gallery-previews.js';
 
 // Keep gallery previews near the viewport. Detaching an iframe destroys
 // its live document. Both images and frames need fresh credentials on return.
@@ -9,14 +9,26 @@ export function initializeGalleryWidgets(root) {
   const events = eventScope();
   const widgets = new Map();
   const framesOnly = document.documentElement.dataset.widgetFramesOnly !== undefined;
+  function onScreen(box) {
+    return box?.bottom > 0 && box.top < window.innerHeight;
+  }
+
   const visibility = typeof IntersectionObserver === 'function' && new IntersectionObserver((entries) => {
+    // A jump can bring a whole screen back at once. Prioritize the
+    // visible access checks over preloading adjacent rows as on first load.
+    const returning = entries.some(entry => entry.isIntersecting &&
+      onScreen(entry.boundingClientRect) && !widgets.get(entry.target)?.node);
     for (const entry of entries) {
       const widget = widgets.get(entry.target);
       if (!widget || !entry.target.isConnected) continue;
       widget.visible = entry.isIntersecting;
-      if (entry.isIntersecting) mount(widget);
-      else unmount(widget);
+      if (!entry.isIntersecting) unmount(widget);
+      else if (returning && !widget.node && !onScreen(entry.boundingClientRect)) {
+        visibility.unobserve(entry.target);
+        pending.add(entry.target);
+      } else mount(widget);
     }
+    if (returning && pending.size) deferNearby();
   }, { rootMargin: '400px 0px' });
 
   // Let the first screen settle before spending work on neighboring cards.
@@ -41,12 +53,17 @@ export function initializeGalleryWidgets(root) {
     const { well, node } = widget;
     // An initially distant card may never have mounted. Its original
     // credential can still expire before it first approaches the viewport.
-    if (node?.parentNode === well) {
+    if (widget.template) {
+      widget.template.remove();
+      widget.template = null;
+      node.dispatchEvent(new Event('jigsmith:widget-dispose'));
+    } else if (node?.parentNode === well) {
       const kept = keepPreview(widget);
       node.dispatchEvent(new Event('jigsmith:widget-dispose'));
       node.remove();
       if (node.tagName === 'IMG' && !kept) node.removeAttribute('src');
     }
+    widget.opening = false;
     widget.node = null;
     well.classList.remove('has-frame', 'widget-failed');
   }
@@ -65,16 +82,29 @@ export function initializeGalleryWidgets(root) {
 
   function mount(widget) {
     const { well, node } = widget;
-    if (widget.refreshing || node?.parentNode === well) return;
+    if (widget.refreshing || widget.opening || node?.parentNode === well) return;
     if (widget.fallback || !node) {
       refresh(widget);
       return;
     }
-    if (restore(widget, node)) return;
+    if (!restore(widget, node)) openPreview(widget);
+  }
+
+  function openPreview(widget) {
+    const { well, node } = widget;
     well.classList.add('has-frame');
-    well.append(node);
-    if (widget.showPrevious) preparePreview(node, well);
-    node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
+    function attach() {
+      if (!well.isConnected || widget.node !== node || node.parentNode === well) return;
+      widget.template?.remove();
+      widget.template = null;
+      widget.opening = false;
+      well.append(node);
+      node.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
+    }
+    if (widget.showPrevious && widget.template) {
+      widget.opening = true;
+      returnPreview(node, well, widget.template, attach);
+    } else attach();
   }
 
   function beforeRequest(event) {
@@ -121,8 +151,21 @@ export function initializeGalleryWidgets(root) {
         !widget.well.isConnected || event.defaultPrevented || ctx.request.signal?.aborted) return;
     const next = tasks?.[0]?.fragment?.firstElementChild;
     if (!next?.matches(selector) || previewKey(next) !== widget.key) return;
-    const node = next.querySelector('template[data-widget-preview]')?.content.firstElementChild;
-    if (node && restore(widget, node)) event.preventDefault();
+    const template = next.querySelector('template[data-widget-preview]');
+    const node = template?.content.firstElementChild;
+    if (!node) return;
+    if (restore(widget, node)) event.preventDefault();
+    else if (claimPreview(node, next)) {
+      // Take the fresh frame and its credentials directly from the response.
+      // The existing well is already visible and observed.
+      event.preventDefault();
+      widget.node = node;
+      widget.template = template;
+      widget.showPrevious = true;
+      widget.well.append(template);
+      connectPreview(widget);
+      openPreview(widget);
+    }
   }
 
   function refreshFinished(event) {
@@ -203,8 +246,9 @@ export function initializeGalleryWidgets(root) {
     if (widgets.has(well)) return;
     const template = well.querySelector('template[data-widget-preview]');
     const node = template?.content.firstElementChild || well.querySelector('.card-widget-frame, .card-widget-image');
-    template?.remove();
-    claimPreview(node, well);
+    // Keep the inert template as the anchor for a possible placeholder.
+    const anchor = claimPreview(node, well) && template;
+    if (!anchor) template?.remove();
     // A controller can reconnect to the same DOM after disconnect removed
     // its previews. The well still has its server-owned refresh URL.
     const image = node?.tagName === 'IMG';
@@ -212,7 +256,7 @@ export function initializeGalleryWidgets(root) {
     // from an inert template have not made a request yet.
     const failed = image && !template && node.complete && !node.naturalWidth;
     const widget = {
-      well, node, refreshing: false,
+      well, node, template: anchor, refreshing: false,
       // A distant card from the initial listing must not reveal old pixels
       // much later. A viewport refresh supplies its own fresh access check.
       showPrevious: !initial,
@@ -263,10 +307,7 @@ export function initializeGalleryWidgets(root) {
   visit(root, well => register(well, true));
   // A space switch and a scroll during startup both leave visible
   // templates. Measure them together before inserting any documents.
-  const visible = Array.from(pending).filter(well => {
-    const box = well.getBoundingClientRect();
-    return box.bottom > 0 && box.top < window.innerHeight;
-  });
+  const visible = Array.from(pending).filter(well => onScreen(well.getBoundingClientRect()));
   for (const well of visible) {
     const widget = widgets.get(well);
     pending.delete(well);
@@ -276,13 +317,17 @@ export function initializeGalleryWidgets(root) {
     mount(widget);
     visibility.observe(well);
   }
-  if (pending.size) {
+  if (pending.size) deferNearby();
+  return disconnect;
+
+  function deferNearby() {
+    preload.disconnect();
+    clearTimeout(preloadTimer);
     preload.on(window, 'scroll', startNearby, { passive: true });
     preload.on(window, 'resize', startNearby);
     if (document.readyState === 'complete') loaded();
     else preload.on(window, 'load', loaded);
   }
-  return disconnect;
 
   function disconnect() {
     events.disconnect();
