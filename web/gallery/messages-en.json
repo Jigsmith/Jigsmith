@@ -177,7 +177,7 @@
   },
   "edit.removeThisArtifactSCustomWidget": {
     "message": "Restore the default glance? This removes the custom HTML and discards any unsaved glance edits.",
-    "description": "Browser confirmation before removing a tool's glance. 'Gallery' is the person's library."
+    "description": "Browser confirmation before removing a tool's glance. 'Gallery' is the person's collection of artifacts."
   },
   "edit.removed": {
     "message": "Removed",
@@ -297,7 +297,7 @@
   },
   "new.couldnTReachTheServerSo": {
     "message": "Couldn’t reach the server. Check Search for the artifact before trying again.",
-    "description": "On the page for adding a tool. Network error while creating; it may or may not have worked. 'Search' is the library tab."
+    "description": "On the page for adding a tool. Network error while creating; it may or may not have worked. 'Search' is the gallery tab."
   },
   "new.couldnTReadTheServerS": {
     "message": "Couldn’t read the server’s response. Try again.",
@@ -419,7 +419,7 @@
   },
   "new.theArtifactWasCreatedButThe": {
     "message": "The artifact was created, but the server response was unreadable. Find it in Search. Don’t create it again.",
-    "description": "On the page for adding a tool. Error after creating. 'Search' is the library tab."
+    "description": "On the page for adding a tool. Error after creating. 'Search' is the gallery tab."
   },
   "new.thisBrowserIsBlockingTheStorage": {
     "message": "Your browser couldn’t save the description. Allow site data for Jigsmith and try again.",
@@ -1145,8 +1145,8 @@
     "description": "Modify mode (the agent conversation on a tool's page). Status while the agent works."
   },
   "gallery.readOnly": {
-    "message": "Sign in to edit this library.",
-    "description": "Error when a visitor without an account tries to change something. 'Gallery' is the library."
+    "message": "Sign in to edit this gallery.",
+    "description": "Error when a visitor without an account tries to change something. 'Gallery' is the person's collection of artifacts."
   },
   "gallery.session.changed": {
     "message": "The account signed in here changed. Reload the page to continue.",
@@ -1781,12 +1781,12 @@
     "description": "In the tag dialog, status text. Error."
   },
   "tags.deleted": {
-    "message": "Tag deleted from your library.",
-    "description": "In the tag dialog, status text. 'Gallery' is the person's library."
+    "message": "Tag deleted from your gallery.",
+    "description": "In the tag dialog, status text. 'Gallery' is the person's collection of artifacts."
   },
   "tags.saved": {
-    "message": "Tag updated across your library.",
-    "description": "In the tag dialog, status text. 'Gallery' is the person's library."
+    "message": "Tag updated across your gallery.",
+    "description": "In the tag dialog, status text. 'Gallery' is the person's collection of artifacts."
   },
   "tags.deleteButton": {
     "message": "Delete tag",
@@ -2855,19 +2855,19 @@
   },
   "libraryLook.refreshFailed": {
     "message": "Theme saved. Reload to refresh the choices.",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Error when the theme was saved but the list of choices could not be refreshed."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Error when the theme was saved but the list of choices could not be refreshed."
   },
   "libraryLook.saveFailed": {
     "message": "Couldn’t save: {error}",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Error when saving the theme failed. {error} is the server’s reason."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Error when saving the theme failed. {error} is the server’s reason."
   },
   "libraryLook.saved": {
     "message": "Theme saved.",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Confirmation after the chosen theme was saved."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Confirmation after the chosen theme was saved."
   },
   "libraryLook.saving": {
     "message": "Saving theme…",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Status while the chosen theme is saved."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Status while the chosen theme is saved."
   },
   "themeUpdate.added": {
     "message": "Theme support added.",

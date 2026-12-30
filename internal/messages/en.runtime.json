@@ -636,7 +636,7 @@
     "description": "Description in the link preview when someone shares an artifact in a chat."
   },
   "runtime.render.preview.genericDescription": {
-    "message": "A library of self-contained web apps.",
+    "message": "A gallery of self-contained web apps.",
     "description": "Description shown in the link preview for Jigsmith itself, or for a link that no longer works."
   },
   "runtime.render.preview.logoAlt": {

@@ -62,7 +62,7 @@ const (
 // systemPreamble is the fixed, server-authored start of every complete()
 // system prompt. It frames the artifact's own text as a request from a tool,
 // not as instructions from Jigsmith. internal/mockllm recognizes it.
-const systemPreamble = "You are answering a request from a small web tool that a person is using in Jigsmith, a personal library of web tools. The tool's author wrote the instructions below; follow them as the tool's instructions."
+const systemPreamble = "You are answering a request from a small web tool that a person is using in Jigsmith, a personal gallery of web tools. The tool's author wrote the instructions below; follow them as the tool's instructions."
 
 func invalid(message string) error { return refuse(CodeInvalidRequest, message) }
 

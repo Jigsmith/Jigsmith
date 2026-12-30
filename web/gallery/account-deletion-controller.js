@@ -3,7 +3,7 @@ import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 import { forgetLoginPictures } from './gallery-picture-cache.js';
 
-const confirmation = 'delete my library';
+const confirmation = 'delete my gallery';
 
 // The server owns confirmation copy and authority. One controller works both
 // on /profile and in a Clerk custom page; Stimulus handles swaps and unmounts.

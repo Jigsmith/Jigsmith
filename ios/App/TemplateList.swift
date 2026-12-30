@@ -112,7 +112,7 @@ private struct TemplateSetup: View {
             } header: {
                 Text("Artifact and widget")
             } footer: {
-                Text("Create both in your library. You can adjust labels, preview each size and review access before installing.")
+                Text("Create both in your gallery. You can adjust labels, preview each size and review access before installing.")
             }
             if let problem = model.problem { Text(problem).font(.callout) }
             Section {

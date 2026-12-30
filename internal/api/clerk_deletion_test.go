@@ -49,7 +49,7 @@ func TestClerkAccountDeletionRevokesSessionsAndFencesReplay(t *testing.T) {
 		c.AuthToken = ""
 	})
 	request := func(method, path, subject string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "https://app.test"+path, strings.NewReader(`{"confirm":"delete my library"}`))
+		r := httptest.NewRequest(method, "https://app.test"+path, strings.NewReader(`{"confirm":"delete my gallery"}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Test-Clerk-Subject", subject)
 		w := httptest.NewRecorder()
@@ -100,7 +100,7 @@ func TestClerkIdentityDeletionFailureIsDurableAndRetried(t *testing.T) {
 	require.NoError(t, err)
 	member, err := st.UpsertHostedUser(ctx, "clerk:member", "member@example.test", hosted.createdAt)
 	require.NoError(t, err)
-	r := httptest.NewRequest("DELETE", "https://app.test/api/account", strings.NewReader(`{"confirm":"delete my library"}`))
+	r := httptest.NewRequest("DELETE", "https://app.test/api/account", strings.NewReader(`{"confirm":"delete my gallery"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Test-Clerk-Subject", "clerk:member")
 	w := httptest.NewRecorder()
@@ -138,7 +138,7 @@ func TestClerkDeleteDoesNotRemoveProviderUserWhenStoreGuardRefuses(t *testing.T)
 	require.NoError(t, err)
 	require.NoError(t, st.SetHostedUserAdmin(ctx, member.ID, true))
 	hosted.onRevoke = func() { require.NoError(t, st.SetHostedUserAdmin(ctx, admin.ID, false)) }
-	r := httptest.NewRequest("DELETE", "/api/account", strings.NewReader(`{"confirm":"delete my library"}`))
+	r := httptest.NewRequest("DELETE", "/api/account", strings.NewReader(`{"confirm":"delete my gallery"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Test-Clerk-Subject", "clerk:member")
 	w := httptest.NewRecorder()
