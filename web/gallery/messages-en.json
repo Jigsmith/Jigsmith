@@ -2977,8 +2977,8 @@
     "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
   },
   "settingsNav.libraryLook": {
-    "message": "Library · {theme}",
-    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+    "message": "Gallery · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the gallery theme. {theme} is the gallery theme's name, such as Folio."
   },
   "state.record": {
     "message": "Record {index}",

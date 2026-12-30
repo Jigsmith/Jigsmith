@@ -702,8 +702,8 @@ it has no person-facing chat surface.
 The agent calls `choose_theme()` when the person asks to change the artifact's
 theme or see the available themes. The tool is `model-only` and available only in a bound browser Modify
 session; it is absent in background, unbound create and iPhone sessions.
-The card offers the same choices as the artifact's settings page: Library first,
-which follows the owner's library theme, then every canonical theme. Both pages
+The card offers the same choices as the artifact's settings page: Gallery first,
+which follows the owner's gallery theme, then every canonical theme. Both pages
 share the `librarySwatch` and `themeSwatch` partials.
 Choosing saves the look of the session's artifact and never the library's;
 `"look":"library"` clears the artifact's own look. Cancellation leaves it

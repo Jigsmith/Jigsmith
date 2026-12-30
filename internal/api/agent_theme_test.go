@@ -164,7 +164,7 @@ func TestAgentThemeChoiceFollowsLibrary(t *testing.T) {
 	assert.Empty(t, artifactLook(t, h, artifact), "following the library clears the artifact's own theme")
 	keptConversation(t, h.router, artifact, session, 1)
 	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
-	assert.Contains(t, history, "Theme set to follow your library.")
+	assert.Contains(t, history, "Theme set to follow your gallery.")
 	assert.Contains(t, history, `data-theme-outcome="saved"`)
 }
 

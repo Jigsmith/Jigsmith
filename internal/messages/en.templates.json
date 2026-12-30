@@ -953,8 +953,8 @@
     "description": "Heading of the agent's card that offers themes for the artifact."
   },
   "templates.agentTheme.help": {
-    "message": "Pick a theme for this artifact. Library follows the theme in your settings.",
-    "description": "Help under the heading of the theme card in the agent conversation. “Library” is the label of the first choice, templates.edit.library."
+    "message": "Pick a theme for this artifact. Gallery follows the theme in your settings.",
+    "description": "Help under the heading of the theme card in the agent conversation. “Gallery” is the label of the first choice, templates.edit.library."
   },
   "templates.agentTheme.historyLabel": {
     "message": "Theme choice",
@@ -989,12 +989,12 @@
     "description": "Outcome on the theme card after the person chose the Kiln theme."
   },
   "templates.agentTheme.setLibrary": {
-    "message": "Theme set to follow your library.",
-    "description": "Outcome on the theme card after the person chose to follow the theme picked for the whole library."
+    "message": "Theme set to follow your gallery.",
+    "description": "Outcome on the theme card after the person chose to follow the theme picked for the whole gallery."
   },
   "templates.agentTheme.setNightshade": {
-    "message": "Theme set to Nightshade.",
-    "description": "Outcome on the theme card after the person chose the Nightshade theme."
+    "message": "Theme set to Dusk.",
+    "description": "Outcome on the theme card after the person chose the Dusk theme, whose saved ID is “nightshade”."
   },
   "templates.agentTheme.setStudio": {
     "message": "Theme set to Studio.",
@@ -2401,8 +2401,8 @@
     "description": "On a tool's edit page. Accessible label of the hidden file input for that JSON file."
   },
   "templates.edit.library": {
-    "message": "Library",
-    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it. Also on the agent’s theme card."
+    "message": "Gallery",
+    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Label on the choice that follows the gallery’s theme; the gallery theme’s name is shown under it. Keep it short: it shares a small tile with the theme names. Also on the agent’s theme card."
   },
   "templates.edit.location": {
     "message": "Location",
@@ -2573,8 +2573,8 @@
     "description": "Button offered when an artifact's source does not support themes yet, asking the agent to add that support."
   },
   "templates.edit.useLibraryTheme": {
-    "message": "Use library theme",
-    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings. Also on the agent’s theme card."
+    "message": "Use gallery theme",
+    "description": "In the Appearance panel of an artifact’s settings page, where the owner picks the artifact’s color theme. A theme restyles Jigsmith’s pages and artifacts that support themes. Accessible name of the choice that follows the theme picked for the whole gallery on Settings. Also on the agent’s theme card."
   },
   "templates.edit.versions": {
     "message": "Versions",

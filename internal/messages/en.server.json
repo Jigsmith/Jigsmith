@@ -2439,7 +2439,7 @@
     "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.setInJigsmith": {
-    "message": "Change the library theme in Jigsmith.",
+    "message": "Change the gallery theme in Jigsmith.",
     "description": "API error: the library’s theme can only be changed from Jigsmith’s own pages, such as Settings. A theme restyles Jigsmith’s pages and compatible artifacts."
   },
   "server.api.themes.folio": {
@@ -2459,8 +2459,8 @@
     "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Kiln (a pottery oven): terracotta accents."
   },
   "server.api.themes.nightshade": {
-    "message": "Nightshade",
-    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Nightshade (a plant with dark berries): berry and lilac colors, with pink, lavender and cyan in dark mode."
+    "message": "Dusk",
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Dusk: berry and lilac colors, with pink, lavender and cyan in dark mode. Keep it short, because it is shown in a small tile. Its saved ID is “nightshade”."
   },
   "server.api.themes.studio": {
     "message": "Studio",
@@ -2641,8 +2641,8 @@
     "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
   },
   "server.api.settingsNav.libraryLook": {
-    "message": "Library · {theme}",
-    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+    "message": "Gallery · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the gallery theme. {theme} is the gallery theme's name, such as Folio."
   },
   "server.api.settingsNav.keyCount": {
     "one": "{count} key",

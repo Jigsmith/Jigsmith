@@ -70,13 +70,16 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 		check(fmt.Sprintf(`document.querySelector('[data-controller="agent-theme"] input[value="%s"]').checked`, current))
 		check(`document.querySelectorAll('[data-controller="agent-theme"] .theme-preview').length === document.querySelectorAll('[data-controller="agent-theme"] input[name="theme"]').length`)
 		check(`document.documentElement.scrollWidth <= innerWidth`)
-		// The layout of the artifact's settings: Library on its own row, then a
-		// grid that shows every theme without scrolling.
+		// The layout of the artifact's settings: Gallery and every theme fill an
+		// even grid of equal tiles without scrolling.
 		check(`(() => {
 			const strip = document.querySelector('[data-controller="agent-theme"] .artifact-theme-strip');
-			const row = strip.querySelector('.library-choice').getBoundingClientRect();
-			const first = strip.querySelector('input[value="folio"]').getBoundingClientRect();
-			return first.top >= row.bottom && first.left === row.left && row.width > first.width * 1.5 && strip.scrollWidth <= strip.clientWidth;
+			const tiles = [...strip.querySelectorAll('.appearance-choice')].map(tile => tile.getBoundingClientRect());
+			const columns = innerWidth > 859 ? 4 : 2;
+			const rows = new Set(tiles.map(tile => Math.round(tile.top)));
+			return tiles.length % columns === 0 && rows.size === tiles.length / columns
+				&& tiles.every(tile => Math.abs(tile.width - tiles[0].width) < 1 && Math.abs(tile.height - tiles[0].height) < 1)
+				&& strip.scrollWidth <= strip.clientWidth;
 		})()`)
 		if width == 390 {
 			check(`document.documentElement.dataset.galleryTheme === 'iris'`)
@@ -129,7 +132,7 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 			run(chromedp.Evaluate[chromedp.Void](`window.__frameBefore = document.querySelector('#live-artifact-frame').contentWindow`))
 			run(chromedp.Click(chromedp.CSS(`[data-controller="agent-theme"] input[value="library"]`)),
 				chromedp.Click(chromedp.CSS(`[data-controller="agent-theme"] [type="submit"]`)),
-				chromedp.Poll[chromedp.Void](`document.querySelector('[data-interaction-id]')?.dataset.pending === 'false' && document.querySelector('.question-completed')?.textContent.includes('Theme set to follow your library.') && document.documentElement.dataset.galleryTheme === 'grove'`))
+				chromedp.Poll[chromedp.Void](`document.querySelector('[data-interaction-id]')?.dataset.pending === 'false' && document.querySelector('.question-completed')?.textContent.includes('Theme set to follow your gallery.') && document.documentElement.dataset.galleryTheme === 'grove'`))
 			check(`document.querySelector('#live-artifact-frame').contentWindow !== window.__frameBefore`)
 			require.Empty(t, artifactLook(t, h, artifact))
 			settles(t, events, 1)
