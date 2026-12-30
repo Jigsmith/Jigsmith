@@ -60,13 +60,14 @@ export class World {
   // Browser chrome, a keyboard and rotation can all change the viewport.
   // Keep the nearest artifact in the same part of the screen across reflow.
   // An untouched page still starts at the beginning, even if columns change.
-  view() {
+  view(survivors) {
     if (this.fitted && this.zoom.target === this.fit) return { fitted: true };
     const original = this.zoom.target === this.initial;
     const top = Math.max(this.h / 2, this.tableHeight * this.initial / 2 + 16);
     if (original && Math.abs(this.y.target - top) < 3 && this.x.target === this.w / 2) return;
     let nearest, best = Infinity;
     for (const card of this.cards) {
+      if (survivors && !survivors.has(card.id)) continue;
       const x = this.x.value + card.x.value * this.zoom.value;
       const y = this.y.value + card.y.value * this.zoom.value;
       const d = Math.hypot(x - this.w / 2, y - this.h / 2);

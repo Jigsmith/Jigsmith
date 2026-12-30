@@ -8,6 +8,7 @@ const search = $('input[type=search]'), alert = $('[role=alert]');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const percent = new Intl.NumberFormat(document.documentElement.lang, {style:'percent'});
 const position = new Intl.NumberFormat(document.documentElement.lang);
+const maxLivePreviews = 8;
 const controls = Object.fromEntries([...document.querySelectorAll('[data-act]')].map(node => [node.dataset.act,node]));
 const partition = document.documentElement.dataset.pictureSession || '';
 const pendingStars = new Set();
@@ -15,7 +16,7 @@ let starRevision = 0;
 let world, deck, nodes, bounds, storageKey;
 let frame, previous, hold, dismissal, request, debounce;
 let overview, starredOnly, lastSlot, lastUndo, lastRedo;
-let events = [], lastDrag, lastZoom, lastPlane;
+let events = [], lastDrag, lastZoom, lastPlane, lastTargetSize;
 let touchInput = false;
 
 // Input, timers and completions wake a single sleeping loop. Only simulation
@@ -54,6 +55,14 @@ function paint() {
     plane.classList.toggle('overview',compact);
   }
   if (z !== lastZoom) {
+    // Keep the hit area at least 44 screen pixels. Change layout at a few
+    // scale thresholds only, never on each frame of a pinch.
+    const size = z >= 1 ? 44 : z >= .85 ? 52 : z >= .7 ? 64 : 106;
+    if (size !== lastTargetSize) {
+      plane.style.setProperty('--target-size', size + 'px');
+      plane.classList.toggle('small', size === 106);
+      lastTargetSize = size;
+    }
     const label = percent.format(z);
     if (label !== controls.reset.textContent) controls.reset.textContent = label;
     if (controls.in.disabled !== (z >= 2.25)) controls.in.disabled = z >= 2.25;
@@ -114,6 +123,7 @@ function receiveCards(next) {
 function install(next) {
   if (next.dataset.partition !== partition) { retire(); return; }
   const first = !deck;
+  const refresh = !first && ['query','offset','starred'].every(key => deck.dataset[key] === next.dataset[key]);
   const oldCards = new Map(world?.cards.map(card => [card.id,card]));
   receiveCards(next);
   starredOnly = deck.dataset.starred === 'true';
@@ -129,7 +139,7 @@ function install(next) {
   bounds = viewport();
   const previousWorld = world;
   const saved = first && history.state?.workbench;
-  const view = saved?.partition === partition ? saved.view : null;
+  const view = refresh ? world.view(nodes) : saved?.partition === partition ? saved.view : null;
   world = new World(ids,bounds.width,bounds.height,reduced.matches,view);
   // A search or star filter changes destinations, not the identities of
   // surviving cards. Start from their previous position in screen space.
@@ -159,7 +169,7 @@ function install(next) {
   paint();
   // Observe the clipping surface itself. A small lead gives the next card
   // time to draw before the user reaches it, including during a fast fling.
-  if (first) initializeGalleryWidgets(deck,stage);
+  if (first) initializeGalleryWidgets(deck,stage,maxLivePreviews);
   window.htmx.process(deck);
 }
 
@@ -169,7 +179,7 @@ function save(card) {
     const message = $('#move-message').content.cloneNode(true);
     message.querySelector('[data-title]').textContent = nodes.get(card.id).querySelector('a').textContent;
     message.querySelector('[data-position]').textContent = position.format(world.cards.indexOf(card) + 1);
-    $('[role=status]').replaceChildren(message);
+    $('#workbench-status').replaceChildren(message);
   }
   if (deck.dataset.query) return;
   try {
@@ -267,8 +277,7 @@ function handle(e) {
       if (bounds.width === before.width && bounds.height === before.height && world.reduced === reduced.matches) break;
       world.reduced = reduced.matches;
       world.resize(bounds.width,bounds.height);
-      const focused = stage.querySelector(':focus-visible');
-      if (focused) revealFocus(focused);
+      revealFocus();
       break;
     }
     case 'wheel':
@@ -279,7 +288,11 @@ function handle(e) {
     case 'fit': case 'reset': world.home(e.type === 'fit'); break;
     case 'out': case 'in': world.magnify(e.type === 'in' ? 1.25 : .8); break;
     case 'undo': case 'redo':
-      if (!world.pointers.size) { world.history(e.type === 'undo'); save(); }
+      if (!world.pointers.size) {
+        world.history(e.type === 'undo');
+        save();
+        revealFocus();
+      }
       break;
     case 'help': $('dialog').showModal(); break;
     case 'dismiss': alert.hidden = true; break;
@@ -415,8 +428,8 @@ function focusedControl(card, target) {
     width:box.width/z,height:box.height/z,
   };
 }
-function revealFocus(target) {
-  const card = target.closest('.card');
+function revealFocus(target = stage.querySelector(':focus-visible')) {
+  const card = target?.closest('.card');
   if (card) send({type:'focus',id:card.dataset.id,control:focusedControl(card,target)});
 }
 stage.addEventListener('focusin',e => {

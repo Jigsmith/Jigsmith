@@ -18,7 +18,7 @@ test('reorder, undo, restore, search and launch a real artifact', async ({ page,
   await expect(page.locator('.slot')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.slot')).toBeHidden();
-  await expect(page.getByRole('status')).toContainText('position 3');
+  await expect(page.locator('#workbench-status')).toContainText('position 3');
   await expect.poll(async () => (await first.boundingBox())!.x).toBeGreaterThan(dest!.x-12);
   await page.getByRole('button',{name:'Undo move'}).click();
   await expect.poll(async () => (await first.boundingBox())!.x).toBeLessThan(box!.x+12);
@@ -102,11 +102,33 @@ test('touch gestures, page bounds and idle work with a larger library', async ({
   await expect.poll(() => live.count()).toBeGreaterThanOrEqual(2);
   await page.getByRole('link',{name:'Previous page'}).click();
   await expect(cards).toHaveCount(24);
+  await page.evaluate(() => {
+    const deck = document.querySelector('.deck')!;
+    const count = () => deck.querySelectorAll('iframe').length;
+    let peak = count();
+    new MutationObserver(() => {
+      peak = Math.max(peak, count());
+      deck.setAttribute('data-peak-frames', String(peak));
+    }).observe(deck, {childList:true, subtree:true});
+  });
   await page.setViewportSize({width:1920,height:1080});
   await expect.poll(() => live.count()).toBeGreaterThan(5);
   await page.locator('[data-act=fit]').click();
   await expect(page.locator('.plane')).toHaveClass(/overview/);
   await expect(page.locator('.deck iframe')).toHaveCount(0);
+  await page.locator('[data-act=in]').click();
+  await expect(live).toHaveCount(8);
+  await page.mouse.move(500,350);
+  await page.mouse.wheel(450,350);
+  await expect(live).toHaveCount(8);
+  await page.keyboard.press('Tab');
+  const deferred = page.locator('.card').filter({hasNot:page.locator('iframe')}).first();
+  const deferredID = await deferred.getAttribute('data-id');
+  const chosen = page.locator('[data-id="'+deferredID+'"]');
+  await chosen.locator('.card-title').focus();
+  await expect(chosen.locator('.card-widget')).toBeInViewport();
+  await expect(chosen.locator('.widget-ready')).toHaveCount(1);
+  await expect(page.locator('.deck')).toHaveAttribute('data-peak-frames','8');
 });
 
 test('swipe from a star, resize the page and tap a star without losing the current row', async ({page,artifacts}) => {
@@ -184,6 +206,13 @@ test('keyboard focus stays in view and the landscape dock leaves the last row ac
   for (let i=0;i<6;i++) await artifacts.create('<p>Ready</p>');
   await page.setViewportSize({width:390,height:844});
   await page.goto('/workbench');
+  expect((await page.locator('.grip').first().boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  await page.locator('[data-act=fit]').click();
+  await expect(page.locator('[data-act=reset]')).toHaveText('50%');
+  const target = await page.locator('.star').first().boundingBox();
+  expect(Math.min(target!.width, target!.height)).toBeGreaterThanOrEqual(44);
+  await page.locator('[data-act=reset]').click();
+  await expect(page.locator('[data-act=reset]')).toHaveText('100%');
   const zoom = page.locator('[data-act=in]');
   for (let i=0;i<3;i++) await zoom.click();
   await expect(page.locator('[data-act=reset]')).toHaveText('195%');
@@ -196,6 +225,17 @@ test('keyboard focus stays in view and the landscape dock leaves the last row ac
   await expect(page.locator('[data-act=undo]')).toBeEnabled();
   await expect(star).toBeFocused();
   await expect(star).toBeInViewport({ratio:.99});
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-act=undo]')).toBeDisabled();
+  await star.click({trial:true});
+  await expect(star).toBeFocused();
+  await expect(star).toBeInViewport({ratio:.99});
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.locator('[data-act=undo]')).toBeEnabled();
+  await star.click({trial:true});
+  await expect(star).toBeInViewport({ratio:.99});
   await page.setViewportSize({width:844,height:390});
   await expect(page.locator('.stage')).toHaveCSS('width','844px');
   await expect(page.locator('[data-act=reset]')).toHaveText('195%');
@@ -207,4 +247,27 @@ test('keyboard focus stays in view and the landscape dock leaves the last row ac
   await expect(lastLeft).toBeInViewport({ratio:.99});
   await lastLeft.click();
   await expect(lastLeft).toHaveAttribute('aria-pressed','true');
+});
+
+test('removing a favorite keeps the nearby row and zoom', async ({page,api,artifacts}) => {
+  for (let i=0; i<9; i++) {
+    const { id } = await artifacts.create('<p>Ready</p>');
+    const response = await api.put('/api/artifacts/'+id+'/starred',{data:{starred:true}});
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/workbench?starred=1');
+  const stars = page.locator('.star');
+  const zoom = page.locator('[data-act=reset]');
+  await expect(stars).toHaveCount(9);
+  await page.locator('[data-act=in]').click();
+  await expect(zoom).toHaveText('125%');
+  await page.keyboard.press('Tab');
+  await stars.nth(4).focus();
+  await expect(stars.nth(4)).toBeInViewport({ratio:.99});
+  await page.keyboard.press('Space');
+  await expect(stars).toHaveCount(8);
+  await expect(zoom).toHaveText('125%');
+  await expect(stars.first()).not.toBeInViewport();
+  await expect(page.locator('.card').nth(3)).toBeInViewport();
 });

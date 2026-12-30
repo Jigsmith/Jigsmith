@@ -54,7 +54,7 @@
     <button data-act="fit" aria-label="{{msg "templates.workbench.fit"}}" title="{{msg "templates.workbench.fit"}}"><i class="ph ph-corners-out" aria-hidden="true"></i><b>{{msg "templates.workbench.fit"}}</b></button>
   </div>
   <a class="library" href="/"><i class="ph ph-books" aria-hidden="true"></i>{{msg "templates.workbench.library"}}</a>
-  <div role="status" class="sr-only"></div>
+  <div id="workbench-status" role="status" class="sr-only"></div>
   <template id="move-message">{{msgHTML "templates.workbench.moved" "title" (tag "bdi" "" "data-title" "") "position" (tag "span" "" "data-position" "")}}</template>
   <div role="alert" hidden data-error="{{msg "templates.workbench.error"}}"
     data-star-error="{{msg "templates.workbench.starError"}}" data-storage="{{msg "templates.workbench.storage"}}"></div>
