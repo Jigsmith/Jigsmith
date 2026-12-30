@@ -305,6 +305,7 @@ func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	reader := refresh(false)
 	require.Equal(t, http.StatusOK, reader.Code)
 	assert.NotContains(t, reader.Body.String(), "data-widget-key")
+	assert.NotContains(t, reader.Body.String(), "data-picture-key")
 	assert.NotContains(t, reader.Body.String(), "preview=1")
 	assert.NotContains(t, renderGet(t, ro, strings.TrimSuffix(location, "&preview=1")).Body.String(), "function galleryPreview(")
 
@@ -324,10 +325,16 @@ func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
 	require.NoError(t, err)
 	assert.Equal(t, shared, key(refresh(true).Body.String()))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, id,
+		map[string]any{"network_allowlist": []string{"https://data.example"}}))
+	withNetwork := refresh(true).Body.String()
+	assert.NotEqual(t, shared, key(withNetwork))
+	assert.Contains(t, withNetwork, "data-picture-key")
 	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
 	gone := refresh(true)
 	assert.Equal(t, http.StatusNotFound, gone.Code)
 	assert.NotContains(t, gone.Body.String(), "data-widget-key")
+	assert.NotContains(t, gone.Body.String(), "data-picture-key")
 }
 
 func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
@@ -372,6 +379,9 @@ func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
 	assert.Error(t, err)
 	save(script + "<!-- revision -->")
 	assert.Equal(t, first, key("/shared", in.cookieTwo))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, id,
+		map[string]any{"network_unrestricted": true}))
+	assert.NotEqual(t, first, key("/shared", in.cookieTwo))
 	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
 	assert.NotContains(t, in.get(t, "/shared", in.cookieTwo).Body.String(), "data-picture-key")
 	save("<p>Eligible static</p>")

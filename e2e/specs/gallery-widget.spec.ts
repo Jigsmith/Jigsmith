@@ -671,6 +671,37 @@ async function storedPicture(well: Locator, alter?: 'date' | 'ciphertext') {
   }, alter);
 }
 
+// The actual placeholder can come and go between Playwright calls. Keep
+// its pixels and lifetime in the test page without extending the handoff.
+type PictureWell = HTMLElement & { previousPicture?: HTMLCanvasElement };
+async function recordPreviousPictures(page: Page) {
+  await page.addInitScript(() => {
+    if (window !== top) return;
+    const started = new WeakMap<Node, number>();
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLCanvasElement && node.matches('.card-widget-previous'))) continue;
+          document.documentElement.dataset.previousShown = 'true';
+          started.set(node, performance.now());
+          if (node.getClientRects().length) (record.target as PictureWell).previousPicture = node;
+        }
+        for (const node of record.removedNodes) {
+          const start = started.get(node);
+          if (start !== undefined) document.documentElement.dataset.pictureDuration = String(performance.now() - start);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+function previousPixel(well: Locator) {
+  return well.evaluate((element: PictureWell) => {
+    const canvas = element.previousPicture;
+    return canvas && [...canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data];
+  });
+}
+
 const day = 24 * 60 * 60 * 1000;
 
 // Advance only the listing clock. Intercepting the whole page in Chromium
@@ -765,12 +796,11 @@ test('a themed placeholder survives edits and yields to the live updated frame',
       await look('studio');
       const pending = Promise.withResolvers<Route>();
       await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+      await recordPreviousPictures(page);
       await page.reload({ waitUntil: 'commit' });
       const route = await pending.promise;
       const previous = well.locator('.card-widget-previous');
-      await expect(previous).toBeVisible();
-      expect(await previous.evaluate((c: HTMLCanvasElement) =>
-        [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data])).toEqual([122, 77, 13, 255]);
+      await expect.poll(() => previousPixel(well)).toEqual([122, 77, 13, 255]);
       await route.continue();
       await expect(total).toHaveText('4');
       await expect(previous).toHaveCount(0);
@@ -797,8 +827,6 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
     const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
     const previous = well.locator('.card-widget-previous');
     const fresh = well.locator('iframe.widget-ready');
-    const pixel = (canvas: Locator) => canvas.evaluate((c: HTMLCanvasElement) =>
-      [...c.getContext('2d')!.getImageData(10, 10, 1, 1).data]);
     await page.goto('/search');
     await expect(fresh).toBeVisible();
     await expect.poll(() => storedPicture(well)).toBeTruthy();
@@ -815,10 +843,10 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
       return pending;
     };
     const reload = await hold();
+    await recordPreviousPictures(page);
     await page.reload({ waitUntil: 'commit' });
     const render = await reload.promise;
-    await expect(previous).toBeVisible();
-    expect(await pixel(previous)).toEqual([181, 48, 48, 255]);
+    await expect.poll(() => previousPixel(well)).toEqual([181, 48, 48, 255]);
     expect(await storedPicture(well)).toEqual(old);
     await expect(well.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
     await render.continue();
@@ -841,16 +869,7 @@ test('encrypted gallery pictures paint the last visit while the sandbox refreshe
 test('expired or altered gallery pictures cannot cover a fresh frame', { tag: '@picture' },
   async ({ page, glance }) => {
     const well = await glance(finishedGlance('<h2>Reading list</h2>'));
-    await page.addInitScript(() => {
-      if (top !== window) return;
-      new MutationObserver(records => {
-        for (const record of records) for (const node of record.addedNodes) {
-          if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
-            document.documentElement.dataset.previousShown = 'true';
-          }
-        }
-      }).observe(document, { childList: true, subtree: true });
-    });
+    await recordPreviousPictures(page);
     await page.goto('/search');
     const picture = well.locator('iframe.widget-ready');
     await expect(picture).toBeVisible();
@@ -1363,22 +1382,7 @@ test('a slow live render cannot leave stale values on screen', { tag: '@picture'
     await expect.poll(() => storedPicture(well)).toBeTruthy();
     const pending = Promise.withResolvers<Route>();
     await page.route('**/w/**', route => pending.resolve(route), { times: 1 });
-    await page.addInitScript(() => {
-      if (window !== top) return;
-      let shown: number;
-      new MutationObserver(records => {
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) shown = performance.now();
-          }
-          for (const node of record.removedNodes) {
-            if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
-              document.documentElement.dataset.pictureDuration = String(performance.now() - shown);
-            }
-          }
-        }
-      }).observe(document, { childList: true, subtree: true });
-    });
+    await recordPreviousPictures(page);
     await page.reload({ waitUntil: 'commit' });
     const request = await pending.promise;
     await expect(page.locator('html')).toHaveAttribute('data-picture-duration', /[0-9]/);
@@ -1407,9 +1411,10 @@ test('a previous picture yields to a healthy glance that no longer opts in', { t
     expect((await api.put(`/api/artifacts/${id}/state`, { data: { key: 'updated', value: 'yes' } })).status()).toBe(204);
     const pending = Promise.withResolvers<Route>();
     await page.route(`**/w/${id}?*`, route => pending.resolve(route), { times: 1 });
+    await recordPreviousPictures(page);
     await page.reload({ waitUntil: 'commit' });
     const previous = well.locator('.card-widget-previous');
-    await expect(previous).toBeVisible();
+    await expect.poll(() => previousPixel(well)).toBeDefined();
     await (await pending.promise).continue();
     await expect(well.locator('iframe.widget-ready').contentFrame().getByText('Updated')).toBeVisible();
     await expect(previous).toHaveCount(0, { timeout: 2000 });
@@ -1795,22 +1800,27 @@ test('a loading screen stays live until the author finishes drawing', { tag: '@p
 // can sample it after the short handoff, even on slow CI machines.
 async function showSavedPictures(page: Page, wells: Locator[]) {
   for (const well of wells) await expect.poll(() => storedPicture(well)).toBeTruthy();
-  await page.addInitScript(() => {
-    if (window !== top) return;
-    new MutationObserver(records => {
-      for (const record of records) for (const node of record.addedNodes) {
-        if (node instanceof HTMLCanvasElement && node.matches('.card-widget-previous')) {
-          Object.assign(record.target, { previousPicture: node });
-        }
-      }
-    }).observe(document, { childList: true, subtree: true });
-  });
-  await page.reload();
+  await recordPreviousPictures(page);
+  // A fast render can correctly beat the disk read. Hold it until we
+  // have observed the pixels this test needs, then let it take over.
+  const release = Promise.withResolvers<void>();
+  const hold = async (route: Route) => {
+    await release.promise;
+    await route.continue();
+  };
+  await page.route('**/w/**', hold);
+  try {
+    await page.reload({ waitUntil: 'commit' });
+    for (const well of wells) await expect.poll(() => previousPixel(well)).toBeDefined();
+  } finally {
+    release.resolve();
+    await page.unroute('**/w/**', hold);
+  }
   for (const well of wells) {
     await expect(well.locator('iframe.widget-ready')).toBeVisible();
     await expect(well.locator('.card-widget-previous')).toHaveCount(0);
     await well.evaluate(element => {
-      const previous = (element as HTMLElement & { previousPicture?: HTMLCanvasElement }).previousPicture;
+      const previous = (element as PictureWell).previousPicture;
       if (!previous) throw new Error('Expected the authorized picture during reload');
       element.querySelector('iframe')!.before(previous);
     });
@@ -1880,6 +1890,20 @@ test('a metadata color scheme keeps the native background and text contrast', { 
       await expect(frame).toHaveCount(1);
     }
   }
+});
+
+test('a saved picture keeps dark-mode contrast when only metadata declares the scheme', { tag: '@picture' }, async ({ page, glance }) => {
+  const well = await glance(finishedGlance(`<meta name="color-scheme" content="light dark">
+    <style>body{font:bold 40px system-ui;padding:24px;color:light-dark(black,white)}</style><span>$420</span>`));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/search');
+  await expect(well.locator('iframe.widget-ready')).toBeVisible();
+  const native = await sampleCanvas(well);
+  expect(native.ink).toBeGreaterThan(300);
+  await showSavedPictures(page, [well]);
+  const saved = await sampleCanvas(well);
+  expect(saved.ink).toBeGreaterThan(300);
+  expect(Math.abs(saved.background - native.background)).toBeLessThan(5);
 });
 
 test('relative SVG text positions preserve the same balance as pixel coordinates', { tag: '@picture' }, async ({ page, glance }) => {

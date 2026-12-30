@@ -64,6 +64,8 @@ can depend on browser quirks for default margins, line spacing or percentage
 heights. Converting them to XHTML can push a value off the bottom of a card.
 A portable wrapper such as `<main class="jigsmith-ui-v1">` gets the owner’s
 current theme on the render origin. The same markup and CSS checks apply.
+Themed glances that resize the root font stay in frames so theme spacing
+and text keep their document-relative sizes.
 Scripts, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances also keep the existing frame.
 The renderer checks CSS for differences between a document and an image.
@@ -229,9 +231,9 @@ that list is empty. The scan never adds sites to the allowlist.
 
 **Freshness.** A live glance receives the latest saved data on each request.
 A static image reads the current glance without loading saved data. Both
-responses use `Cache-Control: no-store`. A reused picture may show earlier
-saved values until the visitor refreshes. The gallery never polls or subscribes
-to changes in saved data.
+responses use `Cache-Control: no-store`. A previous picture may show earlier
+values for up to 500 ms while a new frame loads. The gallery never polls or
+subscribes to changes in saved data.
 
 **Fallback.** An iframe’s `load` event can fire even when the page returns
 404 or its script fails. The preamble sends `__avWidget` with either `ready`
@@ -244,8 +246,9 @@ or a card below the viewport wait for `loading="lazy"`.
 
 **Gallery document lifetime (av-1a9m).** After the first screen loads, the
 gallery keeps previews within 400 px of the viewport. It removes more distant
-frames and retains eligible pictures in memory. Loading more cards leaves nearby
-previews in place. The editor manages its preview separately.
+frames and retains only unthemed static images in memory for reuse. Loading
+more cards leaves nearby previews in place. The editor manages its preview
+separately.
 
 Initial preview requests use the render URL minted with the card. When an
 unloaded preview returns, the app rechecks access at
@@ -253,8 +256,9 @@ unloaded preview returns, the app rechecks access at
 `/artifacts/:id/widget/viewer/open` for a recipient. The gallery requests a
 fresh card well with htmx. For a normal return, `X-Jigsmith-Preview: true`
 allows the server to include a comparison key. Only a fresh well with the
-same key can reuse a detached picture. Reader requests and image failures
-request a full document. The server selects the sandbox and any required
+same key can reuse a detached static image. For an eligible dynamic glance,
+the server can also supply the key for its temporary picture. Reader requests
+and image failures request a full document. The server selects the sandbox and any required
 trusted wrapper together. The render origin checks each new render's
 credential and current policy.
 If the artifact still exists but its glance has been removed, the server

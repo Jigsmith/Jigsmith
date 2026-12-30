@@ -1,5 +1,5 @@
 // Runs in the opaque glance document, never on the app origin. The gallery
-// asks once, after the health check and the author's completion signal.
+// asks once, after the health check and the first draw signal.
 // Only a finished bitmap crosses the channel. Failure leaves the original
 // sandbox in place.
 function galleryPreview(appOrigin, id, waitForGlance) {
@@ -212,10 +212,13 @@ function galleryPreview(appOrigin, id, waitForGlance) {
         document.compatMode !== 'CSS1Compat' || document.adoptedStyleSheets.length ||
         (document.activeElement && document.activeElement !== document.body) ||
         document.fonts?.size || document.getAnimations().length ||
-        // Metadata can determine the canvas and ink even while the root's
-        // computed color-scheme still reports normal.
-        document.querySelector('meta[name="color-scheme" i]:not([content="light dark" i]), [popover], [is]') ||
+        document.querySelector('[popover], [is]') ||
         matchMedia('(forced-colors: active)').matches) return;
+    // Metadata can determine the canvas and ink even while the root's
+    // computed color-scheme still reports normal. Reproduce only the
+    // unconditional adaptive declaration when stripping metadata.
+    const meta = document.querySelectorAll('meta[name="color-scheme" i]');
+    if (meta.length && (meta.length !== 1 || !meta[0].matches('[content="light dark" i]:not([media])'))) return;
     const elements = document.querySelectorAll('*');
     if (elements.length > 512) return;
     const supported = new Set(('html head title meta style script noscript body div span p b strong i em small br ' +
@@ -227,7 +230,8 @@ function galleryPreview(appOrigin, id, waitForGlance) {
 
     const html = snapshot();
     if (!html) return;
-    const scheme = getComputedStyle(document.documentElement).colorScheme.split(/\s+/);
+    const rootScheme = getComputedStyle(document.documentElement).colorScheme;
+    const scheme = rootScheme === 'normal' && meta.length ? ['light', 'dark'] : rootScheme.split(/\s+/);
     if (scheme.some(word => !['normal', 'only', 'light', 'dark'].includes(word))) return;
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     const ink = scheme.includes('dark') && (dark || !scheme.includes('light')) ? 'dark' : 'light';

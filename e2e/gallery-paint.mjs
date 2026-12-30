@@ -11,6 +11,7 @@ const samples = {
   mixed: ['mortgage-calculator', 'run-tracker'],
   live: ['run-tracker'],
   themed: ['run-tracker'],
+  'themed-static': ['mortgage-calculator'],
   legacy: ['run-tracker'],
   saved: ['mortgage-calculator', 'run-tracker', 'marathon-plan', 'reading-list'],
 }[mode];
@@ -26,8 +27,9 @@ const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800
 const library = await Promise.all(samples.map(async name => {
   const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
   let body = await read('widget.html');
-  if (mode === 'themed') {
-    body = body.replace('class="w"', 'class="w jigsmith-ui-v1"')
+  if (mode === 'themed' || mode === 'themed-static') {
+    const wrapper = mode === 'themed' ? 'w' : 'card';
+    body = body.replace(`class="${wrapper}"`, `class="${wrapper} jigsmith-ui-v1"`)
       .replaceAll('var(--ink)', 'var(--ex-ink)').replaceAll('var(--accent)', 'var(--ex-accent)');
     assert(body.includes('jigsmith-ui-v1') && body.includes('var(--ex-ink)'));
   }
@@ -206,7 +208,8 @@ async function measureReturn(page, name) {
     .filter(w => w.getBoundingClientRect().top < innerHeight)
     .map(w => w.closest('.card').dataset.href.split('/')[2]));
   result.renders = renders.filter(id => visible.includes(id)).length;
-  assert.equal(result.renders, result.visible - (canPreview ? result.images : 0), 'unexpected render requests on return');
+  const reused = canPreview && mode !== 'themed-static' ? result.images : 0;
+  assert.equal(result.renders, result.visible - reused, 'unexpected render requests on return');
   if (scrollBack) {
     const checked = checks.filter(({ id }) => visible.includes(id));
     assert.deepEqual(checked.map(c => c.id).sort(), visible.sort(), 'expected one access check per card');

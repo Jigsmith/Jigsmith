@@ -12,7 +12,7 @@ import (
 // GalleryPreviewID is a comparison key, never an authorization decision.
 // Both the listing and the renderer derive it from the artifact they actually
 // read. A save between those reads must not label new pixels with an old key.
-// Saved values are deliberately absent. They may wait for a manual refresh.
+// Static images have no saved values.
 func GalleryPreviewID(signer *rendertoken.Signer, a *store.Artifact, viewer int64, anonymous bool) string {
 	if anonymous {
 		viewer = 0
