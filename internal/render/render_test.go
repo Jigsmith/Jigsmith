@@ -1209,6 +1209,24 @@ console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
 	assert.Equal(t, []any{"mode", "up", "down"}, got["events"])
 }
 
+func TestBarScriptCaretNavigationAndClickAtEnd(t *testing.T) {
+	got := barHarness(t, `
+run();
+var field = { tagName: 'TEXTAREA', clientHeight: 500, scrollHeight: 2000, contains: el => el === field };
+fire('keydown', { target: field, key: 'ArrowDown' });
+scrollTo(field, 1300);
+idle();
+fire('input', { target: field });
+fire('keydown', { target: field, key: 'Shift' });
+scrollTo(field, 1500);
+idle();
+fire('pointerdown', { target: field });
+scrollTo(field, 1400);
+console.log(JSON.stringify({events: sent().map(m => m.dir || m.__avBar)}));
+`)
+	assert.Equal(t, []any{"mode", "up"}, got["events"])
+}
+
 // When the host asks for distance, keep the whole gesture, including the
 // sub-threshold steps immediately following a resize of the reserved band.
 func TestBarScriptTracksPhoneScroll(t *testing.T) {

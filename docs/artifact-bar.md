@@ -209,9 +209,9 @@ A scroller not seen before is treated as having started at the top, so a
 single jump (`scrollTo`, an anchor link) still reports a direction.
 
 **Typing keeps the bar steady.** Text fields and editable content can scroll
-themselves or their ancestors to show the caret. For 150ms after input the
+themselves or their ancestors to show the caret. For 150ms after input or a key in an editor the
 frame tracks those positions without reporting movement. A wheel, touch,
-pointer press or new key ends that interval immediately.
+pointer press or key outside the editor ends that interval immediately.
 
 **The band's own motion is not the person's.** The band is the frame's
 viewport, so every state change resizes the page under the reader, and the

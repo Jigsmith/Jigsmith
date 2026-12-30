@@ -86,11 +86,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "5fc14054d71536783c107a5251f8025b380a6002a7e4bc7ca05e6facc748ed3a",
+		"artifact-and-direct-open": "5c742d70b5627df21b24276c73321d31c19a50cbe9a1ac8780ea82dc80c98b6b",
 		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
 		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
 		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
-		"version":                  "05b61c2ac80066773a17b55c6f2258c5a2d0c5f7652d78094e7b3b538aef6a51",
+		"version":                  "9a47275690abff7eb793efaa97f1d6d7492fb8da9120e609652250893c1a3ff6",
 	}
 	for name, response := range cases {
 		body := response.Body.String()

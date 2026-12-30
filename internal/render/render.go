@@ -1807,11 +1807,13 @@ const barScript = `
       }
       var editor = null, editTimer;
       function clearEdit() { editor = null; }
-      window.addEventListener('input', function(e) {
-        if (!isEditor(e.target)) return;
-        editor = e.target;
+      function trackEdit(target) {
+        editor = target;
         clearTimeout(editTimer);
         editTimer = setTimeout(clearEdit, 150);
+      }
+      window.addEventListener('input', function(e) {
+        if (isEditor(e.target)) trackEdit(e.target);
       }, { capture: true, passive: true });
       window.addEventListener('wheel', clearEdit, { capture: true, passive: true });
       window.addEventListener('touchstart', clearEdit, { capture: true, passive: true });
@@ -1847,7 +1849,6 @@ const barScript = `
         else if (Math.abs(delta) >= (trackScroll ? 0 : 3)) dir = delta > 0 ? 'down' : 'up';
         if (!dir || (trackScroll && !delta)) return;
         lastTop.set(el, top);
-        if (editor && el.contains(editor)) return;
         lastEl = el;
         // During a drag the band resizes every frame. Suppressing all
         // movement after a resize would swallow the next drag step.
@@ -1859,6 +1860,7 @@ const barScript = `
         if (resized && trackScroll && pinnedAtEnd(el) && !draggingBack) return;
         if (dir === 'end') atEnd.add(el);
         else if (dir !== 'down') atEnd.delete(el);
+        if (editor && el.contains(editor)) return;
         if (dir === 'down' && pinnedAtEnd(el)) return;
         if (resized && !(trackScroll && (touching || scrolling))) return;
         if (trackScroll) {
@@ -1904,8 +1906,9 @@ const barScript = `
         if (trackScroll && e.pointerType === 'touch' && !scrolledSincePress) barUsed();
       }, { capture: true, passive: true });
       window.addEventListener('keydown', function(e) {
+        if (isEditor(e.target)) return trackEdit(e.target);
         clearEdit();
-        if (!isEditor(e.target)) barUsed();
+        barUsed();
       }, { capture: true, passive: true });
 
       // Mode. <meta name="jigsmith-bar" content="overlay"> lets the bar float
