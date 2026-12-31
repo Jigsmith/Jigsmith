@@ -302,7 +302,9 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		delivered := interaction
 		s.mu.Lock()
 		updated, updateErr := s.currentInteractionLocked(id, revision, expectedKind)
-		if updateErr == nil {
+		if noted := s.interactions[id]; noted.claim == claim && noted.State == completion.state {
+			interaction, updateErr = noted, nil // noteReplyReceived came first
+		} else if updateErr == nil {
 			updated.State = completion.state
 			updated.DeliveryPending = false
 			updated.resolving = false
@@ -452,7 +454,7 @@ func (s *Session) expireInteractions(toolCallID string) {
 // the person's decision, for History and the app. A skipped card's result does
 // not name its request, so the call identifies it. A provider can reuse a tool
 // call ID: the newest card not yet recorded is the one that finished.
-func (s *Session) recordOutcome(kind, toolCallID string, result json.RawMessage) {
+func (s *Session) recordOutcome(kind, toolCallID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var finished *Interaction
@@ -466,9 +468,6 @@ func (s *Session) recordOutcome(kind, toolCallID string, result json.RawMessage)
 		return
 	}
 	finished.recorded = true
-	if kind == InteractionQuestions && finished.State == InteractionExpired {
-		finished.answeredBeforeExpiry(result)
-	}
 	s.interactions[finished.ID] = *finished
 	if kind == InteractionQuestions && finished.State != InteractionExpired {
 		s.historyReplies = append(s.historyReplies, finished.ID)
@@ -478,26 +477,36 @@ func (s *Session) recordOutcome(kind, toolCallID string, result json.RawMessage)
 	}
 }
 
-// answeredBeforeExpiry corrects a card whose tool finished before the writer
-// of its reply could note the delivery. The tool's result has the reply.
-func (interaction *Interaction) answeredBeforeExpiry(result json.RawMessage) {
+// noteReplyReceived settles a question whose tool finished before the writer of
+// its reply could note the delivery. The tool's result says what it received.
+func (s *Session) noteReplyReceived(toolCallID string, result json.RawMessage) {
 	var received struct {
 		Details struct {
-			Answers            []QuestionAnswer
-			Message            string
-			Cancelled, Expired bool
+			Jigsmith                    string
+			Answers                     []QuestionAnswer
+			Message                     string
+			Cancelled, Expired, Blocked bool
 		}
 	}
-	if json.Unmarshal(result, &received) != nil || received.Details.Expired {
+	if json.Unmarshal(result, &received) != nil || received.Details.Jigsmith != "questions_answered" ||
+		received.Details.Expired || received.Details.Blocked {
 		return
 	}
-	interaction.State = InteractionCompleted
-	if received.Details.Cancelled {
-		interaction.State = InteractionCancelled
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, i := range s.interactions {
+		if i.Kind != InteractionQuestions || i.ToolCallID != toolCallID || !i.Pending() || !i.resolving {
+			continue
+		}
+		i.State = InteractionCompleted
+		if received.Details.Cancelled {
+			i.State = InteractionCancelled
+		}
+		i.Questions = cloneQuestionRequest(i.Questions)
+		i.Questions.Answers, i.Questions.Message = received.Details.Answers, received.Details.Message
+		i.Revision++
+		s.interactions[id] = i
 	}
-	questions := cloneQuestionRequest(interaction.Questions)
-	questions.Answers, questions.Message = received.Details.Answers, received.Details.Message
-	interaction.Questions = questions
 }
 
 func (s *Session) interactionChanged(id string) {

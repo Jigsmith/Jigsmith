@@ -3,11 +3,13 @@ import SwiftUI
 /// Gallery first, then every theme, as in artifact settings on the web.
 struct ThemePicker: View {
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .footnote) private var tileWidth = 92.0
     let settings: ArtifactSettings
     @Binding var selection: String
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 14) {
+        // Names stay whole at large text sizes, with two columns on a small phone.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileWidth, 140)), spacing: 12, alignment: .top)], spacing: 14) {
             if let theme = settings.themes.first(where: { $0.id == settings.galleryLook }) {
                 tile(theme, id: ArtifactSettings.gallery, name: String(localized: "Gallery"))
                     .accessibilityValue(theme.name)

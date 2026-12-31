@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -149,11 +150,13 @@ func (ro *Router) mobileChatArtifact(w http.ResponseWriter, r *http.Request, cha
 // is not held to it.
 func (ro *Router) savedDataAsShown(r *http.Request, artifactID func() string) func() error {
 	shown := r.URL.Query().Get("saved_data")
+	// The agent's writer decides when to stop, not the phone's connection.
+	ctx := context.WithoutCancel(r.Context())
 	return func() error {
 		if shown == "" {
 			return nil
 		}
-		private, err := ro.cfg.Store.AgentStatePrivate(r.Context(), ownerIDFromCtx(r.Context()), artifactID())
+		private, err := ro.cfg.Store.AgentStatePrivate(ctx, ownerIDFromCtx(ctx), artifactID())
 		if err != nil {
 			return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
 		}

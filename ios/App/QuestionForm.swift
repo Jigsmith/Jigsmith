@@ -121,12 +121,18 @@ struct QuestionForm: View {
         .background(.panel, in: RoundedRectangle(cornerRadius: 16))
         .disabled(model.busy)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            // Bring the buttons above the keyboard along with the field.
-            if writing.wrappedValue { withAnimation { scroll.scrollTo("next", anchor: .bottom) } }
+            if writing.wrappedValue { showButtons() }
         }
+        // The keyboard can already be up, from the composer.
+        .onChange(of: writing.wrappedValue) { _, writing in if writing { showButtons() } }
         .onChange(of: draft.position) { scroll.scrollTo(request.id, anchor: .top) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Questions from the agent")
+    }
+
+    /// Brings the buttons above the keyboard along with the field.
+    private func showButtons() {
+        withAnimation { scroll.scrollTo("next", anchor: .bottom) }
     }
 
     private func move(_ step: Int) {
@@ -140,11 +146,14 @@ struct QuestionForm: View {
             draft.toggleWriting()
             writing.wrappedValue = draft.isWriting
         } label: {
-            if question.multiSelect == true {
-                Text(draft.isWriting ? "Remove detail" : "Add a detail")
-            } else {
-                Text(draft.isWriting ? "Show choices" : "Write a different answer")
+            Group {
+                if question.multiSelect == true {
+                    Text(draft.isWriting ? "Remove detail" : "Add a detail")
+                } else {
+                    Text(draft.isWriting ? "Show choices" : "Write a different answer")
+                }
             }
+            .multilineTextAlignment(.leading)
         }
         .font(.callout)
     }

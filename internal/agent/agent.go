@@ -643,7 +643,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		s.kill()
 		return nil, ErrSessionLive
 	}
-	delete(m.idleQuestions, id)
+	if opts.restart == nil { // AnswerPausedMobile keeps it until its reply is sent
+		delete(m.idleQuestions, id)
+	}
 	m.sessions[id] = s
 	m.mu.Unlock()
 	slog.InfoContext(ctx, "agent session started",
@@ -1873,6 +1875,9 @@ func (s *Session) handleLine(line []byte) {
 		s.flushInFlightUsage()
 		go s.reconcileUsage()
 	case "tool_execution_end":
+		if !probe.IsError {
+			s.noteReplyReceived(probe.ToolCallID, probe.Result)
+		}
 		if probe.ToolCallID != "" {
 			s.expireInteractions(probe.ToolCallID)
 		}
@@ -1886,10 +1891,10 @@ func (s *Session) handleLine(line []byte) {
 					requestID, _ := res.Details["requestId"].(string)
 					s.blockQuestionReply(requestID, probe.ToolCallID)
 				} else {
-					s.recordOutcome(InteractionQuestions, probe.ToolCallID, probe.Result)
+					s.recordOutcome(InteractionQuestions, probe.ToolCallID)
 				}
 			case "theme_chosen":
-				s.recordOutcome(InteractionTheme, probe.ToolCallID, probe.Result)
+				s.recordOutcome(InteractionTheme, probe.ToolCallID)
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)
 			case "state_changed":

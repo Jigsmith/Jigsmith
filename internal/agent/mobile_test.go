@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -68,8 +69,8 @@ func TestMobileObserverShowsOutcomesOnce(t *testing.T) {
 			"old":  {ID: "old", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCancelled, Theme: &ThemeRequest{Token: "private"}, recorded: true},
 			"open": {ID: "open", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCompleted, Theme: &ThemeRequest{Look: "tide", Token: "private", ToolCallID: "tool"}, order: 1},
 		}
-		s.recordOutcome(InteractionTheme, "tool", nil)
-		s.recordOutcome(InteractionTheme, "tool", nil)
+		s.recordOutcome(InteractionTheme, "tool")
+		s.recordOutcome(InteractionTheme, "tool")
 		if !themes {
 			require.Empty(t, s.mobile.chat.Messages, "an older app cannot read a theme row")
 			continue
@@ -190,6 +191,8 @@ func TestPhoneQuestionRestartRepeatsTheRequest(t *testing.T) {
 	require.Greater(t, chat.Revision, paused.Revision)
 	require.Nil(t, chat.Pending)
 	cancel()
+	require.True(t, m.Get(7, s.ID) == next, "a lost connection does not end the restart")
+	next.kill()
 	require.Error(t, <-done)
 }
 
@@ -261,7 +264,10 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 		"nothing published": func(next *Session) error { return os.RemoveAll(next.workDir) },
 		"process died": func(next *Session) error {
 			_ = next.cmd.Process.Kill()
-			<-next.done
+			waitForConversationRelease(t, m, s.ID)
+			chat, err := m.MobileUpdates(t.Context(), ref, 0)
+			require.NoError(t, err, "the app must not see the conversation end")
+			require.NotNil(t, chat.Pending)
 			return next.stdin.Close()
 		},
 	} {
@@ -275,28 +281,104 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 		require.Equal(t, before, after)
 	}
 
-	// A stop during the same window is final.
-	require.ErrorIs(t, answer(func(next *Session) error {
-		next.mu.Lock()
-		next.interactionsStopped = true
-		next.mu.Unlock()
-		return ErrPrivacyChanged
-	}), ErrPrivacyChanged)
+	// A reply that may have arrived is never sent twice.
+	m.mu.Lock()
+	q := m.idleQuestions[s.ID]
+	m.mu.Unlock()
+	require.Error(t, answer(func(next *Session) error {
+		next.stdin = brokenPipe{next.stdin}
+		return nil
+	}))
 	_, waiting := m.MobilePaused(ref)
 	require.False(t, waiting)
+	waitForConversationRelease(t, m, s.ID)
+	m.mu.Lock()
+	m.idleQuestions[s.ID] = q
+	m.mu.Unlock()
+
+	// Stop and sign-out during the same window are final, even once the
+	// process is gone.
+	for _, gone := range []bool{false, true} {
+		for name, stop := range map[string]func(){
+			"stop":     func() { require.Equal(t, gone, m.ForgetPausedMobile(ref), "a running process still has to be stopped") },
+			"sign out": func() { m.CloseDevice(7, "phone") },
+		} {
+			require.Error(t, answer(func(next *Session) error {
+				if gone {
+					_ = next.cmd.Process.Kill()
+					waitForConversationRelease(t, m, s.ID)
+				}
+				stop()
+				return ErrPrivacyChanged
+			}), name)
+			_, waiting := m.MobilePaused(ref)
+			require.False(t, waiting, name)
+			if next := m.Get(7, s.ID); next != nil {
+				next.kill()
+			}
+			waitForConversationRelease(t, m, s.ID)
+			m.mu.Lock()
+			m.idleQuestions[s.ID] = q // for the next case
+			m.mu.Unlock()
+		}
+	}
+}
+
+// brokenPipe fails partway through a write.
+type brokenPipe struct{ io.WriteCloser }
+
+func (brokenPipe) Write([]byte) (int, error) { return 1, io.ErrClosedPipe }
+
+// promptPi answers a write before the writer returns from it.
+type promptPi struct {
+	io.WriteCloser
+	answer func()
+}
+
+func (p promptPi) Write(line []byte) (int, error) {
+	p.answer()
+	return len(line), nil
 }
 
 // Pi can finish the tool before the reply's writer notes that it was sent.
 func TestReplyDeliveredBeforeItIsNoted(t *testing.T) {
+	for name, c := range map[string]struct {
+		action  QuestionAction
+		details string
+		check   func(*QuestionRequest) bool
+	}{
+		"message": {
+			QuestionAction{Revision: 1, Action: "message", Response: QuestionResponse{Message: "A table"}},
+			`"requestId":"second","answers":[],"message":"A table","cancelled":false`,
+			func(q *QuestionRequest) bool { return q.Message == "A table" && !q.Cancelled },
+		},
+		"skip": {
+			QuestionAction{Revision: 1, Action: "skip"}, `"answers":[],"message":"","cancelled":true`,
+			func(q *QuestionRequest) bool { return q.Cancelled && !q.Expired },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newLimitedManager(t)
+			s, ref := pausedPhone(t, m)
+			s.stdin = promptPi{s.stdin, func() {
+				s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"b","result":{"details":{"jigsmith":"questions_answered","expired":false,` + c.details + `}}}`))
+			}}
+			require.NoError(t, s.RespondQuestions(t.Context(), "second", c.action), "the reply was delivered")
+			require.Equal(t, []string{"first", "second"}, s.historyReplies)
+			chat, err := m.MobileUpdates(t.Context(), ref, 0)
+			require.NoError(t, err)
+			require.True(t, c.check(chat.Messages[len(chat.Messages)-1].Questions))
+		})
+	}
+
+	// A tool that was interrupted never received it.
 	m := newLimitedManager(t)
-	s, ref := pausedPhone(t, m)
-	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"b","result":{"details":{"jigsmith":"questions_answered","requestId":"second","answers":[{"id":"format","text":"A table"}],"message":"","cancelled":false,"expired":false}}}`))
-	require.Equal(t, []string{"first", "second"}, s.historyReplies)
-	chat, err := m.MobileUpdates(t.Context(), ref, 0)
-	require.NoError(t, err)
-	row := chat.Messages[len(chat.Messages)-1].Questions
-	require.False(t, row.Expired || row.Cancelled)
-	require.Equal(t, "A table", row.Answers[0].Text)
+	s, _ := pausedPhone(t, m)
+	s.stdin = promptPi{s.stdin, func() {
+		s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"b","result":{"details":{"jigsmith":"questions_answered","cancelled":true,"expired":true}}}`))
+	}}
+	require.ErrorIs(t, s.RespondQuestions(t.Context(), "second", QuestionAction{Revision: 1, Action: "skip"}), ErrInteractionClosed)
+	require.Equal(t, []string{"first"}, s.historyReplies)
 }
 
 func TestPhoneShowsTheEarliestCard(t *testing.T) {
