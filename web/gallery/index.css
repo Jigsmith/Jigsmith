@@ -179,9 +179,9 @@ main{padding:var(--page-top) var(--page-gutter)}
 /* Gallery spaces stay available even when sharing has no content. The aside is separate
  * from the nav so future filter sections can sit underneath it. The rail leaves
  * room for a bold destination label and counts without reflow on activation. */
-.gallery-layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - var(--header-height))}
-.gallery-layout main{min-width:0}
-.gallery-rail{padding:20px 12px;border-right:1px solid var(--color-hairline-strong);background:var(--color-panel)}
+.gallery-layout{display:grid;grid-template-columns:calc(240px + env(safe-area-inset-left,0px)) minmax(0,1fr);min-height:calc(100vh - var(--header-height) - env(safe-area-inset-top,0px))}
+.gallery-layout main{min-width:0;padding-right:max(var(--page-gutter),env(safe-area-inset-right,0px));padding-bottom:max(var(--page-top),env(safe-area-inset-bottom,0px))}
+.gallery-rail{padding:20px 12px 20px calc(12px + env(safe-area-inset-left,0px));border-right:1px solid var(--color-hairline-strong);background:var(--color-panel)}
 .gallery-spaces ul{display:flex;flex-direction:column;gap:4px;list-style:none}
 .gallery-spaces a{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px;border-radius:var(--radius-md);color:var(--color-ink-mid);text-decoration:none;font-size:0.875rem;line-height:20px}
 .gallery-spaces a:hover{background:var(--color-hover-fill)}

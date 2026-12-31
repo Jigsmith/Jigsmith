@@ -185,7 +185,9 @@ final class PageView: WKWebView {
           const field = document.activeElement;
           if (!field?.matches("input, textarea, select, [contenteditable]")) return;
           const { top, bottom } = field.getBoundingClientRect();
-          if (top < 0 || bottom > innerHeight) field.scrollIntoView({ block: "center" });
+          // An editor taller than the page keeps its own cursor in view.
+          const fits = bottom - top < innerHeight;
+          if (fits && (top < 0 || bottom > innerHeight)) field.scrollIntoView({ block: "center" });
         });
         """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
 }

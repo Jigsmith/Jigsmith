@@ -103,7 +103,7 @@ func pausedPhone(t *testing.T, m *Manager) (*Session, MobileRef) {
 	s.mobile.begin(mobileTurn{"Plan my meals", "UTC"}, nil)
 	s.mu.Unlock()
 	require.True(t, s.addInteraction(Interaction{ID: "first", Kind: InteractionQuestions, ToolCallID: "a", Blocking: true, Questions: &QuestionRequest{ID: "first", Questions: questions}}))
-	require.NoError(t, s.AnswerQuestions("first", QuestionResponse{Answers: []QuestionAnswer{{ID: "format", Selected: []string{"List"}}}}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "first", QuestionResponse{Answers: []QuestionAnswer{{ID: "format", Selected: []string{"List"}}}}))
 	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"a","result":{"details":{"jigsmith":"questions_answered","requestId":"first"}}}`))
 	require.True(t, s.addInteraction(Interaction{ID: "second", Kind: InteractionQuestions, ToolCallID: "b", Blocking: true, Questions: &QuestionRequest{ID: "second", Questions: questions}}))
 	return s, s.MobileRef()
@@ -257,6 +257,75 @@ func TestRevokingAPhoneEndsTheTurnItAskedABrowserConversationFor(t *testing.T) {
 	waitForConversationRelease(t, m, s.ID)
 }
 
+// refusingPi reads a prompt and declines it, once meanwhile has run.
+type refusingPi struct {
+	io.WriteCloser
+	s         *Session
+	meanwhile func()
+}
+
+func (p refusingPi) Write(line []byte) (int, error) {
+	var cmd struct{ ID string }
+	if err := json.Unmarshal(line, &cmd); err != nil {
+		return 0, err
+	}
+	p.meanwhile()
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	p.s.pending[cmd.ID] <- rpcResponse{line: []byte(`{"success":false,"error":"busy"}`)}
+	return len(line), nil
+}
+
+// A prompt the agent did not take leaves the running turn with its device.
+func TestARefusedPromptLeavesTheTurnToItsDevice(t *testing.T) {
+	for name, c := range map[string]struct {
+		refuse func(*Session)
+		ends   bool
+	}{
+		"stopping":     {refuse: func(s *Session) { s.aborting = true }},
+		"pi declines":  {refuse: func(s *Session) { s.stdin = refusingPi{s.stdin, s, func() {}} }},
+		"not written":  {refuse: func(s *Session) { s.stdin = closedPipe{s.stdin} }},
+		"device ended": {refuse: func(s *Session) { s.stdin = refusingPi{s.stdin, s, func() { s.mgr.CloseDevice(7, "phone") }} }, ends: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newLimitedManager(t)
+			s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k", PageDeviceID: "phone"})
+			require.NoError(t, err)
+			c.refuse(s)
+			require.Error(t, s.Prompt(WithPageDevice(t.Context(), ""), "Make it blue", nil, nil, ""))
+			require.Equal(t, "phone", s.grant.Device())
+			if !c.ends {
+				require.NotNil(t, m.Get(7, s.ID))
+				m.CloseDevice(7, "phone")
+			}
+			waitForConversationRelease(t, m, s.ID)
+		})
+	}
+}
+
+// Answering a question starts work again, as a prompt does.
+func TestAnsweringFromAPhoneMakesTheTurnItsWork(t *testing.T) {
+	m := newLimitedManager(t)
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
+	require.NoError(t, err)
+	ask := func(id string) {
+		require.True(t, s.addInteraction(Interaction{ID: id, ToolCallID: id, Kind: InteractionQuestions, Blocking: true,
+			Questions: &QuestionRequest{ID: id, Questions: []Question{{ID: "color", Question: "Which color?"}}}}))
+	}
+	answer := func(device, id string) error {
+		return s.RespondQuestions(WithPageDevice(t.Context(), device), id,
+			QuestionAction{Revision: 1, Action: "message", Response: QuestionResponse{Message: "Blue"}})
+	}
+	ask("first")
+	m.CloseDevice(7, "phone")
+	require.ErrorIs(t, answer("phone", "first"), ErrDeviceEnded)
+	require.Empty(t, s.grant.Device())
+	require.NoError(t, answer("tablet", "first"), "the question still waits")
+	require.Equal(t, "tablet", s.grant.Device())
+	m.CloseDevice(7, "tablet")
+	waitForConversationRelease(t, m, s.ID)
+}
+
 // restartHook runs while a replacement process is being prepared.
 type restartHook struct {
 	agentStore
@@ -373,10 +442,15 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 			m.mu.Lock()
 			m.idleQuestions[s.ID] = q // for the next case
 			m.mu.Unlock()
-			m.endedDevices.Delete("phone")
+			delete(m.devices.gone, "phone")
 		}
 	}
 }
+
+// closedPipe takes nothing.
+type closedPipe struct{ io.WriteCloser }
+
+func (closedPipe) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 // brokenPipe fails partway through a write.
 type brokenPipe struct{ io.WriteCloser }

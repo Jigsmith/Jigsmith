@@ -291,12 +291,20 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	if err != nil {
 		return ErrInvalidInteractionAction
 	}
+	unclaim := func() {}
 	err = s.writePi(ctx, append(line, '\n'), func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		_, err := s.currentInteractionLocked(id, revision, expectedKind)
+		if _, err := s.currentInteractionLocked(id, revision, expectedKind); err != nil {
+			return err
+		}
+		var err error
+		unclaim, err = s.claimFor(ctx) // the turn resumes for whoever answered
 		return err
 	})
+	if err != nil {
+		unclaim()
+	}
 
 	if err == nil {
 		delivered := interaction

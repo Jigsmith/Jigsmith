@@ -164,7 +164,7 @@ type QuestionAction struct {
 
 // AnswerQuestions is the compatibility-only unversioned question interface.
 // It still claims the revision it observed; it cannot bypass common admission.
-func (s *Session) AnswerQuestions(id string, response QuestionResponse) error {
+func (s *Session) AnswerQuestions(ctx context.Context, id string, response QuestionResponse) error {
 	interaction, ok := s.Interaction(id)
 	if !ok || interaction.Kind != InteractionQuestions {
 		return ErrQuestionExpired
@@ -175,7 +175,7 @@ func (s *Session) AnswerQuestions(id string, response QuestionResponse) error {
 	} else if response.Message != "" {
 		action = "message"
 	}
-	err := s.RespondQuestions(context.Background(), id, QuestionAction{Revision: interaction.Revision, Action: action, Response: response})
+	err := s.RespondQuestions(context.WithoutCancel(ctx), id, QuestionAction{Revision: interaction.Revision, Action: action, Response: response})
 	if errors.Is(err, ErrInvalidInteractionAction) {
 		return ErrInvalidAnswer
 	}

@@ -415,7 +415,7 @@ func (m *Manager) CloseDevice(owner int64, device string) {
 	if device == "" {
 		return
 	}
-	m.endedDevices.Store(device, true)
+	m.devices.end(device)
 	var closing []*Session
 	m.mu.Lock()
 	for _, s := range m.sessions {
@@ -430,9 +430,4 @@ func (m *Manager) CloseDevice(owner int64, device string) {
 		m.cfg.Credentials.Revoke(s.grant)
 		s.kill()
 	}
-}
-
-func (m *Manager) deviceEnded(device string) bool {
-	_, ended := m.endedDevices.Load(device)
-	return device != "" && ended
 }

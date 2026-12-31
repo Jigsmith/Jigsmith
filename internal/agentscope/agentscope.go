@@ -96,11 +96,13 @@ func (g *Grant) Prompt() string {
 
 // SetPage records the device whose web view asked for the work that follows,
 // or "" for a browser. A page works as a browser does, so this changes nothing
-// about what the credential reaches, only how long it lasts.
-func (g *Grant) SetPage(device string) {
+// about what the credential reaches, only how long it lasts. It returns the
+// device recorded before.
+func (g *Grant) SetPage(device string) (previous string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.page = device
+	previous, g.page = g.page, device
+	return previous
 }
 
 // Device is the enrolled device this credential works for, or "". Without that

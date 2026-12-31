@@ -539,7 +539,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	ctx := agent.WithPageDevice(r.Context(), principalFromCtx(r.Context()).AppDevice)
+	ctx := r.Context()
 	send := func() error {
 		if idleOnly {
 			return s.PromptIdle(ctx, req.Message, images, descriptors, req.TimeZone)

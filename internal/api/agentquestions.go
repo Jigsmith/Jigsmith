@@ -101,8 +101,10 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.QuestionResponse.Images = images
-	if err := s.AnswerQuestions(chi.URLParam(r, "requestID"), req.QuestionResponse); err != nil {
+	if err := s.AnswerQuestions(r.Context(), chi.URLParam(r, "requestID"), req.QuestionResponse); err != nil {
 		switch {
+		case errors.Is(err, agent.ErrDeviceEnded):
+			writeError(w, http.StatusUnauthorized, messages.Text(requestLocale(r), "server.api.status.unauthorized"))
 		case errors.Is(err, agent.ErrQuestionExpired):
 			writeError(w, http.StatusConflict, err.Error())
 		case errors.Is(err, agent.ErrInvalidAnswer):
@@ -177,6 +179,8 @@ func writeInteractionResult(w http.ResponseWriter, r *http.Request, err error) b
 	}
 	status, code, message := http.StatusConflict, "", ""
 	switch {
+	case errors.Is(err, agent.ErrDeviceEnded):
+		status, code, message = http.StatusUnauthorized, "unauthorized", messages.Text(requestLocale(r), "server.api.status.unauthorized")
 	case errors.Is(err, agent.ErrInteractionBusy):
 		code, message = "interaction_busy", messages.Text(requestLocale(r), "server.api.agentquestions.interactionBusy")
 	case errors.Is(err, agent.ErrInteractionStale):

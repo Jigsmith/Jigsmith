@@ -813,6 +813,7 @@ func (ro *Router) setupRoutes() {
 		r.Put("/api/library/look", ro.setLibraryLook)
 		r.Post("/api/library/look", ro.setLibraryLook)
 		r.Route("/api/agent", func(r chi.Router) {
+			r.Use(namePageDevice)
 			r.Get("/credential", ro.agentCredential)
 			r.Get("/connections", ro.mcpConnections)
 			// The per-owner key, and only when the owner is the one who

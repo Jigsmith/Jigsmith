@@ -80,7 +80,7 @@ body{font-family:var(--font-sans)}
 /* Every standard header shares a 56px band and 44px controls. Class-based sizing
  * works both directly under body and inside a gallery controller root. */
 .app-header-slot{display:contents}
-.app-header{box-sizing:border-box;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;min-height:var(--header-height);flex-shrink:0;padding:0 16px;background:var(--color-panel);border-bottom:1px solid var(--color-hairline-strong);box-shadow:var(--shadow-header)}
+.app-header{box-sizing:border-box;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;min-height:calc(var(--header-height) + env(safe-area-inset-top,0px));flex-shrink:0;padding:env(safe-area-inset-top,0px) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));background:var(--color-panel);border-bottom:1px solid var(--color-hairline-strong);box-shadow:var(--shadow-header)}
 /* The lockup (its 120px minimum width is 22.4px high), or the favicon drawing
  * where a narrow phone has no room for it. That drawing scales in whole
  * multiples of 16px only. */
@@ -101,7 +101,7 @@ body{font-family:var(--font-sans)}
   .app-header,.app-header-actions{gap:8px}
   /* Fixed, not sticky: a sticky bar rides down with iOS rubber-band overscroll (Exh-b6r6). */
   .app-header-slot{display:block;min-height:var(--app-header-height,calc(var(--header-height) + env(safe-area-inset-top,0px)))}
-  .app-header{position:fixed;inset:0 0 auto;padding-top:env(safe-area-inset-top,0px);min-height:calc(var(--header-height) + env(safe-area-inset-top,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .app-header{position:fixed;inset:0 0 auto}
   .app-header .btn{height:var(--header-control-size);min-height:var(--header-control-size);padding-top:0;padding-bottom:0}
   .app-header .btn.icon-btn{width:var(--header-control-size);height:var(--header-control-size)}
   .app-header-back{min-width:var(--header-control-size);min-height:var(--header-control-size)}

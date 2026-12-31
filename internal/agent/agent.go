@@ -147,7 +147,7 @@ type Manager struct {
 	startingThemes map[string]bool   // artifacts whose theme update is starting
 	previewPeriods map[string]string // continuity of the artifact's privacy default
 	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
-	endedDevices   sync.Map          // signed-out devices, whose work may still be starting
+	devices        deviceClaims      // whose sign-out ends which work
 }
 
 // New materializes the extension and its relative imports
@@ -321,18 +321,6 @@ func (o CreateOpts) offersThemes() bool {
 // session. The API answers a request for a live conversation with that session,
 // so this is only what losing a race for the same conversation looks like.
 var ErrSessionLive = errors.New("that conversation is already running")
-
-// ErrDeviceEnded refuses work for a device that was signed out as it began.
-var ErrDeviceEnded = errors.New("that device is signed out")
-
-type pageDeviceKey struct{}
-
-// WithPageDevice names the device whose web view asks for the prompt sent with
-// this context, or "" for a browser. The turn then ends when that device is
-// signed out, whoever started the conversation.
-func WithPageDevice(ctx context.Context, device string) context.Context {
-	return context.WithValue(ctx, pageDeviceKey{}, device)
-}
 
 // Create decrypted-key session: spawns the pi subprocess and starts its reader.
 func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error) {
@@ -655,7 +643,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	// The device may have been signed out while Pi started, before CloseDevice
 	// could see this session.
-	if m.deviceEnded(grant.Device()) {
+	if m.devices.ended(grant.Device()) {
 		m.mu.Unlock()
 		s.kill()
 		return nil, ErrDeviceEnded
@@ -1058,6 +1046,7 @@ type Session struct {
 	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
+	deviceClaim         uint64 // counts claimFor; guarded by the manager's devices
 	interactionEpoch    uint64 // fences prompts prepared before a concurrent Stop
 	streaming           bool
 	settled             bool // the latest run has finished
@@ -1512,13 +1501,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	// with it (api.versionProvenance reads it off the grant). Published as the
 	// prompt is written, once heldTo has let it through.
 	publish := func() error {
-		if device, browser := ctx.Value(pageDeviceKey{}).(string); browser {
-			s.grant.SetPage(device)
-		}
-		// Checked after it is recorded, so signing out sees one or the other.
-		if s.mgr.deviceEnded(s.grant.Device()) {
-			return ErrDeviceEnded
-		}
 		s.grant.SetPrompt(withoutHostNotices(message))
 		if err := s.writeSelection(selection); err != nil {
 			return err
@@ -1546,6 +1528,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
+	unclaim := func() {}
 	response, err := s.callWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
@@ -1563,11 +1546,18 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
 		}
+		var err error
+		if unclaim, err = s.claimFor(ctx); err != nil {
+			return err
+		}
 		s.interactionsStopped = false
 		return nil
 	})
 	resp := response.line
 	if err != nil {
+		if errors.Is(err, errNotWritten) {
+			unclaim()
+		}
 		return err
 	}
 	var r struct {
@@ -1578,6 +1568,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		return err
 	}
 	if !r.Success {
+		unclaim()
 		return fmt.Errorf("prompt rejected: %s", r.Error)
 	}
 	s.promptLanded(message)

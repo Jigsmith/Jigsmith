@@ -21,7 +21,6 @@ struct ConnectView: View {
                     Text(Self.welcome)
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.35), radius: 9, y: 2)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     form

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -49,6 +50,15 @@ func (ro *Router) browserPrincipal(r *http.Request) (Principal, bool) {
 		return Principal{}, false
 	}
 	return Principal{OwnerID: owner, Kind: PrincipalSession, AppDevice: device}, true
+}
+
+// namePageDevice tells the agent which device's web view sent a request, so the
+// work it starts ends when that device is signed out.
+func namePageDevice(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		device := principalFromCtx(r.Context()).AppDevice
+		next.ServeHTTP(w, r.WithContext(agent.WithPageDevice(r.Context(), device)))
+	})
 }
 
 // fromApp reports whether the app's web view sent r. On an instance without a
