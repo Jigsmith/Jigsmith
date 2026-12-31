@@ -239,11 +239,14 @@ func (b *modifyReferencesBrowser) submitReply(text string) {
 
 func (b *modifyReferencesBrowser) openConversation() {
 	b.t.Helper()
-	b.eval(`(() => {
+	b.wait(`(() => {
+		const mode = document.querySelector('#modify-mode');
+		if (mode?.dataset.surface === 'conversation') return true;
 		const control = [...document.querySelectorAll('#modify-conversation-open, #modify-grabber')]
 			.find(el => !el.hidden && el.getClientRects().length);
-		if (!control) throw new Error('no visible conversation opener');
+		if (!control) return false;
 		control.click();
+		return mode?.dataset.surface === 'conversation';
 	})()`)
 	b.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
 }
@@ -467,9 +470,7 @@ func TestModifyReferencesBrowser(t *testing.T) {
 	_, err = chromedp.RunResponse(page.ctx, chromedp.Reload())
 	require.NoError(t, err)
 	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-conversation')?.dataset.attachmentsEnabled === 'true'`)
-	if !page.bool(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`) {
-		page.openConversation()
-	}
+	page.openConversation()
 	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation' && document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelectorAll('#modify-reply-attachment-list .modify-attachment-chip.is-saved').length === 2`)
 	require.Equal(t, providerBeforeReload, len(agentReferenceRequests(h)), "reload must not call the provider")
 	require.Equal(t, promptsBeforeReload, len(capture.snapshot()), "reload must not submit files")
