@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/momja/Jigsmith/internal/agentrun"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -123,29 +124,89 @@ func TestASessionClosesAfterItsLastOutput(t *testing.T) {
 	assert.Contains(t, got[len(got)-1], "jigsmith_session_closed")
 }
 
-// lostHistory is a worker that disappears just as a turn settles.
-type lostHistory struct{ agentrun.Process }
+// slowHistory answers a settled turn's read with whatever reply yields.
+type slowHistory struct {
+	scratchProcess
+	asked  chan struct{}
+	reply  chan error
+	killed chan struct{}
+}
 
-func (lostHistory) History(context.Context, int64) (string, error) { return "", agentrun.ErrLost }
+func (p slowHistory) History(context.Context, int64) (string, error) {
+	p.asked <- struct{}{}
+	return "{\"turn\":1}\n", <-p.reply
+}
 
+func (p slowHistory) Kill() { p.killed <- struct{}{} }
+
+// readingSession handles whatever is written to the returned pipe as Pi's output.
+func readingSession(t *testing.T) (*Session, slowHistory, *io.PipeWriter) {
+	t.Helper()
+	s := newDetachedSession(t, "artifact")
+	s.mgr = &Manager{st: &capturedTranscriptStore{}}
+	s.mgr.cfg.Credentials = agentscope.NewRegistry()
+	s.readDone, s.stdin = make(chan struct{}), deadPipe{}
+	process := slowHistory{newScratchProcess(t), make(chan struct{}, 2), make(chan error, 2), make(chan struct{}, 2)}
+	s.process = process
+	output, pi := io.Pipe()
+	go s.readLoop(output)
+	return s, process, pi
+}
+
+// Stop gives Pi five seconds to answer, less than a conversation can take to
+// arrive. Everything else keeps its place behind the finished turn.
+func TestRepliesPassATurnWhoseConversationIsArriving(t *testing.T) {
+	s, process, pi := readingSession(t)
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	answer, totals := make(chan rpcResponse, 1), make(chan rpcResponse, 1)
+	s.pending["stop"], s.pending["totals"] = answer, totals
+
+	_, err := io.WriteString(pi, `{"type":"agent_settled","turn":1}
+{"type":"agent_start"}
+{"type":"agent_settled","turn":2}
+{"type":"last"}
+{"type":"response","id":"totals","command":"get_session_stats","success":true}
+{"type":"response","id":"stop","command":"abort","success":true}
+`)
+	require.NoError(t, err)
+	select {
+	case <-answer:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reply waited for the conversation")
+	}
+	assert.Empty(t, events, "nothing overtakes the unfinished turn")
+	assert.Empty(t, totals, "usage totals would be compared with events not yet recorded")
+
+	require.NoError(t, pi.Close())
+	<-process.asked
+	process.reply <- nil
+	<-process.asked
+	process.reply <- nil
+	<-s.readDone
+	assert.Len(t, totals, 1)
+	s.persisting.Wait()
+	for _, want := range []string{`"turn":1`, `agent_start`, `"turn":2`, `"last"`} {
+		assert.Contains(t, string((<-events).Data), want)
+	}
+	assert.NotNil(t, s.mgr.st.(*capturedTranscriptStore).saved)
+}
+
+// A turn that cannot be saved is never reported as finished.
 func TestATurnLostWithItsWorkerIsNotAnnounced(t *testing.T) {
-	for _, lost := range []bool{false, true} {
-		s := newDetachedSession(t, "artifact")
-		capture := &capturedTranscriptStore{}
-		s.mgr, s.stdin = &Manager{st: capture}, deadPipe{}
-		process := newScratchProcess(t)
-		s.process = process
-		require.NoError(t, process.WriteFile("session.jsonl", []byte("{\"turn\":1}\n")))
-		if lost {
-			s.process = lostHistory{process}
-		}
+	for _, lost := range []error{agentrun.ErrLost, context.DeadlineExceeded} {
+		s, process, pi := readingSession(t)
 		events, unsubscribe, _ := s.Subscribe()
-		s.handleLine([]byte(`{"type":"agent_settled"}`))
-		s.persisting.Wait()
+		process.reply <- lost
+		_, err := io.WriteString(pi, "{\"type\":\"agent_settled\"}\n")
+		require.NoError(t, err)
+		require.NoError(t, pi.Close())
+		<-s.readDone
+		<-process.killed
 		s.broadcast([]byte(`{"type":"after"}`))
-		first := string((<-events).Data)
+		assert.JSONEq(t, `{"type":"after"}`, string((<-events).Data))
 		unsubscribe()
-		assert.Equal(t, lost, first == `{"type":"after"}`, first)
-		assert.Equal(t, lost, capture.saved == nil)
+		s.persisting.Wait()
+		assert.Nil(t, s.mgr.st.(*capturedTranscriptStore).saved)
 	}
 }

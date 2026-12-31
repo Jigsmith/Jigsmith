@@ -842,7 +842,9 @@ Workers scale the agent only. The app and its SQLite database stay on
 Measured with Pi Bolt 1.6.0 on arm64: an idle session uses 84 MB, of which
 about 43 MB is not shared with other sessions on the machine. It starts in
 0.75 seconds. A working session holds the artifact and its conversation too, so
-plan for about 85 MB each: 12 on a 1 GB worker, which is the default.
+plan for about 85 MB each: 12 on a 1 GB worker, which is the default. A finished
+turn briefly loads its whole conversation, up to 64 MB. A worker does that for
+two chats at a time, and the rest wait.
 
 By the same figures, the default limit of 32 sessions needs about 1.4 GB beside
 the server. On a smaller machine without workers, lower `AGENT_MAX_SESSIONS`.

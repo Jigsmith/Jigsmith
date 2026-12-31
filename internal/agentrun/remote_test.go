@@ -161,6 +161,66 @@ func TestRunnersBehaveTheSame(t *testing.T) {
 	}
 }
 
+// The process can be reaped before anyone has read what it printed last.
+func TestFinalOutputOutlivesTheProcess(t *testing.T) {
+	local := fakePi(t, "#!/bin/sh\necho first\necho last\n")
+	_, server := serveWorker(t, local, 1)
+	for name, runner := range map[string]Runner{"local": local, "remote": remoteTo(t, server.URL)} {
+		process, err := runner.Start(t.Context(), Spec{})
+		require.NoError(t, err)
+		process.Wait()
+		output, err := io.ReadAll(process.Stdout())
+		require.NoError(t, err, name)
+		assert.Equal(t, "first\nlast\n", string(output), name)
+		require.NoError(t, process.Release())
+	}
+}
+
+// countedHistory reports how many conversations are being read at once.
+type countedHistory struct {
+	Process
+	reading chan struct{}
+	finish  chan struct{}
+}
+
+func (p countedHistory) History(context.Context, int64) (string, error) {
+	p.reading <- struct{}{}
+	<-p.finish
+	return "", nil
+}
+
+type countedRunner struct {
+	Local
+	history countedHistory
+}
+
+func (r countedRunner) Start(ctx context.Context, spec Spec) (Process, error) {
+	process, err := r.Local.Start(ctx, spec)
+	return countedHistory{process, r.history.reading, r.history.finish}, err
+}
+
+func TestAWorkerSendsFewConversationsAtOnce(t *testing.T) {
+	const sessions = maxHistoryReads + 2
+	history := countedHistory{reading: make(chan struct{}, sessions), finish: make(chan struct{})}
+	server := httptest.NewServer(NewWorker(countedRunner{fakePi(t, echoPi), history}, testToken, sessions))
+	t.Cleanup(server.Close)
+	remote := remoteTo(t, server.URL)
+	answers := make(chan error, sessions)
+	for range sessions {
+		c := startConversation(t, remote, Spec{})
+		go func() { _, err := c.History(context.Background(), 0); answers <- err }()
+	}
+	for range maxHistoryReads {
+		<-history.reading
+	}
+	time.Sleep(100 * time.Millisecond)
+	assert.Empty(t, history.reading, "the rest wait")
+	close(history.finish)
+	for range sessions {
+		require.NoError(t, <-answers)
+	}
+}
+
 func TestAPiThatCannotStartIsAnError(t *testing.T) {
 	t.Parallel()
 	local := Local{PiBin: "/no/such/pi", Root: t.TempDir()}

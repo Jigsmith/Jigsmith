@@ -168,6 +168,10 @@
     "message": "Wait for the current change to finish.",
     "description": "The person must wait before starting another change in this conversation."
   },
+  "server.agent.connectionLost": {
+    "message": "This chat lost its connection. Open it again from History to continue.",
+    "description": "Sending a message failed because the machine running this conversation is gone. History lists the person's earlier conversations."
+  },
   "server.api.actionmenu.actionsFor": {
     "message": "Actions for {title}",
     "description": "Accessible label of the '…' actions menu button on a gallery card. {title} is the tool's title."

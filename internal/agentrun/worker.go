@@ -20,8 +20,9 @@ const (
 	// reading. Queueing keeps the connection responsive to a kill. The core
 	// sends one at a time.
 	maxQueuedInput = 16
-	// outputGrace is how long a killed Pi's remaining output is waited for.
-	outputGrace = 5 * time.Second
+	// maxHistoryReads bounds the memory held by conversations being sent, each
+	// of which can reach MaxHistoryBytes.
+	maxHistoryReads = 2
 )
 
 // Worker serves sessions to a core over HTTP. It keeps nothing between them.
@@ -29,6 +30,7 @@ type Worker struct {
 	runner   Runner
 	token    string
 	slots    chan struct{}  // one per running Pi
+	reads    chan struct{}  // one per conversation being sent
 	sessions sync.WaitGroup // one per connection, which can outlive its Pi
 
 	mu       sync.Mutex
@@ -39,7 +41,7 @@ type Worker struct {
 
 // NewWorker serves at most maxSessions at once to callers presenting token.
 func NewWorker(runner Runner, token string, maxSessions int) *Worker {
-	return &Worker{runner: runner, token: token, slots: make(chan struct{}, maxSessions), draining: make(chan struct{}), ending: make(chan struct{})}
+	return &Worker{runner: runner, token: token, slots: make(chan struct{}, maxSessions), reads: make(chan struct{}, maxHistoryReads), draining: make(chan struct{}), ending: make(chan struct{})}
 }
 
 // Drain refuses new sessions, asks the core to end the running ones when they
@@ -149,13 +151,11 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 	}
 	slog.Info("agent session started", slog.String("session_id", spec.SessionID))
 
-	killed, exited := make(chan struct{}), make(chan struct{})
-	var killing sync.Once
-	kill := func() { killing.Do(func() { close(killed) }); process.Kill() }
+	exited := make(chan struct{})
 	input := make(chan []byte, maxQueuedInput)
 	var replies sync.WaitGroup
 	defer func() {
-		kill()
+		process.Kill()
 		close(input)
 		link.close()
 		<-exited
@@ -167,7 +167,7 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 	}()
 
 	started := link.send(frameStarted, nil)
-	go forwardOutput(link, process, killed, exited, freeSlot)
+	go forwardOutput(link, process, exited, freeSlot)
 	if started != nil {
 		return started
 	}
@@ -211,10 +211,10 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 			var request historyRequest
 			if err = json.Unmarshal(payload, &request); err == nil {
 				// Reading beside the loop keeps a kill from waiting for it.
-				replies.Go(func() { replyHistory(link, process, request) })
+				replies.Go(func() { w.replyHistory(link, process, request) })
 			}
 		case frameKill:
-			kill()
+			process.Kill()
 		default:
 			err = errors.New("unexpected message from the core")
 		}
@@ -245,9 +245,8 @@ func receiveSpec(link *wire) (Spec, error) {
 	}
 }
 
-// forwardOutput sends everything Pi prints, then its exit. Waiting on the
-// process closes its output, so the output is read to the end first.
-func forwardOutput(link *wire, process Process, killed <-chan struct{}, exited chan<- struct{}, freeSlot func()) {
+// forwardOutput sends everything Pi prints, then its exit.
+func forwardOutput(link *wire, process Process, exited chan<- struct{}, freeSlot func()) {
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -263,17 +262,9 @@ func forwardOutput(link *wire, process Process, killed <-chan struct{}, exited c
 			}
 		}
 	}()
-	select {
-	case <-copied:
-	case <-killed:
-		select {
-		case <-copied:
-		case <-time.After(outputGrace):
-		}
-	}
 	process.Wait()
-	<-copied
 	freeSlot()
+	<-copied
 	_ = link.send(frameExited, nil)
 	close(exited)
 }
@@ -290,7 +281,13 @@ func changeFile(process Process, payload []byte) error {
 }
 
 // A file that cannot be read is an answer, not a reason to end the session.
-func replyHistory(link *wire, process Process, request historyRequest) {
+func (w *Worker) replyHistory(link *wire, process Process, request historyRequest) {
+	select {
+	case w.reads <- struct{}{}:
+		defer func() { <-w.reads }()
+	case <-link.closed:
+		return
+	}
 	history, err := process.History(context.Background(), request.Size)
 	reply := binary.BigEndian.AppendUint64(make([]byte, 0, 9+len(history)), request.ID)
 	if err != nil {

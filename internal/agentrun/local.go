@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +26,8 @@ const (
 	// gone, so it cannot be the session's own. Pi has no use for one: it has
 	// no built-in tools and loads no context files.
 	workingDir = "/"
+	// outputGrace is how long an exited Pi's remaining output can be read.
+	outputGrace = time.Minute
 )
 
 // Local runs Pi on this machine.
@@ -87,9 +90,13 @@ func (l Local) Start(ctx context.Context, spec Spec) (Process, error) {
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
 		return nil, err
 	}
-	if p.stdout, err = p.cmd.StdoutPipe(); err != nil {
+	// Not StdoutPipe, which Wait closes with output still unread.
+	var output *os.File
+	if p.stdout, output, err = os.Pipe(); err != nil {
 		return nil, err
 	}
+	defer output.Close()
+	p.cmd.Stdout = output
 	stderr, err := p.cmd.StderrPipe()
 	if err != nil {
 		return nil, err
@@ -109,7 +116,7 @@ type LocalProcess struct {
 	Dir    string
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	stdout io.Reader
+	stdout *os.File
 }
 
 func (p *LocalProcess) args(spec Spec) []string {
@@ -190,9 +197,17 @@ func (p *LocalProcess) Kill() {
 	_ = p.cmd.Process.Kill()
 }
 
-func (p *LocalProcess) Wait() { _ = p.cmd.Wait() }
+// Wait leaves what Pi printed last to be read. A process Pi started could hold
+// that output open for ever, so reading it ends after outputGrace.
+func (p *LocalProcess) Wait() {
+	_ = p.cmd.Wait()
+	_ = p.stdout.SetReadDeadline(time.Now().Add(outputGrace))
+}
 
-func (p *LocalProcess) Release() error { return os.RemoveAll(p.Dir) }
+func (p *LocalProcess) Release() error {
+	_ = p.stdout.Close()
+	return os.RemoveAll(p.Dir)
+}
 
 func logStderr(sessionID string, stderr io.Reader) {
 	lines := bufio.NewScanner(stderr)

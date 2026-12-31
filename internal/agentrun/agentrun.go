@@ -56,7 +56,8 @@ type Runner interface {
 // the order they are called.
 type Process interface {
 	Stdin() io.WriteCloser
-	// Stdout must be read to its end, or the process stalls.
+	// Stdout must be read to its end, or the process stalls. The end can come
+	// after Wait returns.
 	Stdout() io.Reader
 	// WriteFile fails after Release.
 	WriteFile(name string, content []byte) error

@@ -54,14 +54,14 @@ func run() error {
 		return err
 	}
 	address := envOr("AGENT_WORKER_ADDR", defaultAddress)
+	if err := checkAddress(address); err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	if _, port, err := net.SplitHostPort(address); err != nil || port == "0" {
-		return fmt.Errorf("AGENT_WORKER_ADDR needs a fixed port, not %q", address)
-	}
 	root, err := emptyRoot(address)
 	if err != nil {
 		return err
@@ -93,6 +93,17 @@ func run() error {
 	defer cancel()
 	worker.Drain(deadline)
 	return server.Close()
+}
+
+// checkAddress requires a real port. The port names this worker's directory, so
+// it cannot be left for the system to choose.
+func checkAddress(address string) error {
+	_, port, err := net.SplitHostPort(address)
+	number, numberErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || numberErr != nil || number == 0 {
+		return fmt.Errorf("AGENT_WORKER_ADDR needs a port number from 1 to 65535, not %q", address)
+	}
+	return nil
 }
 
 // emptyRoot returns this worker's scratch directory without the conversations a

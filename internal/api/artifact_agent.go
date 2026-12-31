@@ -93,7 +93,7 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeAgentGatewayError(w, r, err)
 		return
 	}
 

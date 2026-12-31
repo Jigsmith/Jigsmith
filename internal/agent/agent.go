@@ -1653,15 +1653,64 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 
 // readLoop consumes pi's stdout: correlates responses, tracks streaming
 // state, detects artifact saves, and broadcasts every event to subscribers.
+//
+// A finished turn is announced only once its conversation has been read, which
+// can take a while from another machine. Meanwhile replies are still delivered,
+// so Stop works, and events are held to keep their order.
 func (s *Session) readLoop(stdout io.Reader) {
 	defer close(s.readDone)
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		readEventLines(stdout, s.ID, lines)
+	}()
+
+	var held [][]byte
+	heldBytes := 0
+	var turn *settledTurn // finished, and waiting for its conversation
+	for lines != nil || turn != nil {
+		incoming := lines
+		var read <-chan struct{}
+		if turn != nil {
+			read = turn.read
+			if heldBytes > maxEventQueueBytes {
+				incoming = nil // let Pi wait instead of holding more
+			}
+		}
+		select {
+		case line, open := <-incoming:
+			switch {
+			case !open:
+				lines = nil
+			case turn == nil:
+				turn = s.observe(line)
+			case passesTurn(line):
+				s.observe(line)
+			default:
+				held = append(held, line)
+				heldBytes += len(line)
+			}
+		case <-read:
+			s.announce(turn)
+			turn = nil
+			for len(held) > 0 && turn == nil {
+				heldBytes -= len(held[0])
+				turn = s.observe(held[0])
+				held = held[1:]
+			}
+		}
+	}
+}
+
+// readEventLines sends each line of Pi's output, and owns none afterwards.
+func readEventLines(stdout io.Reader, sessionID string, lines chan<- []byte) {
 	reader := bufio.NewReaderSize(stdout, 64<<10)
 	for {
 		line, oversized, err := readEventLine(reader)
 		if oversized {
-			slog.Warn("discarded oversized pi event", slog.String("session_id", s.ID), slog.Int("limit_bytes", maxEventLineBytes))
+			slog.Warn("discarded oversized pi event", slog.String("session_id", sessionID), slog.Int("limit_bytes", maxEventLineBytes))
 		} else if len(line) > 0 {
-			s.handleLine(bytes.TrimRight(line, "\r\n"))
+			lines <- bytes.TrimRight(line, "\r\n")
 		}
 		if err != nil {
 			return
@@ -1669,7 +1718,74 @@ func (s *Session) readLoop(stdout io.Reader) {
 	}
 }
 
+// passesTurn reports whether a line can be handled ahead of the events held
+// behind a finished turn. Replies can, except Pi's usage totals: those count
+// the usage events printed before them, which must have been recorded first.
+func passesTurn(line []byte) bool {
+	var probe struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+	}
+	return json.Unmarshal(line, &probe) == nil && probe.Type == "response" && probe.Command != statsCommand
+}
+
+// settledTurn is a finished turn whose conversation is being read back.
+type settledTurn struct {
+	line       []byte
+	artifactID string
+	size       int64
+	read       chan struct{} // closed once file and err are set
+	file       string
+	err        error
+}
+
+// historyLimit bounds one read of the conversation. A lost connection is
+// noticed sooner; this is for a worker that is there and does not answer.
+const historyLimit = 2 * time.Minute
+
+func (s *Session) settle(line []byte, artifactID string, size int64) *settledTurn {
+	turn := &settledTurn{line: line, artifactID: artifactID, size: size, read: make(chan struct{})}
+	go func() {
+		defer close(turn.read)
+		ctx, cancel := context.WithTimeout(context.Background(), historyLimit)
+		defer cancel()
+		turn.file, turn.err = s.process.History(ctx, size)
+	}()
+	return turn
+}
+
+// announce tells subscribers the turn is finished, and stores it. A turn that
+// went down with its machine is not announced: the session's closing says so.
+func (s *Session) announce(turn *settledTurn) {
+	if turn.err != nil {
+		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", turn.err.Error()))
+	}
+	if errors.Is(turn.err, agentrun.ErrLost) || errors.Is(turn.err, context.DeadlineExceeded) {
+		s.kill()
+		return
+	}
+	sequence := s.broadcast(s.redact(turn.line))
+	if turn.file == "" {
+		return // unreadable, or Pi has written nothing yet
+	}
+	s.persisting.Add(1)
+	go func() {
+		defer s.persisting.Done()
+		s.persistTranscript(turn.artifactID, sequence, turn.size, turn.file)
+	}()
+}
+
+// handleLine observes one line and waits for the turn it may have finished.
 func (s *Session) handleLine(line []byte) {
+	if turn := s.observe(line); turn != nil {
+		<-turn.read
+		s.announce(turn)
+	}
+}
+
+// observe acts on one line of Pi's output. It returns the turn the line
+// finished when that still has to be announced.
+func (s *Session) observe(line []byte) *settledTurn {
 	var probe struct {
 		Type       string `json:"type"`
 		ID         string `json:"id"`
@@ -1690,7 +1806,7 @@ func (s *Session) handleLine(line []byte) {
 	}
 	if err := json.Unmarshal(line, &probe); err != nil {
 		slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
-		return
+		return nil
 	}
 
 	if probe.Type == "extension_ui_request" {
@@ -1701,20 +1817,20 @@ func (s *Session) handleLine(line []byte) {
 				if n, err := strconv.ParseInt(size, 10, 64); err == nil && n > 0 {
 					s.settledFileSize = n
 				}
-				return
+				return nil
 			}
 			if message == "jigsmith_source:prepared" {
 				s.broadcast([]byte(`{"type":"jigsmith_source_prepared"}`))
-				return
+				return nil
 			}
 		}
 	}
 	if verb, detail, ok := guardSignalOf(line); ok {
 		s.handleGuardSignal(verb, detail)
-		return
+		return nil
 	}
 	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line) || s.receiveTheme(line)) {
-		return
+		return nil
 	}
 
 	if probe.Type == "response" && probe.ID != "" {
@@ -1726,7 +1842,7 @@ func (s *Session) handleLine(line []byte) {
 			// copy: line's backing array is reused by the reader
 			ch <- rpcResponse{line: json.RawMessage(bytes.Clone(line)), recorded: recorded}
 		}
-		return
+		return nil
 	}
 
 	switch probe.Type {
@@ -1832,37 +1948,15 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
-	if probe.Type != "agent_settled" {
-		s.broadcast(s.redact(line))
-		return
+	if probe.Type == "agent_settled" {
+		size := s.settledFileSize
+		s.settledFileSize = 0
+		if artifactID := s.ArtifactID(); artifactID != "" {
+			return s.settle(line, artifactID, size)
+		}
 	}
-	size := s.settledFileSize
-	s.settledFileSize = 0
-	artifactID := s.ArtifactID()
-	if artifactID == "" {
-		s.broadcast(s.redact(line))
-		return
-	}
-	// Take the turn off Pi's machine before saying it is finished. If that
-	// machine is gone the turn is too, and the session's closing says so.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	file, err := s.process.History(ctx, size)
-	if err != nil {
-		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
-	}
-	if errors.Is(err, agentrun.ErrLost) {
-		return
-	}
-	sequence := s.broadcast(s.redact(line))
-	if file == "" {
-		return // unreadable, or Pi has written nothing yet
-	}
-	s.persisting.Add(1)
-	go func() {
-		defer s.persisting.Done()
-		s.persistTranscript(artifactID, sequence, size, file)
-	}()
+	s.broadcast(s.redact(line))
+	return nil
 }
 
 // redact applies the platform-mode filter to one event line on its way out of
