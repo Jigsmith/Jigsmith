@@ -28,6 +28,10 @@ type Interaction struct {
 	DecisionCommitted bool              `json:"-"`
 	// Decision is the terminal state the committed decision settles to.
 	Decision string `json:"-"`
+	// SubmissionID is the submission that owned the turn when this waiter was
+	// created. Snapshots and live events use it instead of whichever
+	// submission happens to be active when they publish.
+	SubmissionID string `json:"-"`
 }
 
 const (
@@ -138,6 +142,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 		s.mu.Unlock()
 		return false
 	}
+	interaction.SubmissionID = s.activeSubmission
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
 	interaction.Theme = cloneThemeRequest(interaction.Theme)
@@ -457,6 +462,9 @@ func interactionEventFields(interaction Interaction) map[string]any {
 	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
 		fields["committed"] = true
 	}
+	if interaction.SubmissionID != "" {
+		fields["submission_id"] = interaction.SubmissionID
+	}
 	return fields
 }
 
@@ -483,5 +491,5 @@ func (s *Session) interactionChanged(id string) {
 		return
 	}
 	event, _ := json.Marshal(interactionEventFields(interaction))
-	s.publishEvent(event, eventMeta{attribute: true, accept: true})
+	s.publishEvent(event, eventMeta{accept: interaction.SubmissionID != "", submission: interaction.SubmissionID})
 }
