@@ -1,8 +1,9 @@
 import { formatList, msg } from './messages.js';
+import { consumeOutsidePress } from './outside-press.js';
 
 // Match only the token at a collapsed caret. Addresses, paths, URLs and
 // selected text are ordinary prose. The chosen token alone is replaced.
-export function promptToken(text, start, end) {
+function promptToken(text, start, end) {
   if (start !== end || start == null || /[\p{L}\p{N}_/@-]/u.test(text.slice(start, start + 1))) return null;
   const match = /(?:^|\s)([@/])([\p{L}\p{N}_-]*)$/u.exec(text.slice(0, start));
   if (!match) return null;
@@ -52,8 +53,14 @@ export function connectPromptBox({ root, fields, initial, onCommand }) {
         else open(button.dataset.promptOpen, { button });
       });
     }
-    listen(document, 'pointerdown', outside, true);
-    listen(document, 'focusin', outside);
+    // A tap on Build or Send while choosing an app dismisses the picker.
+    // Only a second press can submit the draft underneath it.
+    const contains = target => target === field || menu.contains(target) || buttons.some(button => button.contains(target));
+    const release = consumeOutsidePress({ isOpen: () => !!popup, contains, dismiss: close });
+    lifetime.signal.addEventListener('abort', release, { once: true });
+    listen(document, 'focusin', event => {
+      if (popup && !contains(event.target)) close();
+    });
     listen(document, 'keydown', navigate, true);
     listen(window, 'resize', position);
     listen(window, 'scroll', position, true);
@@ -147,11 +154,6 @@ export function connectPromptBox({ root, fields, initial, onCommand }) {
       return { connectionId: refs[0].slice('linked:'.length) };
     }
     return { connectionRefs: [...refs] };
-  }
-
-  function outside(event) {
-    if (popup && event.target !== field && !menu.contains(event.target) &&
-        !buttons.some(button => button.contains(event.target))) close();
   }
 
   function open(kind, { token, button } = {}) {
@@ -294,9 +296,13 @@ export function connectPromptBox({ root, fields, initial, onCommand }) {
     const above = anchor.top - top - 6;
     const below = bottom - anchor.bottom - 6;
     const up = above > below && below < 300;
-    menu.style.maxHeight = Math.max(100, up ? above : below) + 'px';
+    // The artifact bar drops below the keyboard when focus moves to
+    // search. Keep even a short, filtered list inside the visual viewport.
+    menu.style.maxWidth = (right - left) + 'px';
+    menu.style.maxHeight = Math.min(bottom - top, Math.max(100, up ? above : below)) + 'px';
     menu.style.left = Math.max(left, Math.min(anchor.left, right - menu.offsetWidth)) + 'px';
-    menu.style.top = (up ? Math.max(top, anchor.top - menu.offsetHeight - 6) : anchor.bottom + 6) + 'px';
+    const y = up ? anchor.top - menu.offsetHeight - 6 : anchor.bottom + 6;
+    menu.style.top = Math.max(top, Math.min(y, bottom - menu.offsetHeight)) + 'px';
   }
 
   show(fields[0]);

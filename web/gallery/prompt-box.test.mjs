@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { promptToken } from './prompt-box.js';
+import { fileURLToPath } from 'node:url';
+import { loadPageScript } from './testdom.mjs';
+
+const path = fileURLToPath(new URL('./prompt-box.js', import.meta.url));
+const box = await loadPageScript([]).loadModule(path, ['promptToken']);
+const promptToken = (...args) => structuredClone(box.promptToken(...args));
 
 test('only a complete shortcut at the caret can be replaced', () => {
   const text = '📅 Add @cale, then summarize';

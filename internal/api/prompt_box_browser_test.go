@@ -69,6 +69,19 @@ func TestPromptBoxBrowser(t *testing.T) {
 			b.wait(`!picker.hidden && !document.querySelector('#prompt-search').hidden && document.querySelector('#prompt-options [data-app-name="Google Calendar"]').hidden`)
 			b.check(`picker.getBoundingClientRect().left >= 0 && picker.getBoundingClientRect().right <= innerWidth && picker.getBoundingClientRect().bottom <= innerHeight`)
 			journey.capture("picker", width)
+			// The exposed build button is outside the popup. The first
+			// press just dismisses it and the next one reaches the form.
+			b.eval(`window.submitted = false;
+				document.querySelector('#agent-panel').addEventListener('submit', event => {
+					event.preventDefault();
+					event.stopImmediatePropagation();
+					window.submitted = true;
+				}, {capture: true, once: true})`)
+			b.run(chromedp.Click(chromedp.CSS("#agent-panel .prompt-submit")))
+			b.check(`picker.hidden && !window.submitted && promptField.value === 'Show my week '`)
+			b.run(chromedp.Click(chromedp.CSS("#agent-panel .prompt-submit")))
+			b.check(`window.submitted`)
+			b.run(chromedp.Click(chromedp.CSS(".prompt-apps")))
 			b.run(chromedp.SendKeys(chromedp.CSS("#prompt-search"), "lin"), chromedp.Click(chromedp.CSS(`#prompt-options [data-app-name="Linear"]`)))
 			b.check(`promptField.value === 'Show my week ' && document.activeElement === promptField &&
 				document.querySelectorAll('.prompt-chip:not([hidden])').length === 2 &&
@@ -100,6 +113,27 @@ func TestPromptBoxBrowser(t *testing.T) {
 			b.check(`document.querySelector('#modify-request').value === 'Add issues ' && document.querySelector('#modify-compose .prompt-chip').innerText === 'Linear'`)
 			b.check(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('#modify-request').offsetWidth > 120`)
 			journey.capture("modify", width)
+			if width < 760 {
+				// Search takes focus from the floating bar. Simulate a phone
+				// keyboard that shrinks only the visual viewport, then filter
+				// down to the short list that used to drop below the keyboard.
+				b.run(chromedp.Click(chromedp.CSS("#modify-compose .prompt-actions")),
+					chromedp.Click(chromedp.CSS(`#prompt-options [data-command=connect]`)))
+				b.eval(`Object.defineProperty(visualViewport, 'height', {configurable:true, value:540});
+					visualViewport.dispatchEvent(new Event('resize'))`)
+				b.run(chromedp.SendKeys(chromedp.CSS("#prompt-search"), "notion"))
+				b.wait(`(() => {
+					const menu = document.getElementById('prompt-menu');
+					const box = menu.getBoundingClientRect();
+					return menu.querySelector('[aria-selected=true]')?.dataset.appName === 'Notion' &&
+						box.top >= visualViewport.offsetTop && box.bottom <= visualViewport.offsetTop + visualViewport.height;
+				})()`)
+				journey.capture("keyboard", width)
+				b.eval(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`)
+				b.run(chromedp.Click(chromedp.CSS("#modify-send")))
+				b.check(`document.getElementById('prompt-menu').hidden && document.getElementById('modify-request').value === 'Add issues ' &&
+					document.getElementById('modify-mode').dataset.run === 'idle'`)
+			}
 			toggle := "#modify-grabber"
 			if width >= 760 {
 				toggle = "#modify-conversation-open"
