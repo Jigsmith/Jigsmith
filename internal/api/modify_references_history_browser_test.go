@@ -299,6 +299,11 @@ func TestModifyReferencesHistoryBrowser(t *testing.T) {
 		return err == nil && len(rows) == 2
 	}, 10*time.Second, 20*time.Millisecond)
 
+	// Leave the live page before the external patch so its asynchronous
+	// external-change refresh cannot race this document's next navigation.
+	page.run(chromedp.Navigate("about:blank"))
+	page.wait(`location.href === 'about:blank'`)
+
 	// Move the artifact ahead and restore the conversation's version while
 	// carrying an explicit reuse choice into the continued conversation.
 	providerBeforeRestore := len(agentReferenceRequests(h))
