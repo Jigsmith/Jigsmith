@@ -1130,7 +1130,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
-      complete: true, echoMatched: false, submissionPositive: false, submissionStatus: '',
+      complete: !entry.retryOfUncertain, echoMatched: false, submissionPositive: false, submissionStatus: '',
       pausedAccepted: false, releaseDeferred: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };

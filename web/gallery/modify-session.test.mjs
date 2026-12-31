@@ -7181,6 +7181,60 @@ for (const change of ['none', 'replacement', 'clear']) {
   });
 }
 
+test('an accepted retry during failed preflight settles incomplete and holds the queue', async () => {
+  const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+  let gate = null;
+  let composer;
+  const h = await harness({
+    beforeSend: async () => gate ? gate.promise : { headSeq: 7, frameCurrent: true },
+    onAttachments: state => composer?.setAttachments?.(state),
+    onAdmitted: (draft, meta = {}) => { if (meta.direct) composer?.acceptDraft?.(draft); },
+    responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [original], attachment_revision: 1
+      }),
+      prompt: () => Promise.reject(new Error('network down')),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+        return json(201, {
+          sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+          attachments: [original], attachment_revision: 1,
+          submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+        });
+      }
+    }
+  });
+  assert.equal(await h.session.prepare(), true);
+  composer = await attachComposer(h);
+  h.page.byId('modify-request').value = 'Change with file';
+  assert.equal((await composer.sendDraft()).kind, 'held');
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+
+  gate = deferred();
+  const sending = composer.sendDraft();
+  await h.settle();
+  assert.equal((await h.session.submit(draft('Queued follow-up'))).kind, 'queued');
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: 'Change with file', timestamp: 1 }, submission_id: id });
+  h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+
+  gate.resolve(null);
+  await h.settle();
+  assert.equal((await sending).kind, 'accepted', 'acceptance during preflight is honored');
+  assert.equal(h.api.prompts().length, 1, 'the failed retry dispatches nothing');
+  assert.equal(h.finished.at(-1).outcome, 'done');
+  assert.equal(h.finished.at(-1).complete, false, 'the retry stays incomplete and withholds Undo');
+  assert.equal(h.queueRow.hidden(), false, 'the held queue stays for review');
+  assert.equal(h.queueRow.prompt(), 'Queued follow-up');
+  assert.equal(h.queueRow.sendHidden(), false);
+  composer.dispose();
+  h.dispose();
+});
+
 test('matching acceptance during a failed retry preflight keeps the run, Stop and paused answer', async () => {
   const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
   let gate = null;
