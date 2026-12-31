@@ -90,4 +90,90 @@ final class AuthoringTests: XCTestCase {
         XCTAssertEqual(edit["expected_home_widget_revision"] as? String, "w")
         XCTAssertEqual(edit["confirm_source"] as? Bool, false)
     }
+
+    private func update(_ fields: String) throws -> ChatUpdate {
+        let raw = #"{"session_id":"s1","stream_id":"8794e520-a651-4784-84d1-251161eeb168","artifact_id":"reading","revision":1,"phase":"working","last_request":"","saved":0,"home_saved":0,"messages":[],"# + fields + "}"
+        return try Wire.decode(ChatUpdate.self, from: Data(raw.utf8)).checked()
+    }
+
+    func testThemeCardAndOutcomes() throws {
+        let open = try update(#""theme":{"id":"t","revision":3}"#)
+        XCTAssertTrue(open.waiting)
+        XCTAssertNil(open.theme?.look)
+        XCTAssertEqual(try update(#""theme":{"id":"t","revision":4,"look":"tide"}"#).theme?.look, "tide")
+        XCTAssertFalse(try update(#""omitted":false"#).waiting)
+
+        func summary(_ json: String) throws -> String {
+            try Wire.decode(ThemeOutcome.self, from: Data(json.utf8)).summary
+        }
+        XCTAssertEqual(try summary(#"{"look":"nightshade"}"#), "Theme set to Dusk.")
+        XCTAssertEqual(try summary(#"{"look":"library"}"#), "Theme set to follow your gallery.")
+        XCTAssertEqual(try summary(#"{"look":"later"}"#), "Theme saved.")
+        XCTAssertEqual(try summary(#"{"cancelled":true}"#), "Theme not changed.")
+        XCTAssertEqual(try summary(#"{"cancelled":true,"expired":true}"#), "Theme choice closed.")
+    }
+
+    func testQuestionOutcomesDistinguishWhatWasSent() throws {
+        func outcome(_ fields: String) throws -> String {
+            let raw = #"{"role":"questions","text":"","questions":{"questions":[{"id":"q","question":"Which?"}]"# + fields + "}}"
+            let line = try Wire.decode(ChatLine.self, from: Data(raw.utf8))
+            return try XCTUnwrap(line.questions).outcome
+        }
+        XCTAssertEqual(try outcome(#","answers":[{"id":"q","text":"This"}]"#), "Answers sent")
+        XCTAssertEqual(try outcome(#","message":"Neither""#), "Replied in chat")
+        XCTAssertEqual(try outcome(#","cancelled":true"#), "Questions skipped. No answers were sent.")
+        XCTAssertEqual(try outcome(#","cancelled":true,"expired":true"#), "Questions closed. No answers were sent.")
+        XCTAssertEqual(try outcome(#","cancelled":true,"blocked":true"#), "Reply not sent.")
+        XCTAssertEqual(ChatAnswer(id: "q", selected: ["A", "B"], text: "More").description, "A, B\nMore")
+    }
+
+    func testOneQuestionAtATimeSendsOnlyWhatIsShown() throws {
+        let raw = #"[{"id":"view","question":"How?","options":[{"label":"Week"},{"label":"List"}]},{"id":"needs","question":"What?","multiSelect":true,"options":[{"label":"Quick"},{"label":"Cheap"}]},{"id":"goal","question":"Why?"}]"#
+        let questions = try Wire.decode([ChatQuestion].self, from: Data(raw.utf8))
+        var draft = QuestionDraft(questions)
+        XCTAssertFalse(draft.answered)
+        draft.pick(questions[0].choices[0])
+        draft.pick(questions[0].choices[1])
+        XCTAssertTrue(draft.answered)
+        draft.toggleWriting()
+        XCTAssertFalse(draft.showsChoices)
+        XCTAssertFalse(draft.answered, "a hidden choice is not an answer")
+        draft.text = "  Something else "
+        XCTAssertEqual(draft.answers.first?.text, "Something else")
+        XCTAssertNil(draft.answers.first?.selected)
+        draft.toggleWriting()
+        XCTAssertEqual(draft.answers.first?.selected, ["List"])
+        XCTAssertNil(draft.answers.first?.text)
+
+        draft.move(1)
+        XCTAssertFalse(draft.isLast)
+        draft.pick(questions[1].choices[0])
+        draft.pick(questions[1].choices[1])
+        draft.pick(questions[1].choices[0])
+        draft.toggleWriting()
+        XCTAssertTrue(draft.showsChoices)
+        draft.text = "Under an hour"
+        draft.move(1)
+        XCTAssertTrue(draft.isLast && draft.isWriting)
+        draft.text = "   "
+        XCTAssertFalse(draft.answered)
+        draft.text = "To save time"
+        draft.move(5)
+        XCTAssertEqual(draft.position, 2)
+        XCTAssertEqual(draft.answers.map(\.id), ["view", "needs", "goal"])
+        XCTAssertEqual(draft.answers[1].selected, ["Cheap"])
+        XCTAssertEqual(draft.answers[1].text, "Under an hour")
+        draft.move(-9)
+        XCTAssertEqual(draft.position, 0)
+    }
+
+    func testSettingsChangeSendsOnlyOneField() throws {
+        func keys(_ change: SettingsChange) throws -> [String] {
+            let value = try JSONSerialization.jsonObject(with: Wire.encode(change)) as? [String: Any]
+            return try XCTUnwrap(value).keys.sorted()
+        }
+        XCTAssertEqual(try keys(SettingsChange(look: "tide")), ["look"])
+        XCTAssertEqual(try keys(SettingsChange(agentStatePrivate: false)), ["agent_state_private"])
+        XCTAssertEqual(try Origin("https://example.test")?.agentSettings?.absoluteString, "https://example.test/settings#agent")
+    }
 }

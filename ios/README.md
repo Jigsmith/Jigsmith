@@ -35,6 +35,8 @@ code. After you sign in, **Settings** shows your self-hosted address.
   Screen.” Read the sharing notice before **Allow and send**. Jigsmith
   may send your chat, tool and saved data to its AI provider. Charges may
   apply. **Hide** leaves a running turn alone. Use **Stop** to interrupt it.
+  If the agent asks questions, answer them one at a time or skip them all.
+  They wait for you for up to a day.
 - **Without an AI key** use **+** → **Choose a template**. Choose Water,
   Checklist, Reading or Run Log. Pick a name and any options, then
   **Create and preview**. This creates the full tool and its widget.
@@ -111,6 +113,10 @@ a change affects what’s visible or writable, review it again. If a
 different editor saved first, compare both copies before continuing.
 **Keep editing my draft** preserves your work. Reconcile the changes
 before saving again.
+
+Use **Artifact settings** to choose the artifact’s theme, or to keep its
+saved data private from agents. The chat says when saved data is private.
+You can also ask the agent to change the theme and pick one in the chat.
 
 Use **History** to read conversations or compare versions. Continuing a
 conversation uses today’s tool and saved data. **Restore widget only**

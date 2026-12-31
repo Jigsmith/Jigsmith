@@ -98,6 +98,12 @@ struct ToolView: View {
                     } label: {
                         Label("History", systemImage: "clock.arrow.circlepath")
                     }
+                    NavigationLink {
+                        ArtifactSettingsView(tool: live, client: client, library: session)
+                    } label: {
+                        Label("Artifact settings", systemImage: "gearshape")
+                    }
+                    .accessibilityIdentifier("artifact-settings")
                     Button { chat = ChatStart(tool: live) } label: {
                         Label(live.hasHomeWidget ? "Modify" : "Ask the agent for a widget", systemImage: "bubble.left")
                     }

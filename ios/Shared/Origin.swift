@@ -31,6 +31,9 @@ struct Origin: Hashable, Sendable {
         return url.appending(path: "artifacts").appending(component: id)
     }
 
+    /// The website’s agent section, where an owner adds a key.
+    var agentSettings: URL? { URL(string: "#agent", relativeTo: url.appending(path: "settings"))?.absoluteURL }
+
     func widgetDestination(_ binding: String) -> URL? {
         guard UUID(uuidString: binding) != nil else { return nil }
         return url.appending(path: "mobile/open").appending(component: binding)

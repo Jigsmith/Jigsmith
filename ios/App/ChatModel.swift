@@ -42,6 +42,7 @@ final class ChatModel {
     enum Submission {
         case message(String)
         case response(Questions, [ChatAnswer]?, String?)
+        case theme(ThemeRequest, ThemeRequest.Action)
     }
 
     private var approved = false
@@ -57,6 +58,10 @@ final class ChatModel {
     var review: WidgetReview? { preview.value }
     private(set) var result: Tool?
     private(set) var availability: AgentStatus?
+    private(set) var settings: ArtifactSettings?
+    /// Unknown counts as shared, so the chat never promises more privacy than
+    /// the server confirmed.
+    var savedDataPrivate: Bool { settings?.agentStatePrivate == true }
     private(set) var problem: String?
     private(set) var busy = false
     private(set) var reconnecting = false
@@ -133,17 +138,36 @@ final class ChatModel {
                 observe(stream)
             }
             availability = try await client.chatStatus()
+            await loadSettings()
         } catch {
             if error as? MobileError == .missing, draft.stream != nil {
-                draft.stream = nil
-                update = nil
-                preview.clear()
-                result = nil
-                persist()
-                problem = String(localized: "This chat has ended. Check the artifact and its history before sending a new message.")
+                end()
                 availability = try? await client.chatStatus()
             } else { fail(error) }
         }
+    }
+
+    private func end() {
+        draft.stream = nil
+        update = nil
+        preview.clear()
+        result = nil
+        persist()
+        problem = String(localized: "This chat has ended. Check the artifact and its history before sending a new message.")
+    }
+
+    /// Reads the settings of the artifact this chat is about, if it has one.
+    func loadSettings() async {
+        guard let tool = start.tool ?? result, tool.owned else { return }
+        settings = try? await client.settings(tool)
+    }
+
+    private func requestApproval(_ submission: Submission) async {
+        busy = true
+        defer { busy = false }
+        // The notice says what the agent can see, so read that again first.
+        await loadSettings()
+        awaitingApproval = submission
     }
 
     func allow(_ submission: Submission) async {
@@ -156,12 +180,16 @@ final class ChatModel {
             if update?.pending?.id == question.id && update?.pending?.revision == question.revision {
                 await answer(question, choices: choices, redirect: redirect)
             }
+        case .theme(let card, let action):
+            if update?.theme?.id == card.id && update?.theme?.revision == card.revision {
+                await answer(card, action)
+            }
         }
     }
 
     func send() async {
         guard canSend else { return }
-        guard approved else { awaitingApproval = .message(message); return }
+        guard approved else { await requestApproval(.message(message)); return }
         let request = ChatRequest(message: message)
         busy = true
         defer { busy = false }
@@ -200,15 +228,27 @@ final class ChatModel {
     }
 
     func answer(_ prompt: Questions, choices: [ChatAnswer]? = nil, redirect: String? = nil) async {
+        await respond(.response(prompt, choices, redirect)) { client, stream in
+            try await client.respond(prompt, in: stream, answers: choices, message: redirect)
+            if redirect != nil { self.message = "" }
+        }
+    }
+
+    func answer(_ card: ThemeRequest, _ action: ThemeRequest.Action) async {
+        await respond(.theme(card, action)) { client, stream in
+            try await client.respond(card, in: stream, action: action)
+        }
+        await loadSettings()
+    }
+
+    private func respond(_ submission: Submission, _ deliver: (DeviceClient, ChatStream) async throws -> Void) async {
         guard !busy, let stream = draft.stream else { return }
-        guard approved else { awaitingApproval = .response(prompt, choices, redirect); return }
+        guard approved else { await requestApproval(submission); return }
         busy = true
         defer { busy = false }
         problem = nil
-        do {
-            try await client.respond(prompt, in: stream, answers: choices, message: redirect)
-            if redirect != nil { message = "" }
-        } catch { fail(error) }
+        do { try await deliver(client, stream) }
+        catch { fail(error) }
         observe(stream, force: true)
     }
 
@@ -248,7 +288,8 @@ final class ChatModel {
                     try await Task.sleep(for: .milliseconds(120))
                 } while active && !Task.isCancelled
             } catch {
-                if !Task.isCancelled { fail(error) }
+                if Task.isCancelled { return }
+                if error as? MobileError == .missing, draft.stream == stream { end() } else { fail(error) }
             }
         }
     }

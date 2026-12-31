@@ -1959,7 +1959,9 @@ What it does not cover:
 
 A conversation continued from the native app follows the artifact's setting:
 the app has no lock, so a choice made in Modify is not applied there, though
-it is kept for Modify.
+it is kept for Modify. The owner can change the artifact's setting from the
+app. Only its foreground credential reaches that route; a widget credential
+or an agent's cannot.
 
 Prompts never carry the choice, so no prompt, however late or refused, can
 change it. Each prompt from the Modify page names the privacy the person saw

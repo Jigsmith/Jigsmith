@@ -33,6 +33,9 @@ struct ChatView: View {
                             if let questions = update.pending {
                                 QuestionForm(model: model, request: questions).id(questions.id)
                             }
+                            if let card = update.theme {
+                                ThemeCard(model: model, request: card).id(card.id)
+                            }
                         }
                         if let tool = model.result {
                             result(tool).id("result")
@@ -50,14 +53,14 @@ struct ChatView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.update?.revision) { _, _ in
-                    if model.update?.pending == nil && !writing {
+                    if model.update?.waiting != true && !writing {
                         if model.review == nil { scroll.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
                 .onChange(of: model.review?.projection.freshness) { _, _ in
                     if model.review != nil { scroll.scrollTo("result", anchor: .top) }
                 }
-                .onChange(of: model.update?.pending?.id) { _, id in
+                .onChange(of: model.update?.pending?.id ?? model.update?.theme?.id) { _, id in
                     if let id { scroll.scrollTo(id, anchor: .top) }
                 }
             }
@@ -87,7 +90,11 @@ struct ChatView: View {
             Button("Allow and send") { Task { await model.allow(submission) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("\(model.serviceName) may share your messages, chat history, artifact contents and saved data with its AI provider. The agent can edit this artifact and its data. Charges may apply.")
+            if model.savedDataPrivate {
+                Text("\(model.serviceName) may share your messages, chat history and artifact contents with its AI provider. Saved data is private, so the agent can’t read or change it. The agent can edit this artifact. Charges may apply.")
+            } else {
+                Text("\(model.serviceName) may share your messages, chat history, artifact contents and saved data with its AI provider. The agent can edit this artifact and its data. Charges may apply.")
+            }
         }
         .interactiveDismissDisabled(model.busy)
         .task { await model.enter() }
@@ -105,6 +112,8 @@ struct ChatView: View {
             .accessibilityAddTraits(.isHeader)
         Text(creating
              ? "Describe an artifact and what you want to see or do on your Home Screen."
+             : model.savedDataPrivate
+             ? "Describe the change. The agent can inspect and edit this artifact and its widget."
              : "Describe the change. The agent can inspect and edit this artifact, its widget and saved data.")
             .foregroundStyle(.mutedInk)
 
@@ -125,7 +134,7 @@ struct ChatView: View {
         }
         if let reason = model.availability?.detail {
             Text(reason).font(.callout)
-            if let url = session.account?.origin.url.appending(component: "settings") {
+            if let url = session.account?.origin.agentSettings {
                 Link("Open Settings on the web", destination: url)
             }
             Button("Check again") { Task { await model.reconnect() } }
@@ -173,14 +182,19 @@ struct ChatView: View {
     @ViewBuilder private var composer: some View {
         @Bindable var model = model
         let pending = model.update?.pending
+        let waiting = model.update?.waiting == true
         VStack(alignment: .leading, spacing: 8) {
             if model.running || model.busy {
                 HStack {
-                    if pending == nil { ProgressView() }
-                    Text(pending == nil ? "Working" : "Waiting for your answer").font(.subheadline)
+                    if !waiting { ProgressView() }
+                    Text(waiting ? "Waiting for your answer" : "Working").font(.subheadline)
                     Spacer()
                     Button("Stop", role: .destructive) { Task { await model.stop() } }.disabled(model.busy)
                 }
+            }
+            if model.savedDataPrivate {
+                Label("Private: the agent can’t read or change saved data.", systemImage: "lock")
+                    .font(.caption).foregroundStyle(.mutedInk)
             }
             if model.availability == .ready || pending != nil {
                 HStack(alignment: .bottom, spacing: 12) {
@@ -260,21 +274,30 @@ struct ConversationLines: View {
             let message = lines[index]
             switch message.role {
             case "user":
-                Text(verbatim: message.text)
-                    .textSelection(.enabled)
-                    .padding(14).background(.panel, in: RoundedRectangle(cornerRadius: 16))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 6) {
+                    if !message.text.isEmpty { Text(verbatim: message.text).textSelection(.enabled) }
+                    if let images = message.images, images > 0 {
+                        Label("\(images) images attached", systemImage: "photo").font(.footnote)
+                    }
+                }
+                .padding(14).background(.panel, in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity, alignment: .trailing)
             case "assistant":
                 Text(verbatim: message.text).textSelection(.enabled)
             case "tool":
-                Label(message.text, systemImage: message.failed == true ? "exclamationmark.triangle" : "wrench")
+                Label(message.text, systemImage: message.failed == true ? "exclamationmark.triangle"
+                    : message.unavailable == true ? "info.circle" : "wrench")
                     .font(.footnote).foregroundStyle(.mutedInk)
             case "questions":
                 if let group = message.questions {
                     ForEach(group.questions) { item in Text(verbatim: item.question).font(.headline) }
                     ForEach(group.answers ?? [], id: \.id) { item in Text(verbatim: item.description) }
                     if let reply = group.message { Text(verbatim: reply) }
-                    if group.cancelled == true { Text("Skipped").font(.callout) }
+                    Text(verbatim: group.outcome).font(.footnote).foregroundStyle(.mutedInk)
+                }
+            case "theme":
+                if let theme = message.theme {
+                    Label(theme.summary, systemImage: "paintpalette").font(.footnote).foregroundStyle(.mutedInk)
                 }
             default: EmptyView()
             }

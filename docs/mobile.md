@@ -85,6 +85,33 @@ device, current approval and tool access before redirecting to the exact
 artifact page. A single-user server uses the same owner as its other pages.
 An invalid or mismatched link returns 404 without naming the target.
 
+## Conversations
+
+`POST /api/mobile/v1/sessions` starts or resumes a chat. The app then reads
+`GET /sessions/{id}/events?stream_id=…&since=…`, a complete, bounded snapshot
+that waits up to seven seconds for a newer `revision`. It never carries tool
+arguments, results or provider details.
+
+A snapshot can hold one card the agent is waiting on. `pending` is a set of
+questions, answered at `/answer`. `theme` is a theme choice, answered at `/theme`
+with `{"id","revision","action","look"}`: `choose`, `cancel`, or `reconcile` when
+`theme.look` shows a saved choice whose result has not reached the agent. An app
+that cannot show a card would leave the agent waiting, so it names the cards it
+can: `POST /sessions?cards=theme`. Without it the agent has no `choose_theme`.
+Permission and connector cards remain browser-only.
+
+A waiting question outlasts the 30-minute idle limit for up to 24 hours. The
+server ends the process and keeps the app's snapshot and the request behind it
+in memory. Polls read that copy, under the same `stream_id`. An answer restarts
+the request in a new process with the replies so far; if the restart cannot
+begin, the question stays open. Stop, sign-out or a server restart discards it.
+Only the device that asked can see it.
+
+`GET` and `PATCH /library/{id}/settings` are for the owner. They hold the
+artifact's theme (`library` follows the gallery), the themes to choose from with
+their colors, and `agent_state_private`. The app keeps no theme list, so a new
+theme needs no app update.
+
 Responses use 400 for invalid fields, 401 for missing or expired credentials,
 403 for wrong scope, 404 for inaccessible resources, 409 for the device
 limit (32), 413 for oversized input, 429 with Retry-After on throttled

@@ -4,13 +4,28 @@ struct ChatLine: Decodable, Sendable {
     let role: String
     let text: String
     let failed: Bool?
+    /// A check that returned no report.
+    let unavailable: Bool?
+    /// How many pictures the person attached.
+    let images: Int?
     let questions: AskedQuestions?
+    let theme: ThemeOutcome?
 
     struct AskedQuestions: Decodable, Sendable {
         let questions: [ChatQuestion]
         let answers: [ChatAnswer]?
         let message: String?
         let cancelled: Bool?
+        let expired: Bool?
+        let blocked: Bool?
+
+        var outcome: String {
+            if blocked == true { return String(localized: "Reply not sent.") }
+            if expired == true { return String(localized: "Questions closed. No answers were sent.") }
+            if cancelled == true { return String(localized: "Questions skipped. No answers were sent.") }
+            if message?.isEmpty == false { return String(localized: "Replied in chat") }
+            return String(localized: "Answers sent")
+        }
     }
 }
 
@@ -24,6 +39,7 @@ struct ChatQuestion: Decodable, Sendable, Identifiable {
     let question: String
     let options: [Option]?
     let multiSelect: Bool?
+    var choices: [Option] { options ?? [] }
 }
 
 struct ChatAnswer: Codable, Sendable {
@@ -31,13 +47,28 @@ struct ChatAnswer: Codable, Sendable {
     var selected: [String]?
     var text: String?
 
-    var description: String { (selected ?? []).joined(separator: ", ") + (text ?? "") }
+    var description: String {
+        let choices = (selected ?? []).joined(separator: ", ")
+        return [choices, text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
 }
 
 struct Questions: Decodable, Sendable, Identifiable {
     let id: String
     let revision: UInt64
     let questions: [ChatQuestion]
+}
+
+/// An open theme card. `look` is set once the choice is saved but the agent
+/// hasn’t received it.
+struct ThemeRequest: Decodable, Sendable, Identifiable {
+    enum Action: Sendable {
+        case choose(String), cancel, reconcile
+    }
+
+    let id: String
+    let revision: UInt64
+    let look: String?
 }
 
 struct ChatUpdate: Decodable, Sendable {
@@ -52,8 +83,11 @@ struct ChatUpdate: Decodable, Sendable {
     let messages: [ChatLine]
     let partial: String?
     let pending: Questions?
+    let theme: ThemeRequest?
     let omitted: Bool?
-    var running: Bool { ["working", "sending"].contains(phase) || pending != nil }
+    /// The agent can’t go on until the person responds to a card.
+    var waiting: Bool { pending != nil || theme != nil }
+    var running: Bool { ["working", "sending"].contains(phase) || waiting }
 
     var notice: String? {
         switch phase {
@@ -135,7 +169,10 @@ extension DeviceClient {
             body["artifact_id"] = tool.id
         }
         if let conversation { body["resume_session_id"] = conversation.id }
-        let update: ChatUpdate = try await request("/sessions", method: "POST", body: Wire.encode(body), limit: 1024 * 1024)
+        // Naming the cards this version can show keeps the agent from waiting
+        // on one it can’t. Servers that predate them ignore the query.
+        let update: ChatUpdate = try await request("/sessions", method: "POST", body: Wire.encode(body),
+            query: ["cards": "theme"], limit: 1024 * 1024)
         return try update.checked(for: nil, tool: tool)
     }
 
@@ -164,6 +201,23 @@ extension DeviceClient {
         let action = answers != nil ? "answer" : message != nil ? "message" : "skip"
         let reply = Reply(id: prompt.id, revision: prompt.revision, action: action, answers: answers, message: message)
         let _: EmptyResponse = try await request(stream.path("/answer"), method: "POST",
+            body: Wire.encode(reply), query: stream.query)
+    }
+
+    func respond(_ card: ThemeRequest, in stream: ChatStream, action: ThemeRequest.Action) async throws {
+        struct Reply: Encodable {
+            let id: String
+            let revision: UInt64
+            var action: String
+            var look = ""
+        }
+        var reply = Reply(id: card.id, revision: card.revision, action: "cancel")
+        switch action {
+        case .choose(let look): (reply.action, reply.look) = ("choose", look)
+        case .reconcile: reply.action = "reconcile"
+        case .cancel: break
+        }
+        let _: EmptyResponse = try await request(stream.path("/theme"), method: "POST",
             body: Wire.encode(reply), query: stream.query)
     }
 
