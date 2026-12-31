@@ -183,7 +183,7 @@
         <h3 class="font-headline">{{msg "templates.modify.introTitle"}}</h3>
         <p>{{msg "templates.modify.introBody"}}</p>
         <div class="modify-suggestions" role="group" aria-label="{{msg "templates.modify.suggestions"}}">
-          {{if .InApp}}{{if .Header.Floating.HasHome}}<button type="button" data-modify-suggestion="home-widget" value="{{msg "templates.modify.suggestWidgetEditText"}}"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.modify.suggestWidgetEdit"}}</button>
+          {{if .InApp}}{{if .Header.Floating.HasHome}}<button type="button" data-modify-suggestion="home-widget" value="{{msg "templates.modify.suggestWidgetEditText"}} "><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.modify.suggestWidgetEdit"}}</button>
           {{else}}<button type="button" data-modify-suggestion="home-widget" value="{{msg "templates.modify.suggestWidgetNewText"}}"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.modify.suggestWidgetNew"}}</button>{{end}}{{end}}
           <button type="button" data-modify-suggestion="look" value="{{msg "templates.modify.suggestLookText"}}"><i class="ph ph-palette" aria-hidden="true"></i> {{msg "templates.modify.suggestLook"}}</button>
           <button type="button" data-modify-suggestion="ideas" value="{{msg "templates.modify.suggestIdeasText"}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.modify.suggestIdeas"}}</button>

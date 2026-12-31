@@ -3260,8 +3260,8 @@
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation inside the iPhone app, when the tool already has a Home Screen widget."
   },
   "templates.modify.suggestWidgetEditText": {
-    "message": "Change this artifact’s Home Screen widget: ",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The start of a message the button “Change the Home Screen widget” writes. The person finishes the sentence, so it ends with a colon and a space."
+    "message": "Change this artifact’s Home Screen widget:",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The start of a message the button “Change the Home Screen widget” writes. The person finishes the sentence after the colon."
   },
   "templates.modify.replyLabel": {
     "message": "Reply to Jigsmith",

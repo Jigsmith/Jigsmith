@@ -1492,8 +1492,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	}
 	s.mu.Lock()
 	steer := s.streaming
-	s.lastActive = time.Now()
-	s.guardBlocked = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
 	// with it (api.versionProvenance reads it off the grant). Published as the
@@ -1547,6 +1545,8 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
+		s.guardBlocked = false
+		s.lastActive = time.Now()
 		return nil
 	})
 	resp := response.line
