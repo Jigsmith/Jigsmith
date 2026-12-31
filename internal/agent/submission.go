@@ -541,8 +541,6 @@ func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	stopKill := context.AfterFunc(ctx, s.kill)
-	defer stopKill()
 	s.abortMu.Lock()
 	defer s.abortMu.Unlock()
 	release, err := s.acquireDecision(ctx)
@@ -620,6 +618,10 @@ func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 		release()
 		release = nil
 	}
+	// Only a proven active target whose abort write may block warrants process
+	// termination on cancellation or deadline expiry.
+	stopKill := context.AfterFunc(ctx, s.kill)
+	defer stopKill()
 	defer func() {
 		s.mu.Lock()
 		s.aborting = false

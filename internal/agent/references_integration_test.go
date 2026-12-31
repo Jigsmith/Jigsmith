@@ -386,13 +386,24 @@ func TestRealPiReferencesLifecycle(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(compactResp, &compactResult))
 	require.True(t, compactResult.Success, compactResult.Error)
-	s.persistTranscript("artifact", 0, 0)
+
+	// A real post-compaction settlement carries the verified boundary that
+	// persists the compacted file, and its projected turn keeps the active set.
+	requestBeforeFourth := provider.agentCount()
+	fourth := send(s, "sub-4", "after compaction", nil, refsB(2))
+	rawFourth, _ := requestAt(requestBeforeFourth)
+	assert.Equal(t, 1, strings.Count(rawFourth, "CSV_SECOND_MARKER"))
+	assert.NotContains(t, rawFourth, "CSV_FIRST_MARKER")
+	assert.Equal(t, []string{"att-png-b", "att-csv-b"}, referenceEchoAttachments(t, fourth.echo))
+	assert.Equal(t, true, fourth.echo["attachments_inherited"])
+	waitSaved("sub-4")
 	kept, err := sqlite.GetTranscript(context.Background(), 7, "artifact", s.ID)
 	require.NoError(t, err)
 	require.NotNil(t, kept)
 	assert.Contains(t, kept.SessionFile, `"submission_id":"sub-1"`)
 	assert.Contains(t, kept.SessionFile, `"submission_id":"sub-2"`)
 	assert.Contains(t, kept.SessionFile, `"submission_id":"sub-3"`)
+	assert.Contains(t, kept.SessionFile, `"submission_id":"sub-4"`)
 	rows := ProjectSessionFile(kept.SessionFile)
 	bySubmission := map[string]TranscriptMessage{}
 	for _, row := range rows {
@@ -406,6 +417,9 @@ func TestRealPiReferencesLifecycle(t *testing.T) {
 	assert.True(t, bySubmission["sub-3"].AttachmentsInherited)
 	require.Len(t, bySubmission["sub-3"].Attachments, 2)
 	assert.Equal(t, "att-csv-b", bySubmission["sub-3"].Attachments[1].ID)
+	assert.True(t, bySubmission["sub-4"].AttachmentsInherited)
+	require.Len(t, bySubmission["sub-4"].Attachments, 2)
+	assert.Equal(t, "att-csv-b", bySubmission["sub-4"].Attachments[1].ID)
 
 	// A fresh process starts empty and never reuses earlier History by itself.
 	closeReferenceSession(t, m, s)

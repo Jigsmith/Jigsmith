@@ -2229,6 +2229,13 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// Parse the exact settled prefix once for both the projected transcript
 	// and the trusted ordered attachment IDs promoted with it.
 	messages, attachmentIDs := parseSessionFile(file, committedThemes)
+	// An unverified read can include a later turn that already reached disk.
+	// Until now this conversation may have had no references, so the parsed
+	// prefix itself decides whether its boundary must be trusted.
+	if size <= 0 && transcriptHasReferences(messages, attachmentIDs) {
+		s.broadcastTranscriptUnsaved()
+		return
+	}
 	var statePrivate *bool
 	if s.grant != nil {
 		statePrivate = s.grant.StateChoice()

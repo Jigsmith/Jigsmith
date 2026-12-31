@@ -229,13 +229,15 @@ type transcriptPersistenceStore struct {
 	agentStore
 	fail  error
 	saves int
+	last  store.Transcript
 }
 
-func (s *transcriptPersistenceStore) SaveTranscript(context.Context, int64, store.Transcript) error {
+func (s *transcriptPersistenceStore) SaveTranscript(_ context.Context, _ int64, transcript store.Transcript) error {
 	if s.fail != nil {
 		return s.fail
 	}
 	s.saves++
+	s.last = transcript
 	return nil
 }
 
@@ -476,4 +478,54 @@ func TestReferencePersistenceRequiresVerifiedBoundary(t *testing.T) {
 	assert.Equal(t, uint64(5), s.persistedSequence)
 	assert.Equal(t, lastGood, s.settledTranscript)
 	assert.True(t, s.AttachmentInUse("att-new"), "unsaved reference IDs stay protected")
+}
+
+func TestReferencePersistenceRejectsUnverifiedFirstAttachment(t *testing.T) {
+	st := &transcriptPersistenceStore{}
+	s := newDetachedSession(t, "artifact")
+	s.workDir = t.TempDir()
+	s.sessionFile = filepath.Join(s.workDir, "session.jsonl")
+	s.mgr = &Manager{st: st}
+
+	plain := `{"type":"message","id":"u1","message":{"role":"user","content":"plain"}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(plain), 0o600))
+	s.persistTranscript("artifact", 1, int64(len(plain)))
+	require.Equal(t, 1, st.saves)
+	require.Equal(t, uint64(1), s.persistedSequence)
+	lastGood := s.settledTranscript
+
+	staged, err := s.stageReferences("sub-first-attached", referenceTestFiles())
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(staged, "first attached"))
+	require.NoError(t, s.admitReferences(staged))
+	require.True(t, s.AttachmentInUse("att-png"))
+
+	// The first attached turn reached disk before Go saw its accepted echo,
+	// and this settlement has no file-size boundary.
+	attached := plain +
+		`{"type":"message","id":"u2","message":{"role":"user","content":"first attached"}}` + "\n" +
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-first-attached","attachments":["att-png","att-csv"],"inherited":false}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(attached), 0o600))
+
+	start := backlogLen(s)
+	s.persistTranscript("artifact", 2, 0)
+	assert.Equal(t, []map[string]any{{"type": "jigsmith_transcript_unsaved"}}, eventsSince(t, s, start))
+	assert.Equal(t, 1, st.saves, "an unverified first attachment must not be saved or promoted")
+	assert.Empty(t, st.last.AttachmentIDs)
+	assert.Equal(t, uint64(1), s.persistedSequence)
+	assert.Equal(t, lastGood, s.settledTranscript)
+	assert.True(t, s.AttachmentInUse("att-png"), "unsaved reference IDs stay protected")
+
+	// Once Go accepts the echo, the same prefix is still only saved with the
+	// verified boundary, which promotes its attachments and releases protection.
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"first attached"}}`))
+	require.True(t, s.AttachmentInUse("att-png"))
+	start = backlogLen(s)
+	s.persistTranscript("artifact", 2, int64(len(attached)))
+	assert.Empty(t, eventsSince(t, s, start))
+	assert.Equal(t, 2, st.saves)
+	assert.Equal(t, []string{"att-png", "att-csv"}, st.last.AttachmentIDs)
+	assert.Equal(t, uint64(2), s.persistedSequence)
+	assert.Equal(t, uint64(2), s.settledTranscript.Since)
+	assert.False(t, s.AttachmentInUse("att-png"))
 }

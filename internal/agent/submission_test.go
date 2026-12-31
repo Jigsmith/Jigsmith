@@ -241,59 +241,103 @@ func TestSubmissionTicketIncludesPendingInteractionSnapshot(t *testing.T) {
 }
 
 func TestAbortSubmissionRevalidatesTargetUnderDecisionGate(t *testing.T) {
-	s := newDetachedSession(t, "art-1")
-	s.mgr = &Manager{}
-	input := &interactionCommandStdin{commands: make(chan []byte, 8)}
-	s.stdin = input
-	pendingSubmission(t, s, "sub-a", SubmissionAccepted)
+	for _, tc := range []struct {
+		name    string
+		stopCtx func() (context.Context, context.CancelFunc)
+		cancel  bool
+		wantErr error
+	}{
+		{
+			name:    "replacement after gate",
+			stopCtx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
+		},
+		{
+			name:    "cancelled while waiting for gate",
+			stopCtx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
+			cancel:  true,
+			wantErr: context.Canceled,
+		},
+		{
+			name: "deadline while waiting for gate",
+			stopCtx: func() (context.Context, context.CancelFunc) {
+				return context.WithTimeout(context.Background(), 200*time.Millisecond)
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newDetachedSession(t, "art-1")
+			s.mgr = &Manager{}
+			input := &interactionCommandStdin{commands: make(chan []byte, 8)}
+			s.stdin = input
+			pendingSubmission(t, s, "sub-a", SubmissionAccepted)
 
-	release, err := s.acquireDecision(context.Background())
-	require.NoError(t, err)
-	aborted := make(chan error, 1)
-	go func() { aborted <- s.AbortSubmission(context.Background(), "sub-a") }()
-	select {
-	case err := <-aborted:
-		t.Fatalf("scoped Stop returned before the decision gate opened: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	// A settles and B takes its place while Stop is still waiting to admit.
-	s.handleLine([]byte(`{"type":"agent_settled"}`))
-	pendingSubmission(t, s, "sub-b", SubmissionAccepted)
-	require.True(t, s.addInteraction(Interaction{ID: "q-b", Kind: InteractionPermission, Blocking: true}))
-	release()
-
-	select {
-	case err := <-aborted:
-		require.NoError(t, err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("scoped Stop did not return")
-	}
-
-	s.mu.Lock()
-	active := s.activeSubmission
-	stopA := s.submissions["sub-a"].stopRequested
-	stopB := s.submissions["sub-b"].stopRequested
-	aborting := s.aborting
-	s.mu.Unlock()
-	assert.Equal(t, "sub-b", active, "the replacement turn remains active")
-	assert.False(t, stopA, "the settled target is not marked stopped")
-	assert.False(t, stopB, "the replacement turn must not be marked stopped")
-	assert.False(t, aborting)
-	question, ok := s.Interaction("q-b")
-	require.True(t, ok)
-	assert.True(t, question.Pending(), "the replacement turn's question must remain open")
-	for {
-		select {
-		case line := <-input.commands:
-			var command struct {
-				Type string `json:"type"`
+			release, err := s.acquireDecision(context.Background())
+			require.NoError(t, err)
+			ctx, cancel := tc.stopCtx()
+			defer cancel()
+			aborted := make(chan error, 1)
+			go func() { aborted <- s.AbortSubmission(ctx, "sub-a") }()
+			select {
+			case err := <-aborted:
+				t.Fatalf("scoped Stop returned before the decision gate opened: %v", err)
+			case <-time.After(20 * time.Millisecond):
 			}
-			require.NoError(t, json.Unmarshal(line, &command))
-			assert.NotEqual(t, "abort", command.Type, "scoped Stop wrote an abort command for another turn")
-			continue
-		default:
-		}
-		break
+
+			// A settles and B takes its place while Stop is still waiting to admit.
+			s.handleLine([]byte(`{"type":"agent_settled"}`))
+			pendingSubmission(t, s, "sub-b", SubmissionAccepted)
+			require.True(t, s.addInteraction(Interaction{ID: "q-b", Kind: InteractionPermission, Blocking: true}))
+			if tc.cancel {
+				cancel()
+			}
+			if tc.wantErr != nil {
+				select {
+				case err := <-aborted:
+					require.ErrorIs(t, err, tc.wantErr)
+				case <-time.After(2 * time.Second):
+					t.Fatal("scoped Stop did not observe its cancelled context")
+				}
+			}
+			release()
+			if tc.wantErr == nil {
+				select {
+				case err := <-aborted:
+					require.NoError(t, err)
+				case <-time.After(2 * time.Second):
+					t.Fatal("scoped Stop did not return")
+				}
+			}
+
+			s.mu.Lock()
+			active := s.activeSubmission
+			stopA := s.submissions["sub-a"].stopRequested
+			stopB := s.submissions["sub-b"].stopRequested
+			aborting := s.aborting
+			stopping := s.stopping
+			s.mu.Unlock()
+			assert.Equal(t, "sub-b", active, "the replacement turn remains active")
+			assert.False(t, stopA, "the settled target is not marked stopped")
+			assert.False(t, stopB, "the replacement turn must not be marked stopped")
+			assert.False(t, aborting)
+			assert.False(t, stopping, "a cancelled scoped Stop must not terminate the process")
+			require.Never(t, func() bool {
+				question, ok := s.Interaction("q-b")
+				return !ok || !question.Pending()
+			}, 50*time.Millisecond, 5*time.Millisecond, "the replacement turn's question must remain open")
+			for {
+				select {
+				case line := <-input.commands:
+					var command struct {
+						Type string `json:"type"`
+					}
+					require.NoError(t, json.Unmarshal(line, &command))
+					assert.NotEqual(t, "abort", command.Type, "scoped Stop wrote an abort command for another turn")
+					continue
+				default:
+				}
+				break
+			}
+		})
 	}
 }
