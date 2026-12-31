@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/exhibitcompat"
@@ -65,7 +66,11 @@ func (ro *Router) submissionPromptRefusal(r *http.Request, s *agent.Session) fun
 				Message: messages.Text(loc, "server.api.modifyUpload.attachmentChanged"),
 			}
 		case errors.Is(err, agent.ErrInvalidReference):
-			return agent.SubmissionRefusal{Status: http.StatusBadRequest, Code: "invalid_attachment", Message: err.Error()}
+			return agent.SubmissionRefusal{
+				Status:  http.StatusBadRequest,
+				Code:    "invalid_attachment",
+				Message: messages.Text(loc, "server.api.modifyUpload.invalidReference"),
+			}
 		case errors.Is(err, agent.ErrReferencePending):
 			return agent.SubmissionRefusal{
 				Status:  http.StatusConflict,
@@ -79,7 +84,7 @@ func (ro *Router) submissionPromptRefusal(r *http.Request, s *agent.Session) fun
 				Message: messages.Text(loc, "server.api.modifyUpload.attachmentFailed"),
 			}
 		case errors.Is(err, agent.ErrSubmissionStopped):
-			return agent.SubmissionRefusal{Status: http.StatusConflict, Message: err.Error()}
+			return agent.SubmissionRefusal{Status: http.StatusConflict, Message: messages.Text(loc, "server.api.agent.submissionStopped")}
 		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
 			return agent.SubmissionRefusal{Status: http.StatusConflict, Message: messages.Text(loc, "server.agent.changeRunning")}
 		}
@@ -124,11 +129,30 @@ func writeSubmissionResult(w http.ResponseWriter, r *http.Request, s *agent.Sess
 	writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.agent.platformFailure"))
 }
 
+// catalogSubmissionRefusalMessage translates the runtime errors a receipt may
+// have recorded before reaching the API boundary, such as a Stop fenced by the
+// live session, without changing the refusal's disposition.
+func catalogSubmissionRefusalMessage(loc messages.Locale, message string) string {
+	switch {
+	case message == agent.ErrSubmissionStopped.Error():
+		return messages.Text(loc, "server.api.agent.submissionStopped")
+	case message == agent.ErrInvalidReference.Error() || strings.HasPrefix(message, agent.ErrInvalidReference.Error()+":"):
+		return messages.Text(loc, "server.api.modifyUpload.invalidReference")
+	default:
+		return message
+	}
+}
+
 func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {
 	setSubmissionHeaders(w, agent.SubmissionRefused, result.Replayed)
+	loc := requestLocale(r)
 	refusal := result.Refusal
 	if refusal == nil {
-		refusal = &agent.SubmissionRefusal{Status: http.StatusConflict, Message: messages.Text(requestLocale(r), "server.agent.platformFailure")}
+		refusal = &agent.SubmissionRefusal{Status: http.StatusConflict, Message: messages.Text(loc, "server.agent.platformFailure")}
+	} else {
+		copy := *refusal
+		copy.Message = catalogSubmissionRefusalMessage(loc, copy.Message)
+		refusal = &copy
 	}
 	status := refusal.Status
 	if status == 0 {

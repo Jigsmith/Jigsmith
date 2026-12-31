@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -326,11 +328,15 @@ done
 	assert.Equal(t, agent.SubmissionRefused, response.Header().Get(agentSubmissionStatusHeader))
 	assert.Empty(t, response.Header().Get(agentSubmissionReplayedHeader))
 	assert.NotContains(t, response.Body.String(), "stop before the body")
+	assert.Contains(t, response.Body.String(), messages.Text(messages.EnglishUS, "server.api.agent.submissionStopped"))
+	assert.NotContains(t, response.Body.String(), agent.ErrSubmissionStopped.Error())
 
 	retry := submissionPromptRequest(r, path, id, body)
 	require.Equal(t, http.StatusConflict, retry.Code, retry.Body.String())
 	assert.Equal(t, agent.SubmissionRefused, retry.Header().Get(agentSubmissionStatusHeader))
 	assert.Equal(t, "true", retry.Header().Get(agentSubmissionReplayedHeader))
+	assert.Contains(t, retry.Body.String(), messages.Text(messages.EnglishUS, "server.api.agent.submissionStopped"))
+	assert.NotContains(t, retry.Body.String(), agent.ErrSubmissionStopped.Error())
 	assert.Empty(t, readPromptLines(t, writes), "a fenced submission never reaches Pi")
 
 	ticketResponse := doJSON(t, r, http.MethodPost,
@@ -525,4 +531,75 @@ done
 		return ticket.Submission.Status == agent.SubmissionDone && ticket.Submission.Sequence > 0 &&
 			ticket.Submission.Sequence <= ticket.StreamSequence
 	}, 5*time.Second, 20*time.Millisecond, "the settlement advances the receipt and ticket snapshot")
+}
+
+func TestSubmissionPromptRefusalCataloguesRuntimeErrors(t *testing.T) {
+	r := newTestRouter(t)
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	refuse := r.submissionPromptRefusal(req, nil)
+
+	invalid := refuse(fmt.Errorf("%w: invalid or duplicate id", agent.ErrInvalidReference))
+	assert.Equal(t, http.StatusBadRequest, invalid.Status)
+	assert.Equal(t, "invalid_attachment", invalid.Code)
+	assert.Equal(t, messages.Text(messages.EnglishUS, "server.api.modifyUpload.invalidReference"), invalid.Message)
+	assert.NotContains(t, invalid.Message, agent.ErrInvalidReference.Error())
+
+	stopped := refuse(agent.ErrSubmissionStopped)
+	assert.Equal(t, http.StatusConflict, stopped.Status)
+	assert.Empty(t, stopped.Code)
+	assert.Equal(t, messages.Text(messages.EnglishUS, "server.api.agent.submissionStopped"), stopped.Message)
+	assert.NotEqual(t, agent.ErrSubmissionStopped.Error(), stopped.Message)
+}
+
+func TestSubmissionRefusalReplayCataloguesStoredRuntimeText(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		refusal    agent.SubmissionRefusal
+		status     int
+		code       string
+		messageKey string
+	}{
+		{
+			name: "invalid reference with runtime detail",
+			refusal: agent.SubmissionRefusal{
+				Status:  http.StatusBadRequest,
+				Code:    "invalid_attachment",
+				Message: agent.ErrInvalidReference.Error() + ": invalid or duplicate id",
+			},
+			status:     http.StatusBadRequest,
+			code:       "invalid_attachment",
+			messageKey: "server.api.modifyUpload.invalidReference",
+		},
+		{
+			name: "stopped submission",
+			refusal: agent.SubmissionRefusal{
+				Status:  http.StatusConflict,
+				Message: agent.ErrSubmissionStopped.Error(),
+			},
+			status:     http.StatusConflict,
+			messageKey: "server.api.agent.submissionStopped",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			writeSubmissionResult(w, req, nil, agent.SubmissionResult{
+				ID:       "sub-runtime-replay",
+				Status:   agent.SubmissionRefused,
+				Replayed: true,
+				Refusal:  &tc.refusal,
+			})
+			require.Equal(t, tc.status, w.Code)
+			assert.Equal(t, agent.SubmissionRefused, w.Header().Get(agentSubmissionStatusHeader))
+			assert.Equal(t, "true", w.Header().Get(agentSubmissionReplayedHeader))
+			assert.Equal(t, "true", w.Header().Get("X-Jigsmith-Error"))
+			var body struct {
+				Error string `json:"error"`
+				Code  string `json:"code"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			assert.Equal(t, messages.Text(messages.EnglishUS, tc.messageKey), body.Error)
+			assert.Equal(t, tc.code, body.Code)
+		})
+	}
 }

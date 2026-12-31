@@ -314,6 +314,10 @@
     "message": "this message id was already used for a different message",
     "description": "API error when a client reuses a submission identifier for a different message or attachment selection than it first named."
   },
+  "server.api.agent.submissionStopped": {
+    "message": "This message was stopped before it was sent.",
+    "description": "API error when Stop was pressed before a submitted message reached the agent."
+  },
   "server.api.agent.storedAPIKeyUnreadableReEnter": {
     "message": "Jigsmith couldn’t read the saved API key. Enter it again in Settings.",
     "description": "API error when the saved AI provider key cannot be decrypted; enter it again on the Settings page."
@@ -486,6 +490,10 @@
   "server.api.modifyUpload.invalidRequest": {
     "message": "The file upload request is invalid.",
     "description": "Error when a multipart conversation upload cannot be parsed or has an unsupported shape."
+  },
+  "server.api.modifyUpload.invalidReference": {
+    "message": "The attachment selection is invalid. Review the files and try again.",
+    "description": "API error when a submitted conversation attachment selection fails the live conversation's reference checks."
   },
   "server.api.modifyUpload.revisionInvalid": {
     "message": "attachment_revision must be a non-negative integer",
