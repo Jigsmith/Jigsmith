@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spending chart</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --text: #1c2330;
+      --muted: #5b6472;
+      --border: #d5dbe5;
+      --track: #e6ebf2;
+      --bar: #2f6fd6;
+      --bar-strong: #1f5bbd;
+      --button-bg: #2f6fd6;
+      --button-text: #ffffff;
+      --button-border: #2f6fd6;
+      --secondary-bg: #ffffff;
+      --secondary-text: #1c2330;
+      --secondary-border: #b8c1cf;
+      --error-bg: #fdecec;
+      --error-text: #9d1c1c;
+      --error-border: #e8b4b4;
+      --focus: #1b4f9c;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151d;
+        --surface: #1a202b;
+        --text: #edf1f7;
+        --muted: #a5b0c0;
+        --border: #343e4f;
+        --track: #2a3342;
+        --bar: #6da2f5;
+        --bar-strong: #4d89e8;
+        --button-bg: #5b94ee;
+        --button-text: #0c1422;
+        --button-border: #5b94ee;
+        --secondary-bg: #1a202b;
+        --secondary-text: #edf1f7;
+        --secondary-border: #445168;
+        --error-bg: #3a1d1d;
+        --error-text: #ffc7c7;
+        --error-border: #7a3535;
+        --focus: #9cc2ff;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.45;
+    }
+
+    body {
+      min-height: 100vh;
+    }
+
+    main {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 16px 40px;
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: 1.5rem;
+      line-height: 1.25;
+    }
+
+    form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: end;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 4px;
+    }
+
+    label {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    input {
+      width: 100%;
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid var(--secondary-border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+    }
+
+    button {
+      padding: 9px 14px;
+      border-radius: 6px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    .primary-button {
+      border: 1px solid var(--button-border);
+      background: var(--button-bg);
+      color: var(--button-text);
+      white-space: nowrap;
+    }
+
+    .secondary-button {
+      border: 1px solid var(--secondary-border);
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+    }
+
+    .error {
+      margin: 12px 0 0;
+      padding: 10px 12px;
+      border: 1px solid var(--error-border);
+      border-radius: 8px;
+      background: var(--error-bg);
+      color: var(--error-text);
+      font-weight: 600;
+    }
+
+    .error[hidden] {
+      display: none;
+    }
+
+    #chart {
+      margin-top: 20px;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    #chart:empty {
+      display: none;
+    }
+
+    .chart-row {
+      display: grid;
+      grid-template-columns: minmax(80px, 1fr) minmax(0, 1.45fr);
+      gap: 12px;
+      align-items: center;
+      padding: 9px 0;
+    }
+
+    .chart-row + .chart-row {
+      border-top: 1px solid var(--border);
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 22px;
+      overflow: hidden;
+      border-radius: 5px;
+      background: var(--track);
+    }
+
+    .bar {
+      height: 100%;
+      max-width: 100%;
+      border-radius: 5px;
+      background: var(--bar);
+    }
+
+    .chart-info {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .chart-label {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .remove-button {
+      padding: 4px 9px;
+      border: 1px solid var(--secondary-border);
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+      font-size: 0.85rem;
+    }
+
+    .summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+      padding: 0 2px;
+    }
+
+    .total {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #undo {
+      border: 1px solid var(--secondary-border);
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+    }
+
+    @media (max-width: 520px) {
+      main {
+        padding: 18px 12px 32px;
+      }
+
+      form {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 14px;
+      }
+
+      .primary-button {
+        width: 100%;
+      }
+
+      #chart {
+        padding: 12px;
+      }
+
+      .chart-row {
+        grid-template-columns: minmax(48px, 1fr) minmax(0, 2fr);
+        gap: 8px;
+      }
+
+      .chart-label {
+        font-size: 0.92rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Spending chart</h1>
+
+    <form id="expense-form" novalidate>
+      <div class="field">
+        <label for="label-input">Label</label>
+        <input id="label-input" name="label" type="text" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="amount-input">Amount</label>
+        <input id="amount-input" name="amount" type="text" inputmode="decimal" autocomplete="off">
+      </div>
+      <button class="primary-button" type="submit">Add expense</button>
+    </form>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <div id="chart" aria-label="Spending by label"></div>
+
+    <div class="summary">
+      <p id="total" class="total">Total: $0.00</p>
+      <button id="undo" class="secondary-button" type="button" disabled>Undo</button>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const STORAGE_KEY = "spending-chart-state";
+      const MAX_CENTS = 100000000;
+
+      const form = document.getElementById("expense-form");
+      const labelInput = document.getElementById("label-input");
+      const amountInput = document.getElementById("amount-input");
+      const errorElement = document.getElementById("error");
+      const chartElement = document.getElementById("chart");
+      const totalElement = document.getElementById("total");
+      const undoButton = document.getElementById("undo");
+
+      let state = emptyState();
+      let undoStack = [];
+
+      function emptyState() {
+        return {
+          groups: [],
+          nextOrder: 0,
+          labelInput: "",
+          amountInput: "",
+          error: false
+        };
+      }
+
+      function formatMoney(cents) {
+        const whole = Math.floor(cents / 100);
+        const fraction = cents % 100;
+        return "$" + whole + "." + String(fraction).padStart(2, "0");
+      }
+
+      function formatShare(partCents, totalCents) {
+        const tenths = Math.floor(
+          (partCents * 2000 + totalCents) / (2 * totalCents)
+        );
+        const whole = Math.floor(tenths / 10);
+        const fraction = tenths % 10;
+        return whole + "." + fraction + "%";
+      }
+
+      function parseAmountCents(rawValue) {
+        const value = rawValue.trim();
+        if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)) {
+          return null;
+        }
+
+        const parts = value.split(".");
+        const wholePart = parts[0] === "" ? "0" : parts[0];
+        const fractionPart = ((parts[1] || "") + "00").slice(0, 2);
+        const whole = Number(wholePart);
+        const fraction = Number(fractionPart);
+        const cents = whole * 100 + fraction;
+
+        if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_CENTS) {
+          return null;
+        }
+        return cents;
+      }
+
+      function normalizedKey(label) {
+        return label.toLowerCase();
+      }
+
+      function findGroup(label) {
+        const key = normalizedKey(label);
+        return state.groups.find(function (group) {
+          return normalizedKey(group.label) === key;
+        });
+      }
+
+      function sortedGroups() {
+        return state.groups.slice().sort(function (a, b) {
+          if (b.cents !== a.cents) {
+            return b.cents - a.cents;
+          }
+          return a.order - b.order;
+        });
+      }
+
+      function saveState() {
+        const payload = {
+          groups: state.groups.map(function (group) {
+            return {
+              label: group.label,
+              cents: group.cents,
+              order: group.order
+            };
+          }),
+          nextOrder: state.nextOrder,
+          labelInput: state.labelInput,
+          amountInput: state.amountInput,
+          error: state.error
+        };
+
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (error) {
+          // Storage can be unavailable; the page still works in memory.
+        }
+      }
+
+      function loadState() {
+        let raw = null;
+        try {
+          raw = localStorage.getItem(STORAGE_KEY);
+        } catch (error) {
+          return emptyState();
+        }
+
+        if (raw === null) {
+          return emptyState();
+        }
+
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (error) {
+          return emptyState();
+        }
+
+        if (!parsed || typeof parsed !== "object") {
+          return emptyState();
+        }
+
+        const loaded = emptyState();
+        loaded.labelInput =
+          typeof parsed.labelInput === "string" ? parsed.labelInput : "";
+        loaded.amountInput =
+          typeof parsed.amountInput === "string" ? parsed.amountInput : "";
+        loaded.error = parsed.error === true;
+
+        let nextOrder = Number.isInteger(parsed.nextOrder) && parsed.nextOrder >= 0
+          ? parsed.nextOrder
+          : 0;
+
+        if (Array.isArray(parsed.groups)) {
+          for (const item of parsed.groups) {
+            if (!item || typeof item.label !== "string") {
+              continue;
+            }
+            const label = item.label.trim();
+            if (label === "") {
+              continue;
+            }
+            if (
+              !Number.isInteger(item.cents) ||
+              item.cents <= 0 ||
+              item.cents > MAX_CENTS * 1000000
+            ) {
+              continue;
+            }
+
+            let order = Number.isInteger(item.order) && item.order >= 0
+              ? item.order
+              : nextOrder;
+            nextOrder = Math.max(nextOrder, order + 1);
+
+            const existing = loaded.groups.find(function (group) {
+              return normalizedKey(group.label) === normalizedKey(label);
+            });
+            if (existing) {
+              existing.cents += item.cents;
+            } else {
+              loaded.groups.push({
+                label: label,
+                cents: item.cents,
+                order: order
+              });
+            }
+          }
+        }
+
+        loaded.nextOrder = nextOrder;
+        return loaded;
+      }
+
+      function render() {
+        const labelValue = state.labelInput;
+        const amountValue = state.amountInput;
+        if (labelInput.value !== labelValue) {
+          labelInput.value = labelValue;
+        }
+        if (amountInput.value !== amountValue) {
+          amountInput.value = amountValue;
+        }
+
+        if (state.error) {
+          errorElement.hidden = false;
+          errorElement.textContent = "Enter a label and an amount";
+        } else {
+          errorElement.hidden = true;
+          errorElement.textContent = "";
+        }
+
+        const groups = sortedGroups();
+        const totalCents = groups.reduce(function (sum, group) {
+          return sum + group.cents;
+        }, 0);
+        const maxCents = groups.length > 0 ? groups[0].cents : 0;
+
+        chartElement.textContent = "";
+        for (const group of groups) {
+          const row = document.createElement("div");
+          row.className = "chart-row";
+
+          const track = document.createElement("div");
+          track.className = "bar-track";
+
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          bar.style.width = (group.cents / maxCents * 100) + "%";
+          track.appendChild(bar);
+
+          const info = document.createElement("div");
+          info.className = "chart-info";
+
+          const labelLine = document.createElement("span");
+          labelLine.className = "chart-label";
+          labelLine.textContent =
+            group.label + ": " + formatMoney(group.cents) +
+            " (" + formatShare(group.cents, totalCents) + ")";
+
+          const removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "remove-button";
+          removeButton.textContent = "Remove";
+          removeButton.setAttribute("aria-label", "Remove " + group.label);
+          removeButton.addEventListener("click", function () {
+            removeGroup(group);
+          });
+
+          info.appendChild(labelLine);
+          info.appendChild(removeButton);
+
+          row.appendChild(track);
+          row.appendChild(info);
+          chartElement.appendChild(row);
+        }
+
+        totalElement.textContent = "Total: " + formatMoney(totalCents);
+        undoButton.disabled = undoStack.length === 0;
+      }
+
+      function addExpense(label, cents) {
+        const existing = findGroup(label);
+        if (existing) {
+          existing.cents += cents;
+        } else {
+          state.groups.push({
+            label: label,
+            cents: cents,
+            order: state.nextOrder
+          });
+          state.nextOrder += 1;
+        }
+      }
+
+      function removeGroup(group) {
+        const index = state.groups.indexOf(group);
+        if (index === -1) {
+          return;
+        }
+        const removed = state.groups.splice(index, 1)[0];
+        undoStack.push({
+          label: removed.label,
+          cents: removed.cents,
+          order: removed.order
+        });
+        saveState();
+        render();
+      }
+
+      function undoRemoval() {
+        const group = undoStack.pop();
+        if (!group) {
+          return;
+        }
+
+        const existing = findGroup(group.label);
+        if (existing) {
+          existing.cents += group.cents;
+        } else {
+          state.groups.push({
+            label: group.label,
+            cents: group.cents,
+            order: group.order
+          });
+        }
+
+        saveState();
+        render();
+      }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+
+        const label = labelInput.value.trim();
+        const amountCents = parseAmountCents(amountInput.value);
+
+        if (label === "" || amountCents === null) {
+          state.labelInput = labelInput.value;
+          state.amountInput = amountInput.value;
+          state.error = true;
+          saveState();
+          render();
+          return;
+        }
+
+        addExpense(label, amountCents);
+        state.error = false;
+        state.labelInput = "";
+        state.amountInput = "";
+        saveState();
+        render();
+      });
+
+      labelInput.addEventListener("input", function () {
+        state.labelInput = labelInput.value;
+        saveState();
+      });
+
+      amountInput.addEventListener("input", function () {
+        state.amountInput = amountInput.value;
+        saveState();
+      });
+
+      undoButton.addEventListener("click", undoRemoval);
+
+      window.addEventListener("storage", function () {
+        state = loadState();
+        undoStack = [];
+        render();
+      });
+
+      state = loadState();
+      render();
+    })();
+  </script>
+</body>
+</html>

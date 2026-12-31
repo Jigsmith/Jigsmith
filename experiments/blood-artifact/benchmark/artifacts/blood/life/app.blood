@@ -1,0 +1,314 @@
+/// title: Game of Life
+///
+/// Conway's Game of Life on a wrapped 48 by 48 board.
+namespace artifact
+
+priv const SIZE: u64 = 48u64
+priv const CELLS: u64 = 2304u64
+priv const TICK_MS: i64 = 50i64
+
+pub enum Msg {
+    Flip(u64)
+    Step
+    ToggleRun
+    Tick(u64)
+    Clear
+    Glider
+    RPentomino
+    Acorn
+    Soup
+}
+
+@derive(std.Json)
+priv struct Saved {
+    generation: u64
+    cells: str
+}
+
+pub struct Model {
+    dark: bool = true
+    generation: u64 = 0u64
+    running: bool = false
+    tick_token: u64 = 0u64
+    cells: [u8; 2304] = [0u8; 2304]
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let palette = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let vw = v.width()
+    let vh = v.height()
+    let pad = if vw < 480.0 { 16.0 } else { 24.0 }
+    let gap = if vw < 480.0 { 10.0 } else { 14.0 }
+    let side = board_side(vw, vh, pad)
+    let alive = alive_count(s.cells)
+
+    let page_st = v.style(ui.Style { bg: .Some(palette.bg) })
+    let content_st = v.style(ui.Style { pad: ui.Insets.all(pad) })
+    let stat_ink = v.style(ui.Style { color: .Some(palette.text), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    let board_st = v.style(ui.Style {
+        bg: .Some(palette.border)
+        radius: 4.0
+        clip_children: true
+    })
+
+    v.scroll("page", ui.Box { h: .Fill, style: page_st }) { mut v =>
+        v.col("content", ui.Box { h: .Hug, style: content_st, gap: gap }, |mut v| {
+            v.col("stats", ui.Box { h: .Hug, gap: 2.0 }, |mut v| {
+                v.text("generation", "Generation: ${s.generation}", stat_ink)
+                v.text("alive", "Alive: ${alive}", stat_ink)
+            })
+
+            let alive_color = palette.accent
+            let dead_color = palette.surface
+            let pitch = side / 48.0
+            let grid_w = std.num.min<f32>(1.0, std.num.max<f32>(0.75, pitch * 0.08))
+            let inset = std.num.max<f32>(grid_w * 0.5, pitch * 0.06)
+            let cell = std.num.max<f32>(0.0, pitch - 2.0 * inset)
+            let dead_st = v.style(ui.Style { bg: .Some(dead_color) })
+            let grid_ink = palette.subtle.with_alpha(if s.dark { 0.40 } else { 0.35 })
+            let grid_style = ui.canvas.StrokeStyle { width: grid_w, ink: grid_ink }
+            let alive_style = ui.canvas.StrokeStyle { width: cell, ink: alive_color }
+            let band_h = 4.0 * pitch
+            v.stack("board", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: board_st }, |mut v| {
+                v.col("bands", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+                    for band in 0..12u64 {
+                        let key = "band_${band}"
+                        v.canvas_styled(key, ui.Size { w: side, h: band_h }, dead_st, |mut c, _| {
+                            for local in 0..4u64 {
+                                let row = band * 4u64 + local
+                                for col in 0..48u64 {
+                                    if s.cells[row * 48u64 + col] != 0u8 {
+                                        let x0 = col.to_f32() * pitch + inset
+                                        let x1 = (col + 1u64).to_f32() * pitch - inset
+                                        let y = local.to_f32() * pitch + pitch * 0.5
+                                        c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), alive_style)
+                                    }
+                                }
+                            }
+                        })
+                    }
+                })
+                v.canvas("grid", ui.Size { w: side, h: side }, |mut c, _| {
+                    for col in 0..49u64 {
+                        let x = col.to_f32() * pitch
+                        c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, side), grid_style)
+                    }
+                    for row in 0..49u64 {
+                        let y = row.to_f32() * pitch
+                        c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(side, y), grid_style)
+                    }
+                })
+            })
+            v.describe_label("Life board")
+            v.on_input_masked(ui.InputMask.of(.Down), |move e| {
+                match e.kind {
+                    ui.InputKind.Down { button: ui.Button.Left, .. } => {
+                        if pitch > 0.0 && e.x >= 0.0 && e.y >= 0.0 && e.x < side && e.y < side {
+                            let col = (e.x / pitch).to_u64()
+                            let row = (e.y / pitch).to_u64()
+                            if col < 48u64 && row < 48u64 {
+                                ui.Reply.Send(Msg.Flip(row * 48u64 + col))
+                            } else {
+                                ui.Reply.Pass
+                            }
+                        } else {
+                            ui.Reply.Pass
+                        }
+                    }
+                    _ => ui.Reply.Pass
+                }
+            })
+
+            v.col("controls", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+                v.row("transport", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+                    ui.kit.button(mut v, "step", "Step", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Step)
+                    let run_label = if s.running { "Pause" } else { "Run" }
+                    let run_kind: ui.kit.ButtonKind = if s.running { .Secondary } else { .Primary }
+                    ui.kit.button(mut v, "run", run_label, ui.kit.ButtonStyle { kind: run_kind }, theme, .ToggleRun)
+                    ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Clear)
+                })
+                v.row("patterns_a", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+                    ui.kit.button(mut v, "glider", "Glider", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Glider)
+                    ui.kit.button(mut v, "r_pentomino", "R-pentomino", ui.kit.ButtonStyle { kind: .Secondary }, theme, .RPentomino)
+                })
+                v.row("patterns_b", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+                    ui.kit.button(mut v, "acorn", "Acorn", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Acorn)
+                    ui.kit.button(mut v, "soup", "Soup", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Soup)
+                })
+            })
+        })
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Flip(index) => {
+            if index < CELLS {
+                s.cells[index] = if s.cells[index] == 0u8 { 1u8 } else { 0u8 }
+            }
+        }
+        .Step => advance(mut s)
+        .ToggleRun => {
+            if s.running {
+                stop(mut s)
+            } else {
+                s.running = true
+                s.tick_token = s.tick_token.wrapping_add(1u64)
+                cmds.after(std.time.millis(TICK_MS), .Tick(s.tick_token))
+            }
+        }
+        .Tick(token) => {
+            if s.running && token == s.tick_token {
+                advance(mut s)
+                cmds.after(std.time.millis(TICK_MS), .Tick(token))
+            }
+        }
+        .Clear => clear_board(mut s)
+        .Glider => place_glider(mut s)
+        .RPentomino => place_r_pentomino(mut s)
+        .Acorn => place_acorn(mut s)
+        .Soup => place_soup(mut s)
+    }
+    move cmds
+}
+
+pub fn save(s: Model) -> str {
+    let cells: str = ""
+    for i in 0..CELLS {
+        cells.push(if s.cells[i] == 0u8 { "0" } else { "1" })
+    }
+    std.json.encode<Saved>(Saved { generation: s.generation, cells })
+}
+
+pub fn restore(mut s: Model, saved: str) {
+    stop(mut s)
+    let state = std.json.decode<Saved>(saved) catch { std.json.Bad => Saved { generation: 0u64, cells: "" } }
+    let valid = state.cells.len() == CELLS
+    let ok = if valid {
+        let all = true
+        for i in 0..CELLS {
+            let b = state.cells.byte(i)
+            if b != 48u8 && b != 49u8 { all = false }
+        }
+        all
+    } else {
+        false
+    }
+    if !ok {
+        s.generation = 0u64
+        for i in 0..CELLS { s.cells[i] = 0u8 }
+        return
+    }
+    s.generation = state.generation
+    for i in 0..CELLS {
+        s.cells[i] = if state.cells.byte(i) == 49u8 { 1u8 } else { 0u8 }
+    }
+}
+
+priv fn board_side(vw: f32, vh: f32, pad: f32) -> f32 {
+    let max_w = ui.nonneg_f32(vw - 2.0 * pad)
+    let by_h = ui.nonneg_f32(vh - 2.0 * pad - 190.0)
+    let max_h = std.num.max<f32>(by_h, 240.0)
+    std.num.min<f32>(max_w, max_h)
+}
+
+priv fn alive_count(cells: [u8; 2304]) -> u64 {
+    let count = 0u64
+    for i in 0..CELLS {
+        if cells[i] != 0u8 { count += 1u64 }
+    }
+    count
+}
+
+priv fn neighbor_count(cells: [u8; 2304], row: u64, col: u64) -> u64 {
+    let count = 0u64
+    for dr in 0..3u64 {
+        for dc in 0..3u64 {
+            if !(dr == 1u64 && dc == 1u64) {
+                let r = (row + 47u64 + dr) % SIZE
+                let c = (col + 47u64 + dc) % SIZE
+                if cells[r * SIZE + c] != 0u8 { count += 1u64 }
+            }
+        }
+    }
+    count
+}
+
+priv fn advance(mut s: Model) {
+    let next: [u8; 2304] = [0u8; 2304]
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            let idx = row * SIZE + col
+            let neighbors = neighbor_count(s.cells, row, col)
+            let alive = s.cells[idx] != 0u8
+            let live = neighbors == 3u64 || (alive && neighbors == 2u64)
+            next[idx] = if live { 1u8 } else { 0u8 }
+        }
+    }
+    s.cells = next
+    s.generation += 1u64
+}
+
+priv fn stop(mut s: Model) {
+    s.running = false
+    s.tick_token = s.tick_token.wrapping_add(1u64)
+}
+
+priv fn clear_board(mut s: Model) {
+    stop(mut s)
+    s.generation = 0u64
+    for i in 0..CELLS { s.cells[i] = 0u8 }
+}
+
+priv fn put(mut s: Model, row: u64, col: u64) {
+    s.cells[row * SIZE + col] = 1u8
+}
+
+priv fn place_glider(mut s: Model) {
+    clear_board(mut s)
+    let top = 23u64
+    let left = 23u64
+    put(mut s, top, left + 1u64)
+    put(mut s, top + 1u64, left + 2u64)
+    put(mut s, top + 2u64, left)
+    put(mut s, top + 2u64, left + 1u64)
+    put(mut s, top + 2u64, left + 2u64)
+}
+
+priv fn place_r_pentomino(mut s: Model) {
+    clear_board(mut s)
+    let top = 23u64
+    let left = 23u64
+    put(mut s, top, left + 1u64)
+    put(mut s, top, left + 2u64)
+    put(mut s, top + 1u64, left)
+    put(mut s, top + 1u64, left + 1u64)
+    put(mut s, top + 2u64, left + 1u64)
+}
+
+priv fn place_acorn(mut s: Model) {
+    clear_board(mut s)
+    let top = 22u64
+    let left = 21u64
+    put(mut s, top, left + 1u64)
+    put(mut s, top + 1u64, left + 3u64)
+    put(mut s, top + 2u64, left)
+    put(mut s, top + 2u64, left + 1u64)
+    put(mut s, top + 2u64, left + 4u64)
+    put(mut s, top + 2u64, left + 5u64)
+    put(mut s, top + 2u64, left + 6u64)
+    put(mut s, top + 3u64, left + 4u64)
+    put(mut s, top + 4u64, left + 4u64)
+}
+
+priv fn place_soup(mut s: Model) {
+    clear_board(mut s)
+    let x = 1u64
+    for i in 0..CELLS {
+        x = (x * 1103515245u64 + 12345u64) % 2147483648u64
+        if (x / 65536u64) % 3u64 == 0u64 {
+            s.cells[i] = 1u8
+        }
+    }
+}

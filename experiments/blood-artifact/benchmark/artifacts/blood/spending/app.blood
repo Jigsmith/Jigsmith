@@ -1,0 +1,400 @@
+/// title: Spending chart
+namespace artifact
+
+pub enum Msg {
+    Label(str)
+    Amount(str)
+    Add
+    Remove(u64)
+    Undo
+}
+
+struct Group {
+    label: str
+    cents: u64
+    id: u64
+}
+
+@derive(std.Json)
+struct SavedGroup {
+    label: str = ""
+    cents: u64 = 0
+    id: u64 = 0
+}
+
+@derive(std.Json)
+struct Saved {
+    groups: Vec<SavedGroup> = []
+    label: str = ""
+    amount: str = ""
+    error: bool = false
+    next_id: u64 = 1
+}
+
+pub struct Model {
+    dark: bool = true
+    groups: Vec<Group> = []
+    label: str = ""
+    amount: str = ""
+    error: bool = false
+    undo: Vec<Group> = []
+    next_id: u64 = 1
+}
+
+fn parse_cents(raw: str) -> Option<u64> {
+    let text = raw.trim()
+    let n = text.len()
+    if n == 0u64 { return .None }
+    let whole: u64 = 0
+    let frac: u64 = 0
+    let frac_digits: u64 = 0
+    let digits: u64 = 0
+    let seen_dot = false
+    for i in 0..n {
+        let b = text.byte(i)
+        if b == 46u8 {
+            if seen_dot || digits == 0u64 { return .None }
+            seen_dot = true
+        } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_u64()
+            if seen_dot {
+                frac_digits += 1u64
+                if frac_digits > 2u64 { return .None }
+                frac = frac * 10u64 + d
+            } else {
+                digits += 1u64
+                let next = whole * 10u64 + d
+                if next > 1_000_000u64 { return .None }
+                whole = next
+            }
+        } else {
+            return .None
+        }
+    }
+    if seen_dot && frac_digits == 0u64 { return .None }
+    if frac_digits == 1u64 { frac = frac * 10u64 }
+    let cents = whole * 100u64 + frac
+    if cents == 0u64 || cents > 100_000_000u64 { return .None }
+    .Some(cents)
+}
+
+fn format_money(cents: u64) -> str {
+    let s = "$"
+    std.text.push_u64(mut s, cents / 100u64)
+    s.push(".")
+    let frac = cents % 100u64
+    if frac < 10u64 { s.push("0") }
+    std.text.push_u64(mut s, frac)
+    s
+}
+
+fn format_percent(cents: u64, total: u64) -> str {
+    let scaled = cents * 1000u64
+    let q = scaled / total
+    let r = scaled % total
+    let tenths = if r * 2u64 >= total { q + 1u64 } else { q }
+    let s = ""
+    std.text.push_u64(mut s, tenths / 10u64)
+    s.push(".")
+    std.text.push_u64(mut s, tenths % 10u64)
+    s.push("%")
+    s
+}
+
+fn group_line(g: Group, total: u64) -> str {
+    let s = ""
+    s.push(g.label)
+    s.push(": ")
+    s.push(format_money(g.cents))
+    s.push(" (")
+    s.push(format_percent(g.cents, total))
+    s.push(")")
+    s
+}
+
+fn add_expense(mut s: Model) {
+    let label = s.label.trim().clone()
+    let .Some(cents) = parse_cents(s.amount) else {
+        s.error = true
+        return
+    }
+    if label.len() == 0u64 {
+        s.error = true
+        return
+    }
+    let found: Option<u64> = .None
+    for i in 0..s.groups.len() {
+        if std.text.eq_fold(s.groups[i].label, label) {
+            found = .Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(i) => { s.groups[i].cents += cents }
+        .None => {
+            s.groups.push(Group { label: label.clone(), cents, id: s.next_id })
+            s.next_id += 1u64
+        }
+    }
+    s.label = ""
+    s.amount = ""
+    s.error = false
+}
+
+fn remove_group(mut s: Model, id: u64) {
+    let at: Option<u64> = .None
+    for i in 0..s.groups.len() {
+        if s.groups[i].id == id {
+            at = .Some(i)
+            break
+        }
+    }
+    if at is .Some(i) {
+        let .Some(removed) = s.groups.try_remove(i) else { return }
+        s.undo.push(move removed)
+    }
+}
+
+fn insert_by_id(mut s: Model, move group: Group) {
+    let at: u64 = s.groups.len()
+    for i in 0..s.groups.len() {
+        if s.groups[i].id > group.id {
+            at = i
+            break
+        }
+    }
+    s.groups.insert(at, move group) catch { NotFound {} => () }
+}
+
+fn undo_group(mut s: Model) {
+    let .Some(restored) = s.undo.try_pop() else { return }
+    let same: Option<u64> = .None
+    for i in 0..s.groups.len() {
+        if std.text.eq_fold(s.groups[i].label, restored.label) {
+            same = .Some(i)
+            break
+        }
+    }
+    if same is .Some(i) {
+        let .Some(other) = s.groups.try_remove(i) else { return }
+        let label = if restored.id <= other.id { restored.label.clone() } else { other.label.clone() }
+        let id = std.num.min<u64>(restored.id, other.id)
+        insert_by_id(mut s, Group { label, cents: restored.cents + other.cents, id })
+    } else {
+        insert_by_id(mut s, move restored)
+    }
+}
+
+fn push_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    kind: ui.kit.ButtonKind,
+    size: ui.kit.ButtonSize,
+    fill: bool,
+    disabled: bool,
+    theme: ui.tokens.Theme,
+    move msg: Msg,
+) {
+    let t = ui.kit.kit_theme(theme)
+    let bg: ui.Color = .clear()
+    let fg: ui.Color = .clear()
+    let border: ui.Color = .clear()
+    let border_w: f32 = 0.0
+    match kind {
+        .Primary => {
+            bg = t.accent
+            fg = ui.Color.from_rgb(0xffffffu32, 1.0)
+        }
+        .Secondary => {
+            bg = t.surface
+            fg = t.text
+            border = t.subtle.with_alpha(0.25)
+            border_w = 1.0
+        }
+        .Ghost => {
+            bg = ui.Color.clear()
+            fg = t.text
+        }
+        .Danger => {
+            let c = ui.kit.kit_status_color(theme, .Danger)
+            bg = ui.Color.over_srgb(t.surface, c, 0.14)
+            fg = c
+            border = c.with_alpha(0.35)
+            border_w = 1.0
+        }
+    }
+    let (hover_bg, pressed_bg) = ui.kit.kit_button_fill_states(bg, fg)
+    let chosen_size = size
+    let m = chosen_size.metrics()
+    let font = ui.Font.aligned(m.font_pt, ui.FACE_MEDIUM, .Center)
+    let width: ui.Sizing = if fill { .Fill } else { .Hug }
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        font
+        bg: .Some(bg)
+        hover_bg
+        pressed_bg
+        color: .Some(fg)
+        border_w
+        border: .Some(border)
+        radius: 6.0
+        pad: m.pad
+        focus_for: id
+        opacity: if disabled { 0.45 } else { 1.0 }
+    })
+    v.button_box(key, label, width, .Fixed { pt: m.h }, st, move msg)
+    if disabled { v.describe(ui.DISABLED, "") }
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let pal = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let page = v.style(ui.Style { bg: .Some(pal.bg) })
+    let content = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+    let ink = v.style(ui.Style { color: .Some(pal.text) })
+    let error_st = v.style(ui.Style { color: .Some(pal.accent) })
+    let total_st = v.style(ui.Style {
+        color: .Some(pal.text)
+        font: ui.Font.sized(18.0, ui.FACE_MEDIUM)
+    })
+    let input = v.style(ui.Style {
+        bg: .Some(pal.surface)
+        color: .Some(pal.text)
+        border: .Some(pal.border)
+        border_w: 1.0
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 6.0)
+    })
+    let bar_st = v.style(ui.Style { bg: .Some(pal.accent), radius: 4.0 })
+
+    let total_cents: u64 = 0
+    for g in s.groups { total_cents += g.cents }
+
+    let font = ui.Font.body()
+    let max_text: f32 = 0.0
+    for g in s.groups {
+        let line = group_line(g, total_cents)
+        let width = v.measure_text(line, font)
+        if width > max_text { max_text = width }
+    }
+    let vw = v.width()
+    let content_w: f32 = if vw > 64.0 { vw - 48.0 } else { 32.0 }
+    let row_gap: f32 = 10.0
+    let bar_area = std.num.max<f32>(48.0, content_w - max_text - row_gap)
+    let bar_area = std.num.min<f32>(bar_area, std.num.max<f32>(20.0, content_w - row_gap))
+
+    let order: Vec<u64> = []
+    for i in 0..s.groups.len() {
+        let pos = order.len()
+        for j in 0..order.len() {
+            if s.groups[i].cents > s.groups[order[j]].cents {
+                pos = j
+                break
+            }
+        }
+        order.insert(pos, move i) catch { NotFound {} => () }
+    }
+
+    let total_line = "Total: "
+    total_line.push(format_money(total_cents))
+
+    v.col("page", ui.Box { h: .Fill, style: page }) { mut v =>
+        v.scroll("content", ui.Box { h: .Fill, gap: 16.0, style: content }) { mut v =>
+            v.field("label", "Label", s.label, ui.FieldSpec { style: input }, { move text => Msg.Label(text) })
+            v.row("add_row", ui.Box { align: .End, gap: 8.0 }) { mut v =>
+                v.field("amount", "Amount", s.amount, ui.FieldSpec { style: input }, { move text => Msg.Amount(text) })
+                push_button(mut v, "add", "Add expense", .Primary, .Md, false, false, theme, .Add)
+            }
+            if s.error {
+                v.text("error", "Enter a label and an amount", error_st)
+            }
+            v.row("summary", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.text("total", total_line, total_st)
+                v.space()
+                push_button(mut v, "undo", "Undo", .Secondary, .Md, false, s.undo.len() == 0u64, theme, .Undo)
+            }
+            if order.len() > 0u64 {
+                let max_cents = s.groups[order[0]].cents
+                v.col("chart", ui.Box { gap: 12.0 }) { mut v =>
+                    for k in 0..order.len() {
+                        let gi = order[k]
+                        let gid = s.groups[gi].id
+                        let line = group_line(s.groups[gi], total_cents)
+                        let bar_w = bar_area * s.groups[gi].cents.to_f32() / max_cents.to_f32()
+                        let remove_label = "Remove ${s.groups[gi].label}"
+                        v.col("group_${gid}", ui.Box { gap: 6.0 }) { mut v =>
+                            v.row("viz", ui.Box { align: .Center, gap: row_gap }) { mut v =>
+                                v.rect("bar", ui.Box {
+                                    w: .Fixed { pt: bar_w }
+                                    h: .Fixed { pt: 16.0 }
+                                    style: bar_st
+                                })
+                                v.text_box("line", line, .Fill, .Hug, ink)
+                            }
+                            push_button(mut v, "remove", remove_label, .Secondary, .Sm, true, false, theme, .Remove(gid))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Label(text) => s.label = text
+        .Amount(text) => s.amount = text
+        .Add => add_expense(mut s)
+        .Remove(id) => remove_group(mut s, id)
+        .Undo => undo_group(mut s)
+    }
+    move cmds
+}
+
+pub fn save(s: Model) -> str {
+    let groups: Vec<SavedGroup> = []
+    for g in s.groups {
+        groups.push(SavedGroup { label: g.label.clone(), cents: g.cents, id: g.id })
+    }
+    std.json.encode<Saved>(Saved {
+        groups: move groups
+        label: s.label.clone()
+        amount: s.amount.clone()
+        error: s.error
+        next_id: s.next_id
+    })
+}
+
+pub fn restore(mut s: Model, saved: str) {
+    s.groups.clear()
+    s.label = ""
+    s.amount = ""
+    s.error = false
+    s.undo.clear()
+    s.next_id = 1u64
+    let state = std.json.decode<Saved>(saved) catch { std.json.Bad => return }
+    let valid = true
+    let max_id: u64 = 0
+    for sg in state.groups {
+        let label = sg.label.trim()
+        if label.len() == 0u64 || sg.cents == 0u64 || sg.cents > 100_000_000u64 {
+            valid = false
+            break
+        }
+        if sg.id > max_id { max_id = sg.id }
+    }
+    if !valid { return }
+    let draft_label = state.label.clone()
+    let draft_amount = state.amount.clone()
+    let draft_error = state.error
+    let saved_next_id = state.next_id
+    for sg in state.groups {
+        let label = sg.label.trim().clone()
+        insert_by_id(mut s, Group { label, cents: sg.cents, id: sg.id })
+    }
+    s.next_id = std.num.max<u64>(saved_next_id, max_id + 1u64)
+    s.label = draft_label
+    s.amount = draft_amount
+    s.error = draft_error
+}

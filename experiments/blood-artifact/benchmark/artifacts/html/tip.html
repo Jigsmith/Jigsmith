@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tip splitter</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1b1f24;
+    --muted: #5b6470;
+    --border: #c8ced6;
+    --accent: #1f6feb;
+    --accent-text: #ffffff;
+    --error: #b3261e;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151a;
+      --surface: #1c2128;
+      --text: #e6edf3;
+      --muted: #9aa4b1;
+      --border: #3a424d;
+      --accent: #4c8dff;
+      --accent-text: #08111f;
+      --error: #ff8a80;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  main {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+
+  h1 {
+    margin: 0 0 16px;
+    font-size: 1.35rem;
+    line-height: 1.25;
+  }
+
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  label {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  input {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  input:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .rates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  button {
+    font: inherit;
+    padding: 8px 12px;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .results {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-bottom: 16px;
+  }
+
+  .results p {
+    margin: 4px 0;
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+  }
+
+  #error-line {
+    color: var(--error);
+    font-weight: 600;
+  }
+
+  [hidden] {
+    display: none;
+  }
+
+  #reset {
+    width: auto;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tip splitter</h1>
+
+  <div class="fields">
+    <div class="field">
+      <label for="bill">Bill</label>
+      <input id="bill" name="bill" type="text" inputmode="decimal" autocomplete="off" value="0">
+    </div>
+    <div class="field">
+      <label for="people">People</label>
+      <input id="people" name="people" type="text" inputmode="numeric" autocomplete="off" value="1">
+    </div>
+  </div>
+
+  <div class="rates" role="group" aria-label="Tip percentage">
+    <button type="button" data-rate="10" aria-pressed="false">10%</button>
+    <button type="button" data-rate="15" aria-pressed="true">15%</button>
+    <button type="button" data-rate="20" aria-pressed="false">20%</button>
+    <button type="button" data-rate="25" aria-pressed="false">25%</button>
+  </div>
+
+  <section class="results" aria-live="polite">
+    <p id="tip-line">Tip: $0.00</p>
+    <p id="total-line">Total: $0.00</p>
+    <p id="each-line">Each: $0.00</p>
+    <p id="error-line" hidden>Check the numbers</p>
+  </section>
+
+  <button type="button" id="reset">Reset</button>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "tip-splitter-state";
+  var RATES = [10, 15, 20, 25];
+  var MAX_BILL_CENTS = 100000000;
+  var DEFAULTS = { bill: "0", people: "1", tip: 15 };
+
+  var billInput = document.getElementById("bill");
+  var peopleInput = document.getElementById("people");
+  var rateButtons = Array.prototype.slice.call(document.querySelectorAll("[data-rate]"));
+  var tipLine = document.getElementById("tip-line");
+  var totalLine = document.getElementById("total-line");
+  var eachLine = document.getElementById("each-line");
+  var errorLine = document.getElementById("error-line");
+  var resetButton = document.getElementById("reset");
+
+  var state = { bill: DEFAULTS.bill, people: DEFAULTS.people, tip: DEFAULTS.tip };
+
+  function cloneDefaults() {
+    return { bill: DEFAULTS.bill, people: DEFAULTS.people, tip: DEFAULTS.tip };
+  }
+
+  function loadState() {
+    var stored;
+    try {
+      stored = localStorage.getItem(STORAGE_KEY);
+    } catch (err) {
+      return cloneDefaults();
+    }
+    if (!stored) {
+      return cloneDefaults();
+    }
+
+    var data;
+    try {
+      data = JSON.parse(stored);
+    } catch (err) {
+      return cloneDefaults();
+    }
+    if (!data || typeof data !== "object") {
+      return cloneDefaults();
+    }
+
+    var next = cloneDefaults();
+    if (typeof data.bill === "string") {
+      next.bill = data.bill;
+    } else if (typeof data.bill === "number" && isFinite(data.bill)) {
+      next.bill = String(data.bill);
+    }
+    if (typeof data.people === "string") {
+      next.people = data.people;
+    } else if (typeof data.people === "number" && isFinite(data.people)) {
+      next.people = String(data.people);
+    }
+    if (RATES.indexOf(Number(data.tip)) !== -1) {
+      next.tip = Number(data.tip);
+    }
+    return next;
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (err) {
+      /* Storage can be unavailable; the page still works for this session. */
+    }
+  }
+
+  function parseBillCents(raw) {
+    var text = String(raw).trim();
+    if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) {
+      return null;
+    }
+
+    var parts = text.split(".");
+    var wholeText = parts[0] || "0";
+    var whole = Number(wholeText);
+    if (!isFinite(whole) || whole < 0 || whole > 1000000) {
+      return null;
+    }
+
+    var fractionText = (parts[1] || "").padEnd(2, "0");
+    var fraction = Number(fractionText || "0");
+    var cents = whole * 100 + fraction;
+    if (cents > MAX_BILL_CENTS) {
+      return null;
+    }
+    return cents;
+  }
+
+  function parsePeople(raw) {
+    var text = String(raw).trim();
+    if (!/^\d+$/.test(text)) {
+      return null;
+    }
+    var count = Number(text);
+    if (!isFinite(count) || count < 1 || count > 100) {
+      return null;
+    }
+    return count;
+  }
+
+  function formatCents(cents) {
+    var dollars = Math.floor(cents / 100);
+    var remainder = cents % 100;
+    return "$" + String(dollars) + "." + String(remainder).padStart(2, "0");
+  }
+
+  function updatePressed() {
+    rateButtons.forEach(function (button) {
+      var rate = Number(button.getAttribute("data-rate"));
+      button.setAttribute("aria-pressed", rate === state.tip ? "true" : "false");
+    });
+  }
+
+  function syncControls() {
+    billInput.value = state.bill;
+    peopleInput.value = state.people;
+    updatePressed();
+  }
+
+  function updateResults() {
+    var billCents = parseBillCents(state.bill);
+    var people = parsePeople(state.people);
+    var valid = billCents !== null && people !== null;
+
+    tipLine.hidden = !valid;
+    totalLine.hidden = !valid;
+    eachLine.hidden = !valid;
+    errorLine.hidden = valid;
+
+    if (!valid) {
+      return;
+    }
+
+    var tipCents = Math.floor((billCents * state.tip + 50) / 100);
+    var totalCents = billCents + tipCents;
+    var eachCents = Math.ceil(totalCents / people);
+
+    tipLine.textContent = "Tip: " + formatCents(tipCents);
+    totalLine.textContent = "Total: " + formatCents(totalCents);
+    eachLine.textContent = "Each: " + formatCents(eachCents);
+  }
+
+  function applyState(next, syncInputs) {
+    state = next;
+    if (syncInputs) {
+      syncControls();
+    } else {
+      updatePressed();
+    }
+    updateResults();
+  }
+
+  billInput.addEventListener("input", function () {
+    state.bill = billInput.value;
+    saveState();
+    applyState(state, false);
+  });
+
+  peopleInput.addEventListener("input", function () {
+    state.people = peopleInput.value;
+    saveState();
+    applyState(state, false);
+  });
+
+  rateButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      state.tip = Number(button.getAttribute("data-rate"));
+      saveState();
+      applyState(state, false);
+    });
+  });
+
+  resetButton.addEventListener("click", function () {
+    var next = cloneDefaults();
+    saveState();
+    applyState(next, true);
+  });
+
+  window.addEventListener("storage", function () {
+    applyState(loadState(), true);
+  });
+
+  applyState(loadState(), true);
+})();
+</script>
+</body>
+</html>

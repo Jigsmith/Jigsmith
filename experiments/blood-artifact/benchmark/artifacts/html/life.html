@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game of Life</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --fg: #16191d;
+    --panel: #ffffff;
+    --border: #c9ced6;
+    --button-bg: #eef1f5;
+    --button-hover: #e1e6ec;
+    --button-active: #d3dae3;
+    --dead: #f3f5f8;
+    --alive: #1f2937;
+    --grid: rgba(22, 25, 29, 0.14);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --fg: #e8ecf1;
+      --panel: #191d23;
+      --border: #3a424d;
+      --button-bg: #242a33;
+      --button-hover: #2e3641;
+      --button-active: #3a4451;
+      --dead: #171b21;
+      --alive: #e8ecf1;
+      --grid: rgba(232, 236, 241, 0.13);
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100dvh;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 1200px;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 12px;
+  }
+
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 16px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.95rem;
+  }
+
+  .stat {
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  button {
+    appearance: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--button-bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.95rem;
+    line-height: 1.2;
+    padding: 9px 13px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button:hover {
+    background: var(--button-hover);
+  }
+
+  button:active {
+    background: var(--button-active);
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  #board-wrap {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-height: 240px;
+    min-width: 0;
+  }
+
+  #board {
+    display: block;
+    border-radius: 4px;
+    background: var(--dead);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="header">
+    <h1>Game of Life</h1>
+    <div class="stats">
+      <p class="stat" id="generation">Generation: 0</p>
+      <p class="stat" id="alive">Alive: 0</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button type="button" id="step">Step</button>
+    <button type="button" id="run">Run</button>
+    <button type="button" id="clear">Clear</button>
+    <button type="button" id="glider">Glider</button>
+    <button type="button" id="r-pentomino">R-pentomino</button>
+    <button type="button" id="acorn">Acorn</button>
+    <button type="button" id="soup">Soup</button>
+  </div>
+
+  <div id="board-wrap">
+    <canvas id="board" role="img" aria-label="Game of Life board, 48 by 48 cells"></canvas>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const SIZE = 48;
+  const CELL_COUNT = SIZE * SIZE;
+  const STORAGE_KEY = "game-of-life-state";
+  const STEP_INTERVAL_MS = 50;
+
+  const canvas = document.getElementById("board");
+  const boardWrap = document.getElementById("board-wrap");
+  const generationEl = document.getElementById("generation");
+  const aliveEl = document.getElementById("alive");
+  const runButton = document.getElementById("run");
+  const context = canvas.getContext("2d");
+
+  let cells = new Uint8Array(CELL_COUNT);
+  let nextCells = new Uint8Array(CELL_COUNT);
+  let generation = 0;
+  let running = false;
+  let timerId = null;
+  let boardSide = 0;
+  let colors = { dead: "#f3f5f8", alive: "#1f2937", grid: "rgba(0,0,0,0.15)" };
+
+  function indexOf(row, col) {
+    return row * SIZE + col;
+  }
+
+  function wrap(value) {
+    return ((value % SIZE) + SIZE) % SIZE;
+  }
+
+  function readColors() {
+    const styles = getComputedStyle(document.documentElement);
+    colors.dead = styles.getPropertyValue("--dead").trim() || colors.dead;
+    colors.alive = styles.getPropertyValue("--alive").trim() || colors.alive;
+    colors.grid = styles.getPropertyValue("--grid").trim() || colors.grid;
+  }
+
+  function saveState() {
+    let rowString = "";
+    for (let i = 0; i < CELL_COUNT; i++) {
+      rowString += cells[i] ? "1" : "0";
+    }
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ generation: generation, cells: rowString })
+      );
+    } catch (error) {
+      // Storage may be unavailable; the board still works in memory.
+    }
+  }
+
+  function loadState() {
+    const loadedCells = new Uint8Array(CELL_COUNT);
+    let loadedGeneration = 0;
+
+    let data = null;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw !== null) {
+        data = JSON.parse(raw);
+      }
+    } catch (error) {
+      data = null;
+    }
+
+    if (data && typeof data === "object") {
+      if (
+        typeof data.generation === "number" &&
+        Number.isInteger(data.generation) &&
+        data.generation >= 0
+      ) {
+        loadedGeneration = data.generation;
+      }
+
+      if (
+        typeof data.cells === "string" &&
+        data.cells.length === CELL_COUNT &&
+        /^[01]+$/.test(data.cells)
+      ) {
+        for (let i = 0; i < CELL_COUNT; i++) {
+          loadedCells[i] = data.cells.charCodeAt(i) === 49 ? 1 : 0;
+        }
+      } else if (Array.isArray(data.cells) && data.cells.length === CELL_COUNT) {
+        for (let i = 0; i < CELL_COUNT; i++) {
+          loadedCells[i] = data.cells[i] ? 1 : 0;
+        }
+      }
+    }
+
+    cells = loadedCells;
+    generation = loadedGeneration;
+  }
+
+  function draw() {
+    if (boardSide <= 0) {
+      return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.fillStyle = colors.dead;
+    context.fillRect(0, 0, boardSide, boardSide);
+
+    const cellSize = boardSide / SIZE;
+
+    context.fillStyle = colors.alive;
+    for (let row = 0; row < SIZE; row++) {
+      for (let col = 0; col < SIZE; col++) {
+        if (cells[indexOf(row, col)]) {
+          context.fillRect(
+            col * cellSize,
+            row * cellSize,
+            cellSize,
+            cellSize
+          );
+        }
+      }
+    }
+
+    context.strokeStyle = colors.grid;
+    context.lineWidth = 1;
+    context.beginPath();
+    for (let i = 0; i <= SIZE; i++) {
+      const position = Math.min(boardSide, Math.round(i * cellSize) + 0.5);
+      context.moveTo(position, 0);
+      context.lineTo(position, boardSide);
+      context.moveTo(0, position);
+      context.lineTo(boardSide, position);
+    }
+    context.stroke();
+  }
+
+  function renderText() {
+    let aliveCount = 0;
+    for (let i = 0; i < CELL_COUNT; i++) {
+      aliveCount += cells[i];
+    }
+    generationEl.textContent = "Generation: " + generation;
+    aliveEl.textContent = "Alive: " + aliveCount;
+  }
+
+  function render() {
+    renderText();
+    draw();
+  }
+
+  function resizeBoard() {
+    const availableWidth = boardWrap.clientWidth;
+    const availableHeight = boardWrap.clientHeight;
+    const side = Math.max(
+      1,
+      Math.floor(Math.min(availableWidth, availableHeight))
+    );
+
+    if (side === boardSide) {
+      draw();
+      return;
+    }
+
+    boardSide = side;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = side + "px";
+    canvas.style.height = side + "px";
+    canvas.width = Math.max(1, Math.round(side * dpr));
+    canvas.height = Math.max(1, Math.round(side * dpr));
+    draw();
+  }
+
+  function advanceGeneration() {
+    for (let row = 0; row < SIZE; row++) {
+      for (let col = 0; col < SIZE; col++) {
+        let neighbors = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) {
+              continue;
+            }
+            neighbors += cells[indexOf(wrap(row + dr), wrap(col + dc))];
+          }
+        }
+        const idx = indexOf(row, col);
+        if (cells[idx]) {
+          nextCells[idx] = neighbors === 2 || neighbors === 3 ? 1 : 0;
+        } else {
+          nextCells[idx] = neighbors === 3 ? 1 : 0;
+        }
+      }
+    }
+
+    const swap = cells;
+    cells = nextCells;
+    nextCells = swap;
+    generation += 1;
+  }
+
+  function tick() {
+    advanceGeneration();
+    saveState();
+    render();
+  }
+
+  function stopRunning() {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+    running = false;
+    runButton.textContent = "Run";
+  }
+
+  function startRunning() {
+    if (running) {
+      return;
+    }
+    running = true;
+    runButton.textContent = "Pause";
+    timerId = window.setInterval(tick, STEP_INTERVAL_MS);
+  }
+
+  function clearBoard() {
+    stopRunning();
+    cells.fill(0);
+    generation = 0;
+  }
+
+  function placePattern(pattern, topRow, leftCol) {
+    for (const [rowOffset, colOffset] of pattern) {
+      const row = wrap(topRow + rowOffset);
+      const col = wrap(leftCol + colOffset);
+      cells[indexOf(row, col)] = 1;
+    }
+  }
+
+  const GLIDER = [
+    [0, 1],
+    [1, 2],
+    [2, 0],
+    [2, 1],
+    [2, 2]
+  ];
+
+  const R_PENTOMINO = [
+    [0, 1],
+    [0, 2],
+    [1, 0],
+    [1, 1],
+    [2, 1]
+  ];
+
+  const ACORN = [
+    [0, 1],
+    [1, 3],
+    [2, 0],
+    [2, 1],
+    [2, 4],
+    [2, 5],
+    [2, 6]
+  ];
+
+  function applyPattern(pattern, topRow, leftCol) {
+    clearBoard();
+    placePattern(pattern, topRow, leftCol);
+    saveState();
+    render();
+  }
+
+  function fillSoup() {
+    clearBoard();
+    const modulus = 1n << 31n;
+    const multiplier = 1103515245n;
+    const increment = 12345n;
+    let x = 1n;
+    for (let i = 0; i < CELL_COUNT; i++) {
+      x = (x * multiplier + increment) % modulus;
+      const value = x / 65536n;
+      cells[i] = value % 3n === 0n ? 1 : 0;
+    }
+    saveState();
+    render();
+  }
+
+  document.getElementById("step").addEventListener("click", function () {
+    advanceGeneration();
+    saveState();
+    render();
+  });
+
+  runButton.addEventListener("click", function () {
+    if (running) {
+      stopRunning();
+    } else {
+      startRunning();
+    }
+  });
+
+  document.getElementById("clear").addEventListener("click", function () {
+    clearBoard();
+    saveState();
+    render();
+  });
+
+  document.getElementById("glider").addEventListener("click", function () {
+    applyPattern(GLIDER, 23, 23);
+  });
+
+  document.getElementById("r-pentomino").addEventListener("click", function () {
+    applyPattern(R_PENTOMINO, 23, 23);
+  });
+
+  document.getElementById("acorn").addEventListener("click", function () {
+    applyPattern(ACORN, 23, 21);
+  });
+
+  document.getElementById("soup").addEventListener("click", fillSoup);
+
+  canvas.addEventListener("click", function (event) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    const x = ((event.clientX - rect.left) / rect.width) * SIZE;
+    const y = ((event.clientY - rect.top) / rect.height) * SIZE;
+    if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) {
+      return;
+    }
+    const col = Math.floor(x);
+    const row = Math.floor(y);
+    const idx = indexOf(row, col);
+    cells[idx] = cells[idx] ? 0 : 1;
+    saveState();
+    render();
+  });
+
+  window.addEventListener("storage", function () {
+    stopRunning();
+    loadState();
+    render();
+  });
+
+  const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const updateColors = function () {
+    readColors();
+    draw();
+  };
+  if (typeof colorSchemeQuery.addEventListener === "function") {
+    colorSchemeQuery.addEventListener("change", updateColors);
+  } else if (typeof colorSchemeQuery.addListener === "function") {
+    colorSchemeQuery.addListener(updateColors);
+  }
+
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(function () {
+      resizeBoard();
+    });
+    observer.observe(boardWrap);
+  }
+  window.addEventListener("resize", resizeBoard);
+
+  readColors();
+  loadState();
+  render();
+  resizeBoard();
+})();
+</script>
+</body>
+</html>

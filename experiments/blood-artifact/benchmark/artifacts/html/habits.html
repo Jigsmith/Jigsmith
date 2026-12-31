@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Habit week</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f1e8;
+      --ink: #1c1b17;
+      --muted: #6a6357;
+      --panel: #fffdf7;
+      --panel-strong: #f7f2e7;
+      --line: #ded5c4;
+      --accent: #226b57;
+      --accent-ink: #ffffff;
+      --danger: #9a3b2a;
+      --shadow: 0 1px 2px rgba(28, 27, 23, 0.06), 0 12px 28px -18px rgba(28, 27, 23, 0.25);
+      --radius: 14px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14130f;
+        --ink: #f0ebdf;
+        --muted: #a69d8c;
+        --panel: #1f1d18;
+        --panel-strong: #2a271f;
+        --line: #3b362c;
+        --accent: #6bc7a6;
+        --accent-ink: #0f201a;
+        --danger: #f09a86;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 32px -20px rgba(0, 0, 0, 0.8);
+      }
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.45;
+    }
+
+    .page {
+      width: min(100%, 860px);
+      margin: 0 auto;
+      padding: clamp(14px, 3vw, 32px) clamp(12px, 3vw, 24px) 48px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px 16px;
+    }
+
+    .title-group {
+      min-width: 0;
+    }
+
+    .eyebrow {
+      margin: 0 0 4px;
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.5rem, 4vw, 2rem);
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .week-line {
+      margin: 0;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--panel);
+      font-size: 1rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--ink);
+      padding: 9px 12px;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 650;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+    }
+
+    .btn:hover {
+      background: var(--panel-strong);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn:focus-visible,
+    .day-switch:focus-visible,
+    input:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .add-panel {
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .add-form {
+      display: grid;
+      gap: 8px;
+    }
+
+    .add-form label {
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .add-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .add-row input {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.95rem;
+    }
+
+    .add-row .btn-primary {
+      flex: 0 0 auto;
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .add-row .btn-primary:hover {
+      background: var(--accent);
+      filter: brightness(1.06);
+    }
+
+    .habit-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .habit {
+      display: grid;
+      gap: 10px;
+      min-width: 0;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .habit-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+    }
+
+    .habit-stats {
+      margin: 0;
+      min-width: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      overflow-wrap: anywhere;
+    }
+
+    .habit-remove {
+      max-width: 100%;
+      padding: 6px 10px;
+      border-color: var(--line);
+      color: var(--danger);
+      font-size: 0.78rem;
+      text-align: left;
+      white-space: normal;
+    }
+
+    .days {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .day-switch {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      min-width: 0;
+      height: 44px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-strong);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+
+    .day-switch:hover {
+      border-color: var(--accent);
+    }
+
+    .day-switch[aria-checked="true"] {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    }
+
+    @media (min-width: 520px) {
+      .days {
+        gap: 6px;
+      }
+
+      .add-panel,
+      .habit {
+        padding: 18px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .btn,
+      .day-switch {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div class="title-group">
+        <p class="eyebrow">Weekly tracker</p>
+        <h1>Habit week</h1>
+      </div>
+      <div class="summary">
+        <p id="week-line" class="week-line">Week: 0%</p>
+        <button id="clear-week" class="btn" type="button">Clear week</button>
+      </div>
+    </header>
+
+    <section class="add-panel" aria-label="Add a habit">
+      <form id="add-form" class="add-form">
+        <label for="new-habit">New habit</label>
+        <div class="add-row">
+          <input id="new-habit" name="habit" type="text" autocomplete="off">
+          <button class="btn btn-primary" type="submit">Add habit</button>
+        </div>
+      </form>
+    </section>
+
+    <section aria-label="Habits">
+      <div id="habit-list" class="habit-list"></div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "habit-week-v1";
+    const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const DEFAULT_NAMES = ["Read", "Walk", "Stretch"];
+
+    const habitList = document.getElementById("habit-list");
+    const weekLine = document.getElementById("week-line");
+    const addForm = document.getElementById("add-form");
+    const newHabitInput = document.getElementById("new-habit");
+    const clearWeekButton = document.getElementById("clear-week");
+
+    function emptyDays() {
+      return Array(7).fill(false);
+    }
+
+    function defaultState() {
+      return {
+        habits: DEFAULT_NAMES.map((name) => ({ name, days: emptyDays() }))
+      };
+    }
+
+    function normalizeState(raw) {
+      if (!raw || !Array.isArray(raw.habits)) {
+        return null;
+      }
+
+      const habits = [];
+      for (const item of raw.habits) {
+        if (!item || typeof item.name !== "string") {
+          return null;
+        }
+        const name = item.name.trim();
+        if (!name) {
+          return null;
+        }
+        const days = Array.from({ length: 7 }, (_, index) =>
+          Boolean(Array.isArray(item.days) && item.days[index])
+        );
+        habits.push({ name, days });
+      }
+      return { habits };
+    }
+
+    function loadState() {
+      let raw = null;
+      try {
+        raw = localStorage.getItem(STORAGE_KEY);
+      } catch (error) {
+        return defaultState();
+      }
+      if (raw === null) {
+        return defaultState();
+      }
+      try {
+        return normalizeState(JSON.parse(raw)) || defaultState();
+      } catch (error) {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (error) {
+        // Keep working in memory if storage is unavailable.
+      }
+    }
+
+    function habitStats(habit) {
+      let count = 0;
+      let bestRun = 0;
+      let run = 0;
+
+      for (const isOn of habit.days) {
+        if (isOn) {
+          count += 1;
+          run += 1;
+          if (run > bestRun) {
+            bestRun = run;
+          }
+        } else {
+          run = 0;
+        }
+      }
+      return { count, bestRun };
+    }
+
+    function statsText(habit) {
+      const { count, bestRun } = habitStats(habit);
+      return `${habit.name}: ${count} of 7, best run ${bestRun}`;
+    }
+
+    function weekPercent() {
+      const total = state.habits.length * 7;
+      if (total === 0) {
+        return 0;
+      }
+      let onCount = 0;
+      for (const habit of state.habits) {
+        for (const isOn of habit.days) {
+          if (isOn) {
+            onCount += 1;
+          }
+        }
+      }
+      // Round half up using exact integer arithmetic.
+      return Math.floor((200 * onCount + total) / (2 * total));
+    }
+
+    function updateWeekLine() {
+      weekLine.textContent = `Week: ${weekPercent()}%`;
+    }
+
+    function createElement(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) {
+        node.className = className;
+      }
+      if (text !== undefined) {
+        node.textContent = text;
+      }
+      return node;
+    }
+
+    function buildHabit(habit) {
+      const card = createElement("article", "habit");
+      const head = createElement("div", "habit-head");
+      const statsLine = createElement("p", "habit-stats", statsText(habit));
+      const removeButton = createElement("button", "btn habit-remove", `Remove ${habit.name}`);
+      removeButton.type = "button";
+
+      const daysRow = createElement("div", "days");
+      daysRow.setAttribute("role", "group");
+      daysRow.setAttribute("aria-label", `${habit.name} days`);
+
+      const dayButtons = DAYS.map((day, dayIndex) => {
+        const button = createElement("button", "day-switch", day);
+        button.type = "button";
+        button.setAttribute("role", "switch");
+        button.setAttribute("aria-label", `${habit.name} ${day}`);
+        button.setAttribute("aria-checked", String(habit.days[dayIndex]));
+
+        button.addEventListener("click", () => {
+          habit.days[dayIndex] = !habit.days[dayIndex];
+          button.setAttribute("aria-checked", String(habit.days[dayIndex]));
+          statsLine.textContent = statsText(habit);
+          saveState();
+          updateWeekLine();
+        });
+
+        daysRow.append(button);
+        return button;
+      });
+
+      removeButton.addEventListener("click", () => {
+        const index = state.habits.indexOf(habit);
+        if (index === -1) {
+          return;
+        }
+        state.habits.splice(index, 1);
+        saveState();
+        renderHabits();
+      });
+
+      head.append(statsLine, removeButton);
+      card.append(head, daysRow);
+      return card;
+    }
+
+    function renderHabits() {
+      const fragment = document.createDocumentFragment();
+      for (const habit of state.habits) {
+        fragment.append(buildHabit(habit));
+      }
+      habitList.replaceChildren(fragment);
+      updateWeekLine();
+    }
+
+    addForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = newHabitInput.value.trim();
+      if (!name || state.habits.some((habit) => habit.name === name)) {
+        return;
+      }
+      state.habits.push({ name, days: emptyDays() });
+      newHabitInput.value = "";
+      saveState();
+      renderHabits();
+      newHabitInput.focus();
+    });
+
+    clearWeekButton.addEventListener("click", () => {
+      for (const habit of state.habits) {
+        habit.days.fill(false);
+      }
+      saveState();
+      renderHabits();
+    });
+
+    window.addEventListener("storage", () => {
+      state = loadState();
+      renderHabits();
+    });
+
+    let state = loadState();
+    try {
+      if (localStorage.getItem(STORAGE_KEY) === null) {
+        saveState();
+      }
+    } catch (error) {
+      // Storage may be unavailable; the in-memory state still works.
+    }
+    renderHabits();
+  </script>
+</body>
+</html>

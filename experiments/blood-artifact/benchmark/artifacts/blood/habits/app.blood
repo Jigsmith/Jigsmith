@@ -1,0 +1,235 @@
+/// title: Habit week
+namespace artifact
+
+priv const DAYS: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+priv const OFF_DAYS: [bool; 7] = [false, false, false, false, false, false, false]
+priv const DEFAULT_NAMES: [str; 3] = ["Read", "Walk", "Stretch"]
+
+pub enum Msg {
+    ToggleDay(u64, u64)
+    Draft(str)
+    Add
+    Remove(u64)
+    Clear
+}
+
+struct Habit {
+    name: str
+    days: [bool; 7] = OFF_DAYS
+}
+
+@derive(std.Json)
+struct Saved {
+    draft: str
+    names: Vec<str>
+    days: Vec<bool>
+}
+
+pub struct Model {
+    dark: bool = true
+    draft: str = ""
+    habits: Vec<Habit> = default_habits()
+}
+
+priv fn default_habits() -> Vec<Habit> {
+    let habits = Vec.with_capacity<Habit>(3u64)
+    for i in 0..3u64 {
+        habits.push(Habit { name: DEFAULT_NAMES[i].clone() })
+    }
+    habits
+}
+
+priv fn reset(mut s: Model) {
+    s.habits = default_habits()
+    s.draft = ""
+}
+
+priv fn count_on(days: [bool; 7]) -> u64 {
+    let n: u64 = 0
+    for d in 0..7u64 {
+        if days[d] { n += 1 }
+    }
+    n
+}
+
+priv fn best_run(days: [bool; 7]) -> u64 {
+    let best: u64 = 0
+    let run: u64 = 0
+    for d in 0..7u64 {
+        if days[d] {
+            run += 1
+            if run > best { best = run }
+        } else {
+            run = 0
+        }
+    }
+    best
+}
+
+priv fn add_habit(mut s: Model) {
+    let name: str = s.draft.trim()
+    if name.len() == 0 { return }
+    for i in 0..s.habits.len() {
+        if s.habits[i].name == name { return }
+    }
+    s.habits.push(Habit { name, days: OFF_DAYS })
+    s.draft = ""
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let palette = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let page = v.style(ui.Style { bg: .Some(palette.bg) })
+    let card = v.style(ui.Style {
+        bg: .Some(palette.surface)
+        border: .Some(palette.border)
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.all(12.0)
+    })
+    let heading = v.style(ui.Style {
+        color: .Some(palette.text)
+        font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD)
+    })
+    let week_style = v.style(ui.Style {
+        color: .Some(palette.text)
+        font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD)
+    })
+    let summary_style = v.style(ui.Style {
+        color: .Some(palette.text)
+        font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
+    })
+    let input = v.style(ui.Style {
+        bg: .Some(palette.bg)
+        color: .Some(palette.text)
+        border: .Some(palette.border)
+        border_w: 1.0
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 6.0)
+    })
+
+    let total_switches = s.habits.len() * 7u64
+    let total_on: u64 = 0
+    for i in 0..s.habits.len() {
+        total_on += count_on(s.habits[i].days)
+    }
+    let percent = if total_switches == 0 { 0u64 } else {
+        (total_on * 200u64 + total_switches) / (total_switches * 2u64)
+    }
+
+    v.col("page", ui.Box { h: .Fill, gap: 0.0, style: page }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }, { mut v =>
+            v.row("center", ui.Box { w: .Fill, h: .Hug, justify: .Center, align: .Start }) { mut v =>
+                v.col("content", ui.Box {
+                    w: .Fill, h: .Hug, max_w: 640.0, gap: 12.0, pad: ui.Insets.all(16.0)
+                }) { mut v =>
+                    v.text_box("title", "Habit week", .Fill, .Fixed { pt: 28.0 }, heading)
+                    v.text_box("week", "Week: ${percent}%", .Fill, .Fixed { pt: 22.0 }, week_style)
+                    v.row("new", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        v.field(
+                            "new-habit", "New habit", s.draft,
+                            ui.FieldSpec { style: input },
+                            { move text => Msg.Draft(text) },
+                        )
+                        ui.kit.button(
+                            mut v, "add", "Add habit",
+                            ui.kit.ButtonStyle { kind: .Primary }, theme, .Add,
+                        )
+                    }
+                    ui.kit.button(
+                        mut v, "clear", "Clear week",
+                        ui.kit.ButtonStyle { kind: .Secondary }, theme, .Clear,
+                    )
+                    for i in 0..s.habits.len() {
+                        let on = count_on(s.habits[i].days)
+                        let best = best_run(s.habits[i].days)
+                        v.col_ix(i, ui.Box {
+                            w: .Fill, h: .Hug, gap: 6.0, style: card
+                        }) { mut v =>
+                            v.text_box(
+                                "summary",
+                                "${s.habits[i].name}: ${on} of 7, best run ${best}",
+                                .Fill, .Fixed { pt: 22.0 }, summary_style,
+                            )
+                            for d in 0..7u64 {
+                                let label = "${s.habits[i].name} ${DAYS[d]}"
+                                ui.kit.switch(
+                                    mut v, "day${d}", label, s.habits[i].days[d],
+                                    .ToggleDay(i, d), theme,
+                                )
+                            }
+                            ui.kit.button(
+                                mut v, "remove", "Remove ${s.habits[i].name}",
+                                ui.kit.ButtonStyle { kind: .Danger, size: .Sm },
+                                theme, .Remove(i),
+                            )
+                        }
+                    }
+                }
+            }
+        })
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .ToggleDay(i, d) => {
+            if i < s.habits.len() && d < 7u64 {
+                s.habits[i].days[d] = !s.habits[i].days[d]
+            }
+        }
+        .Draft(text) => s.draft = text
+        .Add => add_habit(mut s)
+        .Remove(i) => {
+            if i < s.habits.len() {
+                let _ = s.habits.try_remove(i)
+            }
+        }
+        .Clear => {
+            for i in 0..s.habits.len() {
+                for d in 0..7u64 {
+                    s.habits[i].days[d] = false
+                }
+            }
+        }
+    }
+    move cmds
+}
+
+pub fn save(s: Model) -> str {
+    let names = Vec.with_capacity<str>(s.habits.len())
+    let days = Vec.with_capacity<bool>(s.habits.len() * 7u64)
+    for i in 0..s.habits.len() {
+        names.push(s.habits[i].name.clone())
+        for d in 0..7u64 {
+            days.push(s.habits[i].days[d])
+        }
+    }
+    std.json.encode<Saved>(Saved { draft: s.draft.clone(), names, days })
+}
+
+priv fn decode_saved(saved: str) -> Option<Saved> {
+    let state = std.json.decode<Saved>(saved) catch { std.json.Bad => return .None }
+    .Some(state)
+}
+
+pub fn restore(mut s: Model, saved: str) {
+    let .Some(state) = decode_saved(saved) else {
+        reset(mut s)
+        return
+    }
+    if state.days.len() != state.names.len() * 7u64 {
+        reset(mut s)
+        return
+    }
+    let habits = Vec.with_capacity<Habit>(state.names.len())
+    for i in 0..state.names.len() {
+        let days: [bool; 7] = [false, false, false, false, false, false, false]
+        for d in 0..7u64 {
+            days[d] = state.days[i * 7u64 + d]
+        }
+        habits.push(Habit { name: state.names[i].clone(), days })
+    }
+    s.habits = habits
+    s.draft = state.draft.clone()
+}

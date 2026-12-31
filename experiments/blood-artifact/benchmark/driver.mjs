@@ -19,15 +19,16 @@ export class ArtifactDriver {
   }
 
   async click(name) {
-    const control = this.control(name)
-    if (this.drawsOnCanvas) {
-      // Its controls are transparent overlays; the canvas takes the pointer.
-      const box = await control.boundingBox({ timeout: 2000 })
-      await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-    } else {
-      await control.click({ timeout: 2000 })
-    }
+    // A Blood control is a transparent overlay; the canvas takes the pointer.
+    if (this.drawsOnCanvas) await this.clickMiddle(name)
+    else await this.control(name).click({ timeout: 2000 })
     await this.settle()
+  }
+
+  // The mouse alone, with none of the page scripts Playwright's click() runs.
+  async clickMiddle(name) {
+    const box = await this.control(name).boundingBox({ timeout: 2000 })
+    await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   }
 
   field(name) {

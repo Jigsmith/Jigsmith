@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Experimental: compiles a Blood ui app to one self-contained HTML artifact. Not part of the server build.",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "node build.mjs examples/counter && node build.mjs benchmark/artifacts/blood/tasks && node --test runtime.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.8",

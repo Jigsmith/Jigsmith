@@ -2,6 +2,7 @@
 // window; this adds what a Jigsmith artifact also needs: state kept in
 // localStorage, the system color scheme, and drawn text exposed to the DOM.
 import { openWindow as openBloodWindow } from 'blood-ui-web/window.js'
+import { scrollByTouch } from './touch-scroll.js'
 
 const STATE_KEY = 'state'
 const SETTLE_MS = 100
@@ -64,6 +65,7 @@ export async function openWindow(bytes, width, height, reduced, redraw) {
   const initialState = localStorage.getItem(STATE_KEY)
   if (initialState !== null) loadState(initialState)
   applyScheme()
+  scrollByTouch(document.getElementById('surface'))
 
   darkScheme.addEventListener('change', () => {
     applyScheme()

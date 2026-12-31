@@ -1,0 +1,173 @@
+/// title: Tasks
+namespace artifact
+
+@derive(Eq)
+pub enum Msg {
+    Draft(str)
+    Add
+    Toggle(u64)
+    Delete(u64)
+    Filter(Filter)
+    ClearDone
+    AddSamples
+}
+
+@derive(Copy, Eq)
+enum Filter { All, Open, Done }
+
+struct Task {
+    text: str
+    done: bool
+}
+
+pub struct Model {
+    dark: bool = true
+    draft: str = ""
+    filter: Filter = .All
+    tasks: Vec<Task> = []
+}
+
+@derive(std.Json)
+struct SavedTask {
+    text: str
+    done: bool
+}
+
+@derive(std.Json)
+struct Saved {
+    tasks: Vec<SavedTask> = []
+    filter: str = "all"
+    draft: str = ""
+}
+
+fn filter_name(f: Filter) -> str {
+    match f {
+        Filter.All => "all"
+        Filter.Open => "open"
+        Filter.Done => "done"
+    }
+}
+
+fn filter_from_name(name: str) -> Filter {
+    if name == "open" { .Open }
+    else if name == "done" { .Done }
+    else { .All }
+}
+
+fn filter_button(mut v: ui.View<Msg>, key: str, label: str, selected: bool, theme: ui.tokens.Theme, move msg: Msg) {
+    let kind: ui.kit.ButtonKind = if selected { .Primary } else { .Secondary }
+    ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind }, theme, move msg)
+    let flags: u8 = if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+    v.describe(flags, "")
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let palette = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let page = v.style(ui.Style { bg: .Some(palette.bg), pad: ui.Insets.all(24.0) })
+    let ink = v.style(ui.Style { color: .Some(palette.text) })
+    let muted = v.style(ui.Style { color: .Some(palette.muted) })
+    let input = v.style(ui.Style {
+        bg: .Some(palette.surface)
+        color: .Some(palette.text)
+        border: .Some(palette.border)
+        border_w: 1.0
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 6.0)
+    })
+    let open_count: u64 = 0
+    let done_count: u64 = 0
+    for i in 0..s.tasks.len() {
+        let .Some(task) = s.tasks.get_view(i) else { continue }
+        if task.done { done_count += 1 } else { open_count += 1 }
+    }
+    v.scroll("page", ui.Box { h: .Fill, gap: 12.0, style: page }) { mut v =>
+        v.row("new-task", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.field("new-task-field", "New task", s.draft, ui.FieldSpec { style: input }, { move text => Msg.Draft(text) })
+            ui.kit.button(mut v, "add", "Add", ui.kit.ButtonStyle { kind: .Primary }, theme, .Add)
+        }
+        v.row("filters", ui.Box { gap: 8.0 }) { mut v =>
+            filter_button(mut v, "all", "All", s.filter is .All, theme, .Filter(.All))
+            filter_button(mut v, "open", "Open", s.filter is .Open, theme, .Filter(.Open))
+            filter_button(mut v, "done", "Done", s.filter is .Done, theme, .Filter(.Done))
+        }
+        v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.button(mut v, "clear-done", "Clear done", ui.kit.ButtonStyle { kind: .Secondary }, theme, .ClearDone)
+            ui.kit.button(mut v, "add-samples", "Add 500 samples", ui.kit.ButtonStyle { kind: .Secondary }, theme, .AddSamples)
+        }
+        v.text("counts", "${open_count} open, ${done_count} done", muted)
+        let shown: u64 = 0
+        for i in 0..s.tasks.len() {
+            let .Some(task) = s.tasks.get_view(i) else { continue }
+            let visible = match s.filter {
+                Filter.All => true
+                Filter.Open => !task.done
+                Filter.Done => task.done
+            }
+            if !visible { continue }
+            shown += 1
+            let text = task.text.clone()
+            v.col_ix(i, ui.Box { gap: 2.0 }, { mut v =>
+                ui.kit.switch(mut v, "done", text.clone(), task.done, Msg.Toggle(i), theme)
+                ui.kit.button(mut v, "delete", "Delete ${text}", ui.kit.ButtonStyle { kind: .Danger, size: .Sm }, theme, Msg.Delete(i))
+            })
+        }
+        if shown == 0 {
+            v.text("empty", "Nothing here", ink)
+        }
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        Msg.Draft(text) => s.draft = text
+        Msg.Add => {
+            let text = s.draft.trim()
+            if !text.is_empty() {
+                s.tasks.push(Task { text: text.clone(), done: false })
+                s.draft = ""
+            }
+        }
+        Msg.Toggle(i) => {
+            if i < s.tasks.len() {
+                let slice = s.tasks.slice_mut(i, i + 1)
+                slice[0].done = !slice[0].done
+            }
+        }
+        Msg.Delete(i) => {
+            let _ = s.tasks.try_remove(i)
+        }
+        Msg.Filter(filter) => s.filter = filter
+        Msg.ClearDone => {
+            s.tasks.retain(|task| !task.done)
+        }
+        Msg.AddSamples => {
+            for i in 1..=500u64 {
+                s.tasks.push(Task { text: "Sample ${i}", done: false })
+            }
+        }
+    }
+    move cmds
+}
+
+pub fn save(s: Model) -> str {
+    let tasks = Vec.with_capacity<SavedTask>(s.tasks.len())
+    for i in 0..s.tasks.len() {
+        let .Some(task) = s.tasks.get_view(i) else { continue }
+        tasks.push(SavedTask { text: task.text.clone(), done: task.done })
+    }
+    std.json.encode<Saved>(Saved { tasks, filter: filter_name(s.filter), draft: s.draft.clone() })
+}
+
+pub fn restore(mut s: Model, saved: str) {
+    let state = std.json.decode<Saved>(saved) catch {
+        std.json.Bad => Saved { tasks: [], filter: "all", draft: "" }
+    }
+    s.tasks.clear()
+    for i in 0..state.tasks.len() {
+        let .Some(task) = state.tasks.get_view(i) else { continue }
+        s.tasks.push(Task { text: task.text.clone(), done: task.done })
+    }
+    s.filter = filter_from_name(state.filter)
+    s.draft = state.draft.clone()
+}
