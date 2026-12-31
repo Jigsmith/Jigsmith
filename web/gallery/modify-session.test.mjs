@@ -5031,6 +5031,98 @@ test('an unknown process loss stays held over a delayed HTTP failure', async () 
   h.dispose();
 });
 
+for (const wait of ['prompt', 'ticket']) {
+  for (const outcome of ['done', 'failed', 'stopped']) {
+    test(`an accepted ${outcome} settlement survives session closure during a delayed ${wait} wait`, async () => {
+      const promptGate = deferred();
+      const ticketGate = deferred();
+      let submissionTickets = 0;
+      const h = await harness({ responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+        }),
+        prompt: () => wait === 'prompt' ? promptGate.promise : Promise.reject(new Error('network down')),
+        ticket: call => {
+          const query = new URLSearchParams(call.query);
+          if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+          submissionTickets++;
+          return ticketGate.promise;
+        }
+      } });
+      const pending = h.session.submit(attachedDraft('Accepted in flight', [{
+        file: new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+        name: 'notes.txt', mime_type: 'text/plain', size: 5
+      }]));
+      await h.settle();
+      const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+      assert.ok(id);
+      if (wait === 'ticket') {
+        assert.equal(submissionTickets, 1, 'the failed prompt waits for its reconciliation ticket');
+      }
+
+      h.emit({ type: 'message_end',
+        message: { role: 'user', content: 'Accepted in flight', timestamp: 11 },
+        submission_id: id });
+      h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: id });
+      if (outcome === 'failed') {
+        h.emit({ type: 'extension_error', error: 'attachment processing failed',
+          attachment_failure: 'manifest', submission_id: id });
+      }
+      if (outcome === 'stopped') {
+        await h.page.byId('modify-stop').click();
+        await h.settle();
+      }
+      h.emit({ type: 'agent_settled', submission_id: id });
+      await h.settle();
+      assert.equal(h.finished.length, 1);
+      assert.equal(h.finished[0].outcome, outcome);
+      assert.equal(h.finished[0].complete, true);
+
+      h.emit({ type: 'jigsmith_session_closed' });
+      await h.settle();
+      assert.equal(h.lastRun().sessionId, null);
+
+      if (wait === 'prompt') promptGate.reject(new Error('network down'));
+      else ticketGate.resolve(json(503, { error: 'unavailable' }));
+      await h.settle();
+      const result = await pending;
+      assert.equal(result.kind, 'accepted',
+        'the accepted live settlement wins over the session closure and late failure');
+      assert.equal(h.api.prompts().length, 1, 'the accepted draft is never submitted twice');
+      assert.equal(h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'], id);
+      assert.equal(h.finished.length, 1);
+      h.dispose();
+    });
+  }
+}
+
+test('a foreign settlement does not accept a send refused after session closure', async () => {
+  const promptGate = deferred();
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => promptGate.promise
+  } });
+  const pending = h.session.submit(draft('Busy elsewhere'));
+  await h.settle();
+  h.echo('Another change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.finished[0].complete, false);
+
+  h.emit({ type: 'jigsmith_session_closed' });
+  await h.settle();
+  promptGate.resolve(json(409, { error: 'The agent is already working.' }));
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'rejected', 'the foreign turn did not accept this send');
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
 for (const [label, makeDraft] of [
   ['plain', () => draft('Plain after loss')],
   ['attached', () => attachedDraft('Attached after loss')]

@@ -1403,13 +1403,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // A completed process-loss reconciliation owns the answer, whether it
   // finished while the prompt request or its follow-up ticket was pending.
+  // A finished run only proves acceptance when its own evidence does: a stamped
+  // receipt for an attached send, or our matching echo for an ordinary one.
   function reconciledSubmissionResult(run) {
     if (!run?.finished) return null;
-    if (run.outcome === 'done') return { kind: 'accepted' };
     if (run.outcome === 'unknown') {
       return { kind: 'held', message: UNCERTAIN_STATUS, review: true };
     }
-    return null;
+    if (!TERMINAL_SUBMISSION_STATUSES.has(run.outcome)) return null;
+    const accepted = run.submissionId
+      ? run.submissionPositive
+      : run.echoMatched && !run.external;
+    return accepted ? { kind: 'accepted' } : null;
   }
 
   async function sendPrompt(run, entry) {
@@ -1868,6 +1873,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.finished = true;
     if (admitted === run) admitted = null;
     const outcome = run.outcome || (run.stopRequested ? 'stopped' : run.failure ? 'failed' : 'done');
+    run.outcome = outcome;
     const complete = run.complete && run.echoMatched && !run.external;
     const result = {
       draftId: run.draftId,
