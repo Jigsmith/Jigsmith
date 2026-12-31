@@ -547,6 +547,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   const savedThemes = new Set();        // theme interaction requests already announced
   const listeners = [];
 
+  // An async answer belongs to the session and live stream it was asked for.
+  // A resumed conversation keeps its session id across a replacement process,
+  // so both the id and the stream must still match before applying its answer.
+  function currentSessionStream(session, stream) {
+    return !disposed && !leaving && sessionId === session && streamId === stream;
+  }
+
   const preparation = createSessionPreparation({
     async start() {
       const response = await requestSession({ artifact_id: artifact });
@@ -1304,17 +1311,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   async function fetchSubmissionTicket(run) {
     if (!run?.submissionId || !run.sessionId) return null;
+    const session = run.sessionId;
+    const stream = run.streamId || streamId || null;
     const query = new URLSearchParams({
-      stream_id: run.streamId || streamId || '',
+      stream_id: stream || '',
       since: String(lastSequence),
       submission_id: run.submissionId,
       artifact_id: artifact
     });
-    const request = boundedRequest(sessionPath(run.sessionId) + '/ticket?' + query,
+    const request = boundedRequest(sessionPath(session) + '/ticket?' + query,
       { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
         readBody: response => !!response?.ok || response?.status === 409 });
     const { response, data } = await request.promise;
-    if (disposed || leaving || sessionId !== run.sessionId) return null;
+    if (!currentSessionStream(session, stream)) return null;
     if (response?.status === 409 && data?.process_lost === true) {
       return { processLost: true, durable: data.durable === true };
     }
@@ -1419,6 +1428,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   async function sendPrompt(run, entry) {
     run.streamId = streamId;
+    const sentSession = run.sessionId;
+    const sentStream = run.streamId;
     if (!entry.retryOfUncertain) entry.multipart = usesMultipart(entry);
     if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
     // The session that just opened may have brought the attachment set (or
@@ -1435,7 +1446,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // to say: the prompt names what the person meant, below.
     await privacyWrite;
     if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
-    if (admitted !== run || sessionId !== run.sessionId) {
+    if (admitted !== run || !currentSessionStream(sentSession, sentStream)) {
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
@@ -1493,7 +1504,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const response = promptResult.response;
     const failure = promptResult.data || {};
     const uncertain = !response;
-    if (disposed || leaving || sessionId !== run.sessionId) {
+    const ordinaryRefusal = !run.submissionId && Boolean(response) && !response.ok;
+    if (!currentSessionStream(sentSession, sentStream)) {
+      // An explicit refusal still belongs to this send even after a same-prefix
+      // foreign echo settled and the process closed.
+      if (ordinaryRefusal) {
+        return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+      }
       // Process-loss recovery may already have completed this send. Its durable
       // outcome is authoritative over a late HTTP failure.
       return reconciledSubmissionResult(run)
@@ -1522,6 +1539,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           const refreshed = await refreshSubmissionStatus(run);
           const reconciled = reconciledSubmissionResult(run);
           run.releaseDeferred = false;
+          if (!currentSessionStream(sentSession, sentStream)) {
+            return reconciled || rejectedSwitch(PAGE_CLOSING);
+          }
           if (reconciled) {
             if (reconciled.kind === 'accepted') releaseAcceptedSubmission(entry.submissionId);
             return reconciled;
@@ -1581,7 +1601,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const refreshed = await refreshSubmissionStatus(run);
       const reconciled = reconciledSubmissionResult(run);
       if (reconciled) return reconciled;
-      if (disposed || leaving || sessionId !== run.sessionId) {
+      if (!currentSessionStream(sentSession, sentStream)) {
         return rejectedSwitch(PAGE_CLOSING);
       }
       if (slotWaitsForRun(entry, run) && !slot.held) holdQueuedSlot(HELD_STATUS);
@@ -1637,7 +1657,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (admitted === run && phase === 'sending') setPhase('working');
       return { kind: 'accepted' };
     }
-    if (admitted !== run) return { kind: 'held', message: UNCERTAIN_STATUS };
+    if (admitted !== run) {
+      if (ordinaryRefusal) {
+        return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+      }
+      return { kind: 'held', message: UNCERTAIN_STATUS };
+    }
     if (uncertain) {
       // Never retried automatically: the request may have landed, and the
       // stream may yet deliver its turn.
@@ -1716,7 +1741,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // prompt: the address names it, and a reload comes back to it rather than
     // closing it and the choice with it.
     if (!observing) rememberSession(id);
-    const current = () => !disposed && epoch === privacyEpoch && sessionId === id && streamId === stream;
+    const current = () => epoch === privacyEpoch && currentSessionStream(id, stream);
     let { answer, refused } = await askPrivacy(id, stream,
       { method: 'PUT', body: JSON.stringify({ private_state: enabled }) });
     // No answer at all: the change may have landed even so. Ask what holds
@@ -1752,8 +1777,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   async function resolvePrivacyDoubt() {
     if (!sessionId) return;
     const write = privacyWrite;
-    const { answer } = await askPrivacy(sessionId, streamId, { method: 'GET' });
-    if (answer && !disposed && privacyWrite === write) privacy.settle(answer.private_state, answer.privacy_revision);
+    const session = sessionId;
+    const stream = streamId;
+    const { answer } = await askPrivacy(session, stream, { method: 'GET' });
+    if (answer && currentSessionStream(session, stream) && privacyWrite === write) {
+      privacy.settle(answer.private_state, answer.privacy_revision);
+    }
   }
 
   // One request about this conversation's privacy. It names the process as
@@ -2074,14 +2103,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       retryTimer = null;
       if (!sessionId) return;
       const watching = sessionId;
+      const watchingStream = streamId;
       const submissionId = liveSubmissionId();
       const request = boundedRequest(sessionPath(watching) + '/ticket' + ticketQuery(submissionId),
         { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
           readBody: response => !!response?.ok || response?.status === 409 || response?.status === 404 });
       ticketController = request;
       const { response, data } = await request.promise;
-      if (ticketController !== request || sessionId !== watching) return;
+      if (ticketController !== request) return;
       ticketController = null;
+      if (!currentSessionStream(watching, watchingStream)) return;
       if (!response || !response.ok) {
         // A matching paused waiter outlives its reaped process. Keep the
         // conversation (and any attached submission id) so the answer can
@@ -2385,7 +2416,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
         readBody: response => !!response?.ok || response?.status === 409 });
     const { response, data } = await request.promise;
-    if (disposed || leaving) return null;
+    if (!currentSessionStream(session, stream)) return null;
     if (response?.status === 409 && data?.process_lost === true) {
       return { processLost: true, durable: data.durable === true };
     }
@@ -2459,11 +2490,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       closeEvents();
       void lookupLostSubmission(ended, endedStream, target).then(result => {
         if (droppingSession === ended) droppingSession = null;
-        if (sessionId !== ended) return;
+        if (!currentSessionStream(ended, endedStream)) return;
         finishDropSession(reason, { submissionId: target, durable: result?.durable === true });
       }).catch(() => {
         if (droppingSession === ended) droppingSession = null;
-        if (sessionId === ended) finishDropSession(reason, { submissionId: target, durable: false });
+        if (currentSessionStream(ended, endedStream)) {
+          finishDropSession(reason, { submissionId: target, durable: false });
+        }
       });
       return;
     }
@@ -2989,7 +3022,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   async function restartTurn(run, { requestId, questions, responseBody }) {
-    const current = () => admitted === run && !run.stopRequested && !admissionRefusal();
+    const process = streamId;
+    const current = () => admitted === run && !run.stopRequested && !admissionRefusal() && streamId === process;
     const fileReview = questionHasAttachments(run);
     const unavailableIDs = unavailableAttachmentIDs(activeAttachments);
     // The composer removed accepted marks from the pen. The immutable

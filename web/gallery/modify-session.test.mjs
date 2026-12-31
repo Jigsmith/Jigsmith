@@ -6591,3 +6591,148 @@ test('a fresh attached send holds when a failed toggle leaves the intended priva
   assert.equal(h.api.promptBodies()[0].expect_private_state, true);
   h.dispose();
 });
+
+// --- R17 regressions (Exh-b81t) ---------------------------------------------
+
+test('a delayed ticket from a replaced stream cannot rewind the new stream attachments', async () => {
+  const ticketGate = deferred();
+  let creates = 0;
+  const oldAttachment = { id: 'att-old', name: 'old.txt', mime_type: 'text/plain', size: 3 };
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-2', stream_id: 'stream-2',
+          prepared: true, running: false, attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return ticketGate.promise;
+      if (query.get('stream_id') === 'stream-2') {
+        return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-2', prepared: true,
+          running: false, attachments: [], attachment_revision: 0 });
+      }
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Upload revision'))
+    .then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.ok(id);
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Upload revision' }], timestamp: 1,
+      attachments: [oldAttachment], attachment_revision: 1 },
+    submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.attachmentStates.at(-1).revision, 1);
+
+  h.emit({ type: 'jigsmith_session_closed' });
+  await h.settle();
+  const resumed = await h.session.resume({
+    conversationId: 'session-1', historyMessages: historyBox(['Earlier words'])
+  });
+  assert.equal(resumed.kind, 'continued', resumed.message);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 0 });
+
+  ticketGate.resolve(json(201, {
+    sse_ticket: 'ticket-old', stream_id: 'stream-1', running: false, stream_sequence: 2,
+    attachments: [oldAttachment], attachment_revision: 1,
+    submission: { id, status: 'done', sequence: 2 }
+  }));
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'accepted', 'the old settled admission still returns its outcome');
+  assert.equal(settled.kind, 'accepted');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 0 }, 'the replacement stream keeps its selection');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a delayed old-stream prompt response cannot mutate a replacement stream', async () => {
+  const promptGate = deferred();
+  let creates = 0;
+  const lateAttachment = { id: 'att-late', name: 'late.txt', mime_type: 'text/plain', size: 4 };
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-2', stream_id: 'stream-2',
+          prepared: true, running: false, attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => promptGate.promise,
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('stream_id') === 'stream-2') {
+        return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-2', prepared: true,
+          running: false, attachments: [], attachment_revision: 0 });
+      }
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  const pending = h.session.submit(attachedDraft('Settled on the old stream'));
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.ok(id);
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Settled on the old stream' }], timestamp: 1 },
+    submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.finished[0].outcome, 'done');
+
+  h.emit({ type: 'jigsmith_session_closed' });
+  await h.settle();
+  assert.equal((await h.session.resume({
+    conversationId: 'session-1', historyMessages: historyBox(['Earlier words'])
+  })).kind, 'continued');
+  promptGate.resolve(json(409, {
+    error: 'Not accepted', attachments: [lateAttachment], attachment_revision: 1
+  }, { 'X-Jigsmith-Submission-Status': 'refused' }));
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'accepted', 'the settled old admission keeps its outcome');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 0 }, 'the late failure cannot change the replacement selection');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+for (const foreignEcho of ['Change', 'Change the title']) {
+  for (const closed of [false, true]) {
+    test(`an explicit ordinary refusal survives ${foreignEcho === 'Change' ? 'a same' : 'a same-prefix'} foreign echo${closed ? ' and closure' : ''}`, async () => {
+      const promptGate = deferred();
+      const h = await harness({ responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+        }),
+        prompt: () => promptGate.promise
+      } });
+      const pending = h.session.submit(draft('Change'));
+      await h.settle();
+      h.echo(foreignEcho);
+      h.emit({ type: 'agent_settled' });
+      await h.settle();
+      if (closed) {
+        h.emit({ type: 'jigsmith_session_closed' });
+        await h.settle();
+      }
+      promptGate.resolve(json(409, { error: 'The agent is already working.' }));
+      await h.settle();
+      const result = await pending;
+      assert.equal(result.kind, 'rejected');
+      assert.equal(result.message, 'The agent is already working.');
+      assert.equal(h.api.prompts().length, 1);
+      h.dispose();
+    });
+  }
+}
