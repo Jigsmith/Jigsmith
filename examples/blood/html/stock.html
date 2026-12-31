@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse Stock</title>
+  <style>
+    :root {
+      --bg-top: #f4f7fb;
+      --bg-bottom: #dfe6ef;
+      --card: #ffffff;
+      --ink: #1e2937;
+      --muted: #5d6b7c;
+      --line: #d8e0ea;
+      --red: #c33a3a;
+      --red-soft: #fdecec;
+      --blue: #2c62b8;
+      --blue-soft: #eaf1fc;
+      --gold: #a9790a;
+      --gold-soft: #fdf4dc;
+      --restock: #475569;
+      --radius: 18px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: clamp(10px, 3vw, 24px);
+      background: radial-gradient(circle at 50% 0%, var(--bg-top), var(--bg-bottom) 80%);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.35;
+    }
+
+    .card {
+      width: min(100%, 30rem);
+      padding: clamp(14px, 4vw, 24px);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 16px 36px rgba(30, 41, 55, 0.14);
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(1.2rem, 4.5vw, 1.5rem);
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      text-align: center;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0;
+    }
+
+    .stat {
+      margin: 0;
+      padding: 9px 4px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      font-size: clamp(0.82rem, 3.2vw, 0.95rem);
+      font-variant-numeric: tabular-nums;
+      font-weight: 650;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    #red {
+      grid-column: span 2;
+    }
+
+    #blue {
+      grid-column: span 2;
+    }
+
+    #gold {
+      grid-column: span 2;
+    }
+
+    #total {
+      grid-column: span 3;
+      background: #e8eef7;
+      border-color: #cfdaea;
+    }
+
+    #low {
+      grid-column: span 3;
+      background: #fdf1e3;
+      border-color: #f3d6b3;
+      color: #8a4a0c;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    button {
+      min-height: 44px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font: inherit;
+      font-size: clamp(0.86rem, 3vw, 0.98rem);
+      font-weight: 650;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px) scale(0.99);
+    }
+
+    button:focus-visible {
+      outline: 2px solid #2c62b8;
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .ship-red {
+      background: var(--red-soft);
+      border-color: #e9b7b7;
+      color: var(--red);
+    }
+
+    .ship-red:hover:not(:disabled) {
+      background: #fbdcdc;
+      border-color: #d98c8c;
+    }
+
+    .ship-blue {
+      background: var(--blue-soft);
+      border-color: #b6cef1;
+      color: var(--blue);
+    }
+
+    .ship-blue:hover:not(:disabled) {
+      background: #dbe8fb;
+      border-color: #8fb0e4;
+    }
+
+    .ship-gold {
+      background: var(--gold-soft);
+      border-color: #ecd28d;
+      color: var(--gold);
+    }
+
+    .ship-gold:hover:not(:disabled) {
+      background: #fae9be;
+      border-color: #dcb85a;
+    }
+
+    #restock {
+      grid-column: 1 / -1;
+      background: var(--restock);
+      color: #f8fafc;
+    }
+
+    #restock:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Warehouse</h1>
+    <div class="stats" aria-live="polite">
+      <p class="stat" id="red">Red 8</p>
+      <p class="stat" id="blue">Blue 5</p>
+      <p class="stat" id="gold">Gold 2</p>
+      <p class="stat" id="total">Total 15</p>
+      <p class="stat" id="low">Low 1</p>
+    </div>
+    <div class="controls">
+      <button type="button" class="ship-red" id="ship-red">Ship red</button>
+      <button type="button" class="ship-blue" id="ship-blue">Ship blue</button>
+      <button type="button" class="ship-gold" id="ship-gold">Ship gold</button>
+      <button type="button" id="restock">Restock</button>
+    </div>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+      const DEFAULTS = { red: 8, blue: 5, gold: 2 };
+      const LOW_THRESHOLD = 2;
+      const stock = { ...DEFAULTS };
+      const lines = {
+        red: document.getElementById("red"),
+        blue: document.getElementById("blue"),
+        gold: document.getElementById("gold"),
+        total: document.getElementById("total"),
+        low: document.getElementById("low"),
+      };
+      const ships = {
+        red: document.getElementById("ship-red"),
+        blue: document.getElementById("ship-blue"),
+        gold: document.getElementById("ship-gold"),
+      };
+
+      const render = () => {
+        const values = Object.values(stock);
+        const total = values.reduce((sum, n) => sum + n, 0);
+        const low = values.filter((n) => n <= LOW_THRESHOLD).length;
+        lines.red.textContent = `Red ${stock.red}`;
+        lines.blue.textContent = `Blue ${stock.blue}`;
+        lines.gold.textContent = `Gold ${stock.gold}`;
+        lines.total.textContent = `Total ${total}`;
+        lines.low.textContent = `Low ${low}`;
+        ships.red.disabled = stock.red === 0;
+        ships.blue.disabled = stock.blue === 0;
+        ships.gold.disabled = stock.gold === 0;
+      };
+
+      const ship = (item) => {
+        if (stock[item] > 0) {
+          stock[item] -= 1;
+        }
+        render();
+      };
+
+      const restock = () => {
+        Object.assign(stock, DEFAULTS);
+        render();
+      };
+
+      ships.red.addEventListener("click", () => ship("red"));
+      ships.blue.addEventListener("click", () => ship("blue"));
+      ships.gold.addEventListener("click", () => ship("gold"));
+      document.getElementById("restock").addEventListener("click", restock);
+
+      render();
+    })();
+  </script>
+</body>
+</html>

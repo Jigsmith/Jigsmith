@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arithmetic Quiz</title>
+  <style>
+    :root {
+      --bg-top: #eef4ff;
+      --bg-bottom: #dbe6f7;
+      --card: #ffffff;
+      --ink: #17233b;
+      --muted: #5d6d89;
+      --line: #d6e0f0;
+      --stage: #f2f6ff;
+      --accent: #3457c4;
+      --accent-hover: #2947a8;
+      --accent-ink: #ffffff;
+      --radius: 18px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: clamp(10px, 3vw, 20px);
+      background: radial-gradient(circle at 50% 0%, var(--bg-top), var(--bg-bottom) 80%);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.35;
+    }
+
+    .card {
+      width: min(100%, 24rem);
+      padding: clamp(14px, 4vw, 22px);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 16px 36px rgba(34, 55, 100, 0.16);
+    }
+
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(0.8rem, 3.4vw, 0.95rem);
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .score {
+      margin: 0;
+      font-size: clamp(0.95rem, 4vw, 1.08rem);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .stage {
+      display: grid;
+      place-items: center;
+      margin: 14px 0;
+      padding: clamp(16px, 5vw, 24px) 10px;
+      background: var(--stage);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .stage.is-done {
+      background: #e9f7ee;
+      border-color: #bfe4cb;
+    }
+
+    .question {
+      margin: 0;
+      font-size: clamp(1.9rem, 10vw, 2.5rem);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .options {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    button {
+      min-height: 46px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font: inherit;
+      font-size: 1.05rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .option {
+      background: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: 0 4px 10px rgba(52, 87, 196, 0.24);
+    }
+
+    .option:hover:enabled {
+      background: var(--accent-hover);
+    }
+
+    .option:disabled {
+      background: #e4e9f4;
+      color: #94a2bc;
+      box-shadow: none;
+      cursor: default;
+    }
+
+    .restart {
+      width: 100%;
+      margin-top: 10px;
+      min-height: 40px;
+      background: transparent;
+      border-color: #c9d5e9;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .restart:hover {
+      background: #f1f5fc;
+      color: var(--ink);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header>
+      <h1>Arithmetic Quiz</h1>
+      <p class="score" id="score" aria-live="polite">Score 0</p>
+    </header>
+    <div class="stage" id="stage" aria-live="polite">
+      <p class="question" id="question">2 + 3</p>
+    </div>
+    <div class="options">
+      <button type="button" class="option" data-value="4">4</button>
+      <button type="button" class="option" data-value="5">5</button>
+      <button type="button" class="option" data-value="6">6</button>
+    </div>
+    <button type="button" class="restart" id="restart">Restart</button>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+      const QUESTIONS = [
+        { prompt: "2 + 3", answer: 5 },
+        { prompt: "4 + 2", answer: 6 },
+        { prompt: "9 - 5", answer: 4 },
+      ];
+      const questionLine = document.getElementById("question");
+      const scoreLine = document.getElementById("score");
+      const stage = document.getElementById("stage");
+      const optionButtons = Array.from(document.querySelectorAll(".option"));
+      const restartButton = document.getElementById("restart");
+      let index = 0;
+      let score = 0;
+      const isDone = () => index >= QUESTIONS.length;
+      const render = () => {
+        const done = isDone();
+        questionLine.textContent = done ? "Done" : QUESTIONS[index].prompt;
+        scoreLine.textContent = `Score ${score}`;
+        stage.classList.toggle("is-done", done);
+        optionButtons.forEach((button) => {
+          button.disabled = done;
+        });
+      };
+      const answer = (value) => {
+        if (isDone()) {
+          return;
+        }
+        if (value === QUESTIONS[index].answer) {
+          score += 1;
+        }
+        index += 1;
+        render();
+      };
+      optionButtons.forEach((button) => {
+        button.addEventListener("click", () => answer(Number(button.dataset.value)));
+      });
+      restartButton.addEventListener("click", () => {
+        index = 0;
+        score = 0;
+        render();
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
