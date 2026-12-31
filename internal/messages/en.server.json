@@ -1522,9 +1522,17 @@
     "message": "Could not check the scheduled refresh limit.",
     "description": "Status of a scheduled refresh: the account's allowance could not be checked."
   },
+  "server.api.searchgallery.createFirstArtifact": {
+    "message": "Create your first artifact",
+    "description": "Button in the empty library that opens the page for adding a tool."
+  },
   "server.api.searchgallery.title": {
     "message": "Search",
     "description": "Heading of the Search tab of the library."
+  },
+  "server.api.searchgallery.welcome": {
+    "message": "Welcome to Jigsmith",
+    "description": "Heading shown in an empty library. 'Jigsmith' is the product name."
   },
   "server.api.sharelink.openSharedArtifact": {
     "message": "Open shared artifact",
@@ -1625,6 +1633,10 @@
   "server.api.sourceedits.glanceRequired": {
     "message": "Save a complete HTML document before editing the glance.",
     "description": "API error when a client tries to edit the glance before creating it."
+  },
+  "server.api.starters.buildWithAI": {
+    "message": "Build your first artifact with AI",
+    "description": "Button below the welcome cards that opens the AI builder."
   },
   "server.api.starters.checklist": {
     "message": "Checklist",

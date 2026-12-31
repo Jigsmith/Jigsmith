@@ -142,9 +142,9 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 		_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 844, DeviceScaleFactor: 1, Mobile: width < 768})
 		require.NoError(t, err)
 		for _, state := range []struct{ path, heading, hint, action string }{
-			{"/", "Build your first artifact", "", "/new"},
+			{"/", "Welcome to Jigsmith", "", "/new"},
 			{"/shared", "Nothing shared yet", "Share an artifact or ask someone to share one with you.", "/search"},
-			{"/search", "Build your first artifact", "", "/new"},
+			{"/search", "Welcome to Jigsmith", "", "/new"},
 			{"/search?q=missing", "No artifacts match your search.", "Search for a different title, keyword, or tag.", "/search"},
 			{"/search?tag=Empty", "No artifacts match your filters.", "", "/search"},
 		} {

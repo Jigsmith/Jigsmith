@@ -111,19 +111,42 @@ main{padding:var(--page-top) var(--page-gutter)}
 .empty a:hover{color:var(--color-link-hover)}
 
 .gallery-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:56px 20px;background:var(--color-panel);border:1px dashed var(--color-card-border);border-radius:var(--radius-lg)}
-.gallery-empty.gallery-welcome{padding:clamp(24px,8vh,88px) 0 24px;background:none;border:0}
-.gallery-welcome h2.empty{font:600 clamp(1.625rem,3vw,2.25rem)/1.2 var(--font-display);color:var(--color-ink);text-wrap:balance}
-.gallery-welcome p.empty-hint{max-width:48ch;font-size:1rem;color:var(--color-ink-mid)}
-.gallery-welcome .btn{margin-top:8px}
-.gallery-welcome h3{font-size:.9375rem;font-weight:500;margin-top:24px;color:var(--color-ink-mid)}
-.gallery-welcome .starters{max-width:530px}
-.gallery-welcome .browse-library{display:flex;align-items:center;min-height:44px;font-size:.875rem;color:var(--color-link);text-underline-offset:3px}
+/* The welcome illustration is a hand of playable examples. The front card
+ * covers just the edges of its neighbours, leaving all three titles clear. */
+.gallery-empty.gallery-welcome{padding:clamp(48px,10vh,108px) 0 36px;background:none;border:0}
+.gallery-welcome h2.empty{font:600 1.375rem/1.35 var(--font-display);color:var(--color-ink);text-wrap:balance}
+.gallery-welcome .btn{gap:8px;max-width:100%;overflow-wrap:anywhere}
+.gallery-welcome .btn i{font-size:1.125rem}
+.welcome-deck{position:relative;max-width:372px;width:92%;row-gap:8px;margin-bottom:24px}
+.welcome-deck::before{content:"";position:absolute;inset:8% -4% -8%;border-radius:50%;background:radial-gradient(ellipse,var(--color-accent-tint-strong),transparent 72%);z-index:-1}
+.welcome-deck .starter-face{min-height:160px;margin:24px -6px 0;box-shadow:var(--shadow-panel)}
+.welcome-deck [value=checklist]{--tilt:-12deg;--deal:80%}
+.welcome-deck [value=expenses]{--tilt:12deg;--deal:-80%}
+.welcome-deck [value=checklist] .starter-face{padding-right:16px}
+.welcome-deck [value=expenses] .starter-face{padding-left:16px}
+.welcome-deck [value=timer]{z-index:1}
+.welcome-deck [value=timer] .starter-face{margin:0 -6px 8px;background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
+@media(prefers-reduced-motion:no-preference){
+  .welcome-deck .starter-face{animation:deal-starter .75s cubic-bezier(.22,1,.36,1) .12s backwards}
+  .welcome-deck [value=timer] .starter-face{animation-delay:0s}
+  .welcome-deck [value=expenses] .starter-face{animation-delay:.21s}
+  @keyframes deal-starter{
+    from{opacity:0;translate:var(--deal,0) 12px;rotate:0deg;scale:.94}
+    28%{opacity:1}
+  }
+}
+@media(max-width:440px){
+  .welcome-deck{margin-bottom:18px}
+  .welcome-deck .starter{font-size:.875rem}
+  .welcome-deck .starter-face{min-height:134px;margin:18px -3px 0;gap:6px}
+  .welcome-deck .starter-art{font-size:clamp(11px,3.6vw,15px)}
+  .welcome-deck [value=timer] .starter-face{margin-inline:-3px}
+}
 /* Keep shared artifacts within reach even when the viewer owns none. */
 .gallery-welcome.with-shared{padding:12px 0 20px;flex-flow:row wrap;justify-content:center;border-bottom:1px solid var(--color-card-border);border-radius:0}
-.gallery-welcome.with-shared h2{font-size:1.25rem}
-.gallery-welcome.with-shared .btn{margin-top:0}
-.with-shared .starters{max-width:390px;gap:8px}
-.with-shared .starter{min-height:44px;padding:8px 4px;justify-content:center;font-size:.875rem}
+.gallery-welcome.with-shared h2{font-size:1.125rem}
+.with-shared .starters{max-width:370px;gap:8px}
+.with-shared .starter-face{padding:8px 4px;font-size:.875rem;box-shadow:var(--shadow-raised)}
 .with-shared .starter-art{display:none}
 .gallery-empty>i{display:grid;place-items:center;width:52px;height:52px;border-radius:var(--radius-lg);background:var(--color-accent-tint);color:var(--color-accent);font-size:1.625rem}
 .gallery-empty .empty{margin:0;padding:0;font-size:1rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft);overflow-wrap:anywhere}
@@ -133,7 +156,7 @@ main{padding:var(--page-top) var(--page-gutter)}
 @media(max-width:767px){
   .grid{gap:12px}
   .gallery-empty{padding:40px 16px}
-  .gallery-welcome:not(.with-shared){padding:24px 0}
+  .gallery-welcome:not(.with-shared){padding:clamp(36px,10vh,88px) 0 24px}
 }
 .card-by{display:flex;align-items:center;gap:6px;padding:0 8px 7px;font-size:0.75rem;color:var(--color-muted);min-width:0}
 .card-owner-initial{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:18px;height:18px;border-radius:50%;background:var(--color-subtle);color:var(--color-ink-mid);font-size:0.625rem}

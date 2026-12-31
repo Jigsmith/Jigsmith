@@ -260,8 +260,8 @@ func TestGalleryEmptyStateLinksToNewPage(t *testing.T) {
 	r.cfg.Agent = &agent.Manager{}
 	for _, path := range []string{"/", "/search", "/partials/gallery-grid", "/partials/gallery-grid/search"} {
 		page := getPage(t, r, path)
-		assert.Contains(t, page, "Build your first artifact")
-		assert.Contains(t, page, `href="/new"><i class="ph ph-sparkle" aria-hidden="true"></i>Build with AI`)
+		assert.Contains(t, page, "Welcome to Jigsmith")
+		assert.Contains(t, page, `href="/new"><i class="ph ph-sparkle" aria-hidden="true"></i>Build your first artifact with AI`)
 		assert.Contains(t, page, `action="/new" method="get"`)
 		for _, key := range []string{"checklist", "timer", "expenses"} {
 			assert.Contains(t, page, `name="template" value="`+key+`"`)

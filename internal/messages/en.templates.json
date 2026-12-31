@@ -3331,29 +3331,13 @@
     "message": "Amount",
     "description": "Amount field for a purchase in the expense log."
   },
-  "templates.starters.browse": {
-    "message": "Browse the library",
-    "description": "Link from Starred to Search, which also includes artifacts shared with this person."
-  },
-  "templates.starters.choose": {
-    "message": "Or start with a template",
-    "description": "Heading above buttons for starter artifacts in the library."
-  },
-  "templates.starters.heading": {
-    "message": "Build your first artifact",
-    "description": "Invitation on Starred and Search when the viewer owns no artifacts."
-  },
-  "templates.starters.invitation": {
-    "message": "Describe a small app you’d like to use. AI will build it, and you can ask for changes as you go.",
-    "description": "Introduction to creating a first artifact from the library."
-  },
   "templates.starters.item": {
     "message": "Purchase",
     "description": "Name field for a purchase in the expense log."
   },
   "templates.starters.label": {
     "message": "Start with a template",
-    "description": "Heading for optional starter choices on the creation form."
+    "description": "Label for the template choices in the gallery and the creation form."
   },
   "templates.starters.offline": {
     "message": "Use a ready-made artifact without AI.",
@@ -3400,12 +3384,12 @@
     "description": "Compact tab for building an artifact with AI."
   },
   "templates.new.agentNote": {
-    "message": "Describe your idea or adapt a template.",
+    "message": "Describe what you’d like to make.",
     "description": "Help below the AI creation method."
   },
   "templates.new.agentWide": {
     "message": "Build with AI",
-    "description": "Primary action in the library and creation method on large screens."
+    "description": "Primary creation method on large screens."
   },
   "templates.new.creationMethod": {
     "message": "Ways to add an artifact",

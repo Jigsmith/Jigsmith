@@ -267,16 +267,39 @@ func TestArtifactStartersBrowser(t *testing.T) {
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
-	for _, width := range []int64{390, 1280} {
+	for _, width := range []int64{320, 390, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b := newModalBrowser(t, width)
 			if width == 390 {
 				_, err := chromedp.Call(b.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}})
 				require.NoError(t, err)
 			}
+			if width == 320 {
+				_, err := chromedp.Call(b.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: "reduce"}}})
+				require.NoError(t, err)
+			}
 			b.run(chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(".gallery-welcome .starter")), chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise))
-			b.check(`document.querySelectorAll('.gallery-welcome button[name=template]').length === 3 && document.documentElement.scrollWidth <= innerWidth`)
+			if width == 320 {
+				b.check(`document.querySelector('.starter-face') && getComputedStyle(document.querySelector('.starter-face')).animationName === 'none'`)
+			}
+			b.wait(`document.querySelector('.welcome-deck').getAnimations({subtree:true}).length === 0`)
+			// The fanned cards overlap at their edges. Every illustration and
+			// title must still be an unambiguous target for its own button.
+			const canPickCards = `(() => {
+				const buttons = [...document.querySelectorAll('.gallery-welcome button[name=template]')];
+				return document.documentElement.scrollWidth <= innerWidth && buttons.length === 3 &&
+					buttons.every(button => ['.starter-art', '.starter-title'].every(selector => {
+						const r = button.querySelector(selector).getBoundingClientRect();
+						return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === button;
+					}));
+			})()`
+			b.check(canPickCards)
 			b.capture("welcome", width)
+			if width == 320 {
+				b.eval(`document.documentElement.style.fontSize = '200%'`)
+				b.check(canPickCards)
+				b.capture("welcome-large-text", width)
+			}
 			b.run(chromedp.Focus(chromedp.CSS(`button[value=timer]`)))
 			_, err := chromedp.RunResponse(b.ctx, chromedp.KeyEvent(kb.Enter))
 			require.NoError(t, err)

@@ -1,15 +1,17 @@
 {{/* Both the library links and the builder choices use the same miniatures. */}}
 {{define "starterFace"}}
+<span class="starter-face">
   <span class="starter-art starter-{{.Key}}" aria-hidden="true">
     {{if eq .Key "checklist"}}
     <span class="starter-tasks"><i class="ph ph-check-circle"></i><span></span><i class="ph ph-check-circle"></i><span></span><i class="ph ph-circle"></i><span></span></span>
     {{else if eq .Key "timer"}}
-    <i class="ph ph-timer"></i>
+    <i class="ph ph-timer"></i><span class="starter-progress"></span>
     {{else}}
     <span class="starter-bars"><span></span><span></span><span></span><span></span><span></span></span>
     {{end}}
   </span>
-  <span>{{.Title}}</span>
+  <span class="starter-title">{{.Title}}</span>
+</span>
 {{end}}
 
 {{define "starterPicker"}}

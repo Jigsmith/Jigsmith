@@ -7,30 +7,34 @@
  * to its own page (av-qo0j); the library sheet keeps search, grid and tags. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
-main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
+main{padding:var(--page-top) var(--page-gutter);max-width:880px;margin:0 auto}
 
 .lede h2{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em}
 
-/* Give the builder the first and widest position. Imports remain one tap away. */
-.routes{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;margin:20px 0}
-.route{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 12px;padding:14px 16px;min-width:0;min-height:44px;border:1px solid var(--color-card-border);border-radius:var(--radius-md);background:transparent;color:var(--color-ink);font:inherit;text-align:left;cursor:pointer}
+/* The selected method sits on the same paper as the draft. */
+.routes{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px;margin:20px 0 0}
+.route{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;align-items:center;gap:4px 10px;padding:14px;min-width:0;min-height:44px;border:none;border-radius:var(--radius-lg) var(--radius-lg) 0 0;background:none;color:var(--color-ink-mid);font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 .route-label-compact,.route-description{display:none}
-.route:focus-visible{outline:2px solid var(--color-ink);outline-offset:4px}
-.route:hover{border-color:var(--color-accent)}
-.route.is-selected{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-on-accent)}
+.route:focus-visible{outline:2px solid var(--color-ink);outline-offset:2px}
+.route:hover{background:var(--color-hover-fill)}
+.route.is-selected{background:var(--color-panel);color:var(--color-accent)}
 .route-icon{grid-row:span 2;display:flex;font-size:1.375rem}
+.route[data-mode=agent] .route-icon{font-size:1.75rem}
 .route b{font-size:.9375rem;font-weight:600}
-.route-note{font-size:.8125rem;line-height:1.45;color:var(--color-muted)}
-.route.is-selected .route-note{color:inherit}
-.starter-picker{margin-bottom:20px}
-.starter-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-top:-12px;overflow-wrap:anywhere}
+.route-note{text-wrap:balance;font-size:.8125rem;line-height:1.45;color:var(--color-muted)}
+.starter-picker{margin:0 auto 24px;max-width:436px}
+.starter-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:-12px 0 8px;overflow-wrap:anywhere}
 .starter-heading .ingest-label{margin:0}
+.starter-heading:not(:has(.own-idea:not([hidden]))){justify-content:center}
 .own-idea{min-height:44px;border:0;background:none;color:var(--color-link);font:500 .875rem var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.starter-picker .starter{flex-direction:row;justify-content:center;gap:10px;padding:10px 6px;font-size:.875rem}
-.starter-picker .starter[aria-pressed=false]:not(:hover){box-shadow:none}
-.starter-picker .starter-art{width:50px;height:40px;font-size:9px}
+.starter-picker .starters{gap:clamp(8px,2vw,18px)}
+.starter-picker .starter:first-child{--tilt:-5deg}
+.starter-picker .starter:last-child{--tilt:5deg}
+.starter-picker .starter-face{gap:8px;padding:12px 4px;font-size:.875rem}
+.starter-picker .starter-art{font-size:11px}
 @media(max-width:767px){
-  .starter-picker .starter{flex-direction:column;gap:6px;padding:8px 3px}
+  .starter-picker .starter-face{gap:6px;padding:8px 2px}
+  .starter-picker .starter-art{font-size:9px}
   .route{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px 6px}
 }
 
@@ -40,7 +44,9 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
  * and the ingest form. They ask for unlike things, so they are separate
  * elements rather than one panel with more fields toggled inside it — and the
  * brief's field set is the one meant to grow (nw-d1dd). */
-.ingest-panel{padding:var(--space-7)}
+.ingest-panel{padding:var(--space-7);box-shadow:var(--shadow-raised)}
+.routes:has(.route:first-child.is-selected)~:is(.route-description,.ingest-panel){border-top-left-radius:0}
+.routes:has(.route:last-child.is-selected)~:is(.route-description,.ingest-panel){border-top-right-radius:0}
 .ingest-panel[hidden]{display:none}
 /* The brief's description is prose, not source: it opts out of the monospace
  * code box the ingest textarea rules below establish. An id beats those
@@ -70,7 +76,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 /* Footer: the standing promise on the left, the two exits on the right.
  * Cancel is an <a> wearing .btn, so it needs the underline turned off — the
  * other pages get that from a `header a` rule this one's buttons sit below. */
-.ingest-foot{display:flex;align-items:center;gap:var(--space-4);margin-top:18px;padding-top:var(--space-6);border-top:1px solid var(--color-hairline)}
+.ingest-foot{display:flex;align-items:center;gap:var(--space-4);margin-top:18px}
 a.btn{text-decoration:none}
 
 /* --- ingest feedback: status line, scan result, snapshot report --------- */
@@ -98,15 +104,18 @@ a.btn{text-decoration:none}
 @media (max-width:640px){
   main{padding:var(--page-top) var(--page-gutter);padding-bottom:max(var(--page-top),env(safe-area-inset-bottom))}
   .lede h2{font-size:var(--page-title-size)}
-  .routes{grid-template-columns:1.4fr 1fr 1fr;gap:var(--space-2);margin:var(--space-6) 0 var(--space-3)}
+  .routes{grid-template-columns:1.4fr 1fr 1fr;gap:var(--space-2);margin:var(--space-6) 0 0}
   .route{min-width:0;min-height:44px;padding:10px 6px;align-items:center;justify-content:center;text-align:center}
   .route b{font-size:.875rem;overflow-wrap:anywhere}
   .route-icon,.route-label-wide,.route-note{display:none}
   .route-label-compact{display:inline}
-  .route-description{display:block;margin-bottom:var(--space-5);font-size:.875rem;line-height:1.5;color:var(--color-ink-mid);overflow-wrap:anywhere}
-  .ingest-panel{padding:14px}
-  .starter-picker,.ingest-field{margin-bottom:14px}
-  .ingest-foot{margin-top:14px;padding-top:14px}
+  .route[data-mode=agent]{flex-flow:row wrap;gap:4px}
+  .route[data-mode=agent] .route-icon{display:flex;font-size:1.125rem}
+  .route-description{display:block;padding:12px 14px 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;background:var(--color-panel);font-size:.875rem;line-height:1.5;color:var(--color-ink-mid);overflow-wrap:anywhere}
+  .ingest-panel{padding:14px;border-radius:0 0 var(--radius-lg) var(--radius-lg)}
+  .starter-picker{margin-bottom:18px}
+  .ingest-field{margin-bottom:14px}
+  .ingest-foot{margin-top:14px}
   .ingest-panel textarea,.ingest-panel .cm-editor{height:240px}
   .ingest-foot{flex-direction:column;align-items:stretch}
   .ingest-foot .spacer{display:none}

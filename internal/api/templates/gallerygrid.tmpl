@@ -33,18 +33,12 @@
 </section>{{end}}
 
 {{define "galleryWelcome"}}<section class="gallery-empty gallery-welcome{{if .Cards}} with-shared{{end}}">
-  <h2 class="empty">{{msg "templates.starters.heading"}}</h2>
-  {{if .AgentAvailable}}
-  {{if not .Cards}}<p class="empty-hint">{{msg "templates.starters.invitation"}}</p>{{end}}
-  <a class="btn" href="/new"><i class="ph ph-sparkle" aria-hidden="true"></i>{{msg "templates.new.agentWide"}}</a>
-  {{else}}
-  <a class="btn" href="/new"><i class="ph ph-plus" aria-hidden="true"></i>{{msg "templates.new.heading"}}</a>
-  {{end}}
-  <h3{{if .Cards}} class="sr-only"{{end}}>{{msg "templates.starters.choose"}}</h3>
-  <form class="starters" action="/new" method="get">
+  {{if .Cards}}<h2 class="empty">{{msg "templates.starters.label"}}</h2>{{end}}
+  <form class="starters{{if not .Cards}} welcome-deck{{end}}" action="/new" method="get" aria-label="{{msg "templates.starters.label"}}">
     {{range .Starters}}<button class="starter" name="template" value="{{.Key}}">{{template "starterFace" .}}</button>{{end}}
   </form>
-  {{if and (not .SearchPage) (not .Cards)}}<a class="browse-library" href="/search">{{msg "templates.starters.browse"}}</a>{{end}}
+  {{if not .Cards}}<h2 class="empty">{{.Empty.Message}}</h2>{{end}}
+  <a class="btn" href="{{.Empty.ActionURL}}"><i class="ph {{.Empty.Icon}}" aria-hidden="true"></i>{{.Empty.ActionLabel}}</a>
 </section>{{end}}
 
 {{define "galleryMore"}}<div class="gallery-more">

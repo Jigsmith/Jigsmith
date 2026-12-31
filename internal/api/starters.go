@@ -53,7 +53,17 @@ func (ro *Router) offerFirstArtifact(r *http.Request, grid *galleryGridData) err
 			return err
 		}
 	}
-	grid.Starters = artifactStarters(requestLocale(r))
-	grid.AgentAvailable = ro.cfg.Agent != nil
+	locale := requestLocale(r)
+	grid.Starters = artifactStarters(locale)
+	grid.Empty = galleryEmptyState{
+		Message:     messages.Text(locale, "server.api.searchgallery.welcome"),
+		Icon:        "ph-palette",
+		ActionURL:   "/new",
+		ActionLabel: messages.Text(locale, "server.api.searchgallery.createFirstArtifact"),
+	}
+	if ro.cfg.Agent != nil {
+		grid.Empty.Icon = "ph-sparkle"
+		grid.Empty.ActionLabel = messages.Text(locale, "server.api.starters.buildWithAI")
+	}
 	return nil
 }

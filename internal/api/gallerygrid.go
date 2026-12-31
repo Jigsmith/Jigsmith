@@ -53,7 +53,6 @@ type galleryEmptyState struct {
 
 type galleryGridData struct {
 	Starters       []artifactStarter
-	AgentAvailable bool
 	PictureTime    int64
 	HasPictureKeys bool
 
