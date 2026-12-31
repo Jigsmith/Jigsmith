@@ -98,3 +98,40 @@ The builder uses the pinned host and changes its two canvas text draws in
 a temporary copy. Blood estimates widths before the browser selects the system
 font. Passing the run width to Canvas prevents a wider font from clipping
 trailing digits, at the cost of condensing text that exceeds its box.
+
+## Results
+
+On this set of small, button-driven tools, HTML loaded faster and handled
+updates faster in every pair. Blood used fewer lines in every pair, though
+three of the five Blood source files were larger in bytes. Keep HTML as the
+default for these workloads. Blood is worth trying when the same UI logic
+already exists as a Blood view.
+
+Each cell lists **HTML / Blood**. Timings are medians in Chromium 156.0.8078.4
+on shared Linux arm64 hardware. The machine was busy and timings varied across
+loads. These measurements compare the complete implementations, including
+their different rendering paths, and do not isolate language execution speed.
+
+| App | Nonblank lines | Source bytes | Standalone bytes | Startup ms | Update µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Match score | 247 / 114 | 6,766 / 4,033 | 6,766 / 618,019 | 60.4 / 188.0 | 542 / 1,871 |
+| Café order | 177 / 121 | 5,059 / 5,228 | 5,059 / 618,171 | 81.7 / 276.4 | 632 / 4,513 |
+| Thermostat | 186 / 91 | 5,108 / 3,668 | 5,108 / 614,806 | 40.0 / 149.0 | 164 / 1,559 |
+| Arithmetic quiz | 206 / 145 | 5,590 / 5,977 | 5,590 / 619,830 | 45.4 / 169.8 | 261 / 1,743 |
+| Warehouse | 226 / 114 | 6,219 / 6,943 | 6,219 / 620,367 | 74.8 / 190.9 | 893 / 3,665 |
+
+The five HTML files total 1,042 nonblank lines, including 694 lines of CSS.
+The five Blood views total 585, a 44% reduction. Counting the 86 nonblank
+lines of the shared builder once brings Blood to 671. The sources total
+28,742 and 25,849 bytes respectively, a 10% reduction before the builder.
+Blood often puts several style properties on one line. The smaller line
+count alone does not establish lower maintenance effort.
+
+Each implementation passed 122 state checkpoints and 20 synthetic click
+probes per engine in Chromium 156, Firefox 157 and WebKit 27.2. All five
+compiled tools also passed the Chromium keyboard tests in Jigsmith.
+These are final results after correcting an invalid quiz color literal,
+switching four quiz controls to the styled button API and fixing clipped
+canvas labels in the shared host. The briefs specified behavior, not identical
+appearance or full accessibility parity. Canvas text is harder to select
+and inspect than DOM text, and the Blood controls are often smaller.
