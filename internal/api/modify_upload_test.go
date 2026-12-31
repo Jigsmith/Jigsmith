@@ -497,6 +497,34 @@ func (zeroReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func TestParseModifyUploadTruncatedBodyDoesNotBindFingerprint(t *testing.T) {
+	request := map[string]any{
+		"message": "use this file", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}
+	body, contentType := modifyTestMultipart(t, request, []modifyTestFile{
+		{name: "notes.txt", contentType: "text/plain", data: []byte("complete file bytes")},
+	}, true)
+	cut := bytes.Index(body, []byte("complete file bytes")) + 8
+	_, err := parseModifyUploadHTTP(t, body[:cut], contentType)
+	require.Error(t, err)
+	var uploadErr *modifyUploadError
+	require.ErrorAs(t, err, &uploadErr)
+	assert.True(t, uploadErr.Incomplete)
+	assert.False(t, uploadErr.HasFingerprint, "an incomplete body must not bind the retry identity")
+	assert.Equal(t, http.StatusRequestTimeout, uploadErr.Status)
+
+	badBody, badType := modifyTestMultipart(t, request, []modifyTestFile{
+		{name: "notes.txt", contentType: "text/plain", data: []byte{0xff}},
+	}, true)
+	_, err = parseModifyUploadHTTP(t, badBody, badType)
+	require.Error(t, err)
+	require.ErrorAs(t, err, &uploadErr)
+	assert.False(t, uploadErr.Incomplete)
+	assert.True(t, uploadErr.HasFingerprint, "a completed bad file remains a definite refusal")
+	assert.Equal(t, http.StatusBadRequest, uploadErr.Status)
+}
+
 func TestParseModifyUploadBodyLimitAndErrorMapping(t *testing.T) {
 	request := map[string]any{
 		"message": "hi", "attachment_revision": 0, "attachments": []any{},

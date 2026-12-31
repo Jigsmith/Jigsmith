@@ -150,7 +150,7 @@ func sessionIsModifyConversation(s *agent.Session) bool {
 // the 4xx as an uncertain lost request.
 func (ro *Router) writeModifyUploadRefusal(w http.ResponseWriter, r *http.Request, s *agent.Session, submissionID string, err error) {
 	var uploadErr *modifyUploadError
-	if !errors.As(err, &uploadErr) || !uploadErr.HasFingerprint {
+	if !errors.As(err, &uploadErr) || uploadErr.Incomplete || !uploadErr.HasFingerprint {
 		writeModifyUploadError(w, r, err)
 		return
 	}

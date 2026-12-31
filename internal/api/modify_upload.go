@@ -75,6 +75,7 @@ type modifyUploadError struct {
 	LimitBytes     int64
 	Fingerprint    [32]byte
 	HasFingerprint bool
+	Incomplete     bool
 }
 
 func (e *modifyUploadError) Error() string { return e.Message }
@@ -104,7 +105,7 @@ type modifyUploadWire struct {
 
 func withModifyUploadFingerprint(err error, fingerprint [32]byte) error {
 	var uploadErr *modifyUploadError
-	if errors.As(err, &uploadErr) {
+	if errors.As(err, &uploadErr) && !uploadErr.Incomplete {
 		uploadErr.Fingerprint = fingerprint
 		uploadErr.HasFingerprint = true
 	}
@@ -597,7 +598,14 @@ func modifyUploadReadError(loc messages.Locale, err error, limited *modifyUpload
 	if errors.As(err, &maxErr) && maxErr.Limit > 0 {
 		limit = maxErr.Limit
 	} else if limited == nil || (!limited.exceeded && !errors.Is(err, errModifyUploadBodyTooLarge)) {
-		return modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest"))
+		// A body cut off before its closing boundary is a lost transport, not
+		// a validated refusal. Leave the submission id unbound so the client
+		// can retry the same request instead of getting a conflict.
+		return &modifyUploadError{
+			Status:     http.StatusRequestTimeout,
+			Message:    messages.Text(loc, "server.api.bodylimit.couldNotReadBody"),
+			Incomplete: true,
+		}
 	}
 	return modifyUploadTooLarge(loc, limit)
 }
