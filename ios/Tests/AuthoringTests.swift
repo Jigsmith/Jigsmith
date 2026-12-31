@@ -188,6 +188,6 @@ final class AuthoringTests: XCTestCase {
         }
         XCTAssertEqual(try keys(SettingsChange(look: "tide")), ["look"])
         XCTAssertEqual(try keys(SettingsChange(agentStatePrivate: false)), ["agent_state_private"])
-        XCTAssertEqual(try Origin("https://example.test")?.agentSettings?.absoluteString, "https://example.test/settings#agent")
+        XCTAssertEqual(Origin("https://example.test")?.agentSettings?.absoluteString, "https://example.test/settings#agent")
     }
 }
