@@ -15,17 +15,26 @@ type idleQuestion struct {
 	artifact, stream, request string
 	private                   *bool
 	until                     time.Time
+	// phone is the app's view of the conversation, nil for a browser's.
+	phone *mobileObserver
+}
+
+func (q idleQuestion) device() string {
+	if q.phone == nil {
+		return ""
+	}
+	return q.phone.device
 }
 
 func (q idleQuestion) matches(opts CreateOpts) bool {
 	return q.stream == opts.IdleQuestionStream && q.owner == opts.OwnerID &&
-		q.artifact == opts.ArtifactID && time.Now().Before(q.until) && opts.MobileDeviceID == ""
+		q.artifact == opts.ArtifactID && time.Now().Before(q.until) && q.device() == opts.MobileDeviceID
 }
 
 // Called under both manager and session locks. Never replay an approval or a
 // reply that may already have reached the tool.
 func (m *Manager) rememberQuestion(s *Session) string {
-	if s.grant == nil || !s.grant.Scope().Modify || s.aborting || s.interactionsStopped {
+	if s.grant == nil || !s.grant.Scope().Modify && s.mobile == nil || s.aborting || s.interactionsStopped {
 		return ""
 	}
 	var id string
@@ -44,19 +53,20 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		}
 		m.idleQuestions[s.ID] = idleQuestion{
 			turn: m.keepTurn(s, id), owner: s.OwnerID, artifact: s.ArtifactID(), stream: s.StreamID, request: id,
-			private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
+			private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour), phone: s.pausedPhone(),
 		}
 	}
 	return id
 }
 
 // IdleQuestion identifies a lost waiter even if the browser missed the last
-// stream event. Other owners and ordinary session closures still see a 404.
+// stream event. Other owners, the app's conversations and ordinary session
+// closures still see a 404.
 func (m *Manager) IdleQuestion(owner int64, id string) (stream, request string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.idleQuestions[id]
-	if q.owner != owner || !time.Now().Before(q.until) {
+	if q.owner != owner || q.phone != nil || !time.Now().Before(q.until) {
 		return "", ""
 	}
 	return q.stream, q.request

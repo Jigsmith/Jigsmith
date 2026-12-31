@@ -88,6 +88,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/mobile/v1/templates"},
 	{route: "/api/mobile/v1/library/{artifactID}/home-widget"},
 	{route: "/api/mobile/v1/library/{artifactID}/versions"},
+	{route: "/api/mobile/v1/library/{artifactID}/settings"},
 	{route: "/api/mobile/v1/agent"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts/{sessionID}"},

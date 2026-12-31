@@ -63,6 +63,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/mobile/v1/templates", path: "/api/mobile/v1/templates"},
 	{route: "/api/mobile/v1/library/{artifactID}/home-widget", path: "/api/mobile/v1/library/{id}/home-widget"},
 	{route: "/api/mobile/v1/library/{artifactID}/versions", path: "/api/mobile/v1/library/{id}/versions"},
+	{route: "/api/mobile/v1/library/{artifactID}/settings", path: "/api/mobile/v1/library/{id}/settings"},
 	{route: "/mobile/open/{bindingID}", path: "/mobile/open/none"},
 	{route: "/api/artifacts/{artifactID}/home-widget", path: "/api/artifacts/{id}/home-widget"},
 	{route: "/api/mobile/v1/library/{artifactID}/review", path: "/api/mobile/v1/library/{id}/review"},

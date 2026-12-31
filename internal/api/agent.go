@@ -247,6 +247,8 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 	opts.ArtifactID = req.ArtifactID
 	if mobile != nil {
 		opts.MobileDeviceID = mobile.DeviceID
+		// Builds that can answer a theme card say so when they start a chat.
+		opts.MobileThemes = r.URL.Query().Get("cards") == "theme"
 		opts.ConnectionsEnabled = false
 	}
 	if req.ArtifactID != "" {
@@ -261,6 +263,12 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if mobile != nil {
+		if ref, waiting := ro.cfg.Agent.PausedMobileRef(opts.OwnerID, mobile.DeviceID, req.ResumeSessionID); waiting {
+			ro.sendMobileChat(w, r, ref, http.StatusOK, 0)
+			return
+		}
+	}
 	if req.HistoryQuestionStream != "" && mobile == nil {
 		ro.openPausedQuestion(w, r, opts.OwnerID, req)
 		return
@@ -321,7 +329,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 			writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 			return
 		}
-		if !ro.sendMobileChat(w, r, s, status, 0) && !attached {
+		if !ro.sendMobileChat(w, r, s.MobileRef(), status, 0) && !attached {
 			ro.cfg.Agent.Close(s.OwnerID, s.ID)
 		}
 		return
@@ -429,6 +437,12 @@ func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session)
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.agentStreamHasEnded"))
 		return 0, false
 	}
+	return streamSince(w, r)
+}
+
+// streamSince reads the last revision or event a client already has.
+func streamSince(w http.ResponseWriter, r *http.Request) (uint64, bool) {
+	query := r.URL.Query()
 	if !query.Has("since") {
 		return 0, true
 	}

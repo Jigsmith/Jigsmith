@@ -26,6 +26,8 @@ func (ro *Router) homeRoutes(app, widget chi.Router) {
 	app.Put("/library/{artifactID}/home-widget", ro.changeHomeWidget)
 	app.Delete("/library/{artifactID}/home-widget", ro.changeHomeWidget)
 	app.Post("/library/{artifactID}/home-widget/preview", ro.previewHomeWidget)
+	app.Get("/library/{artifactID}/settings", ro.sendMobileSettings)
+	app.Patch("/library/{artifactID}/settings", ro.patchMobileSettings)
 	app.Get("/library/{artifactID}/versions", ro.listVersions)
 	app.Post("/library/{artifactID}/versions/{seq}/restore", ro.restoreVersion)
 	app.Get("/bindings", ro.listHomeBindings)

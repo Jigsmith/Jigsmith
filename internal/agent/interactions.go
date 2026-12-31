@@ -22,6 +22,7 @@ type Interaction struct {
 	Theme             *ThemeRequest    `json:"theme,omitempty"`
 	resolving         bool
 	claim             uint64
+	onPhone           bool              // its outcome is in the app's messages
 	ProposalID        string            `json:"proposalId,omitempty"`
 	Permission        PermissionRequest `json:"-"`
 	DecisionCommitted bool              `json:"-"`

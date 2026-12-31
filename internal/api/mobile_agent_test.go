@@ -137,3 +137,108 @@ func TestMobileChatStatusAndHistoryAreFree(t *testing.T) {
 	require.Len(t, data["transcripts"], 1)
 	require.Nil(t, f.ro.cfg.Agent)
 }
+
+// modify starts a chat about an existing artifact, as a build of the app that
+// can show the cards named.
+func (m *mobileChatHarness) modify(artifact, cards string) {
+	m.t.Helper()
+	path := "/sessions"
+	if cards != "" {
+		path += "?cards=" + cards
+	}
+	m.chat = homeJSON[agent.MobileChat](m.t, m.call(m.device.App.Access, "POST", path, map[string]string{"artifact_id": artifact}), 201)
+	session := m.chat.SessionID
+	m.t.Cleanup(func() { m.router.cfg.Agent.Close(defaultOwnerID, session) })
+}
+
+func (m *mobileChatHarness) prompt(message string) {
+	m.t.Helper()
+	body := map[string]string{"message": message, "request_id": uuid.NewString()}
+	require.Equal(m.t, 202, m.call(m.device.App.Access, "POST", m.path("/prompt"), body).Code)
+}
+
+func TestMobileThemeChoice(t *testing.T) {
+	m := newMobileChatHarness(t)
+	token := m.device.App.Access
+	artifact := createArtifact(t, m.router, map[string]any{"title": "Theme demo", "body": counterBody})
+	m.modify(artifact, "theme")
+	ask := func() map[string]any {
+		m.prompt("mock-choose-theme")
+		m.wait(func(c agent.MobileChat) bool { return c.Theme != nil })
+		return map[string]any{"id": m.chat.Theme.ID, "revision": m.chat.Theme.Revision}
+	}
+	choice := ask()
+	send := func(action, look string) int {
+		body := map[string]any{"action": action, "look": look}
+		for key, value := range choice {
+			body[key] = value
+		}
+		return m.call(token, "POST", m.path("/theme"), body).Code
+	}
+	require.Equal(t, 400, send("choose", "midnight"))
+	require.Equal(t, 400, send("cancel", "tide"))
+	require.Equal(t, 403, m.call(m.device.Widget.Access, "POST", m.path("/theme"), choice).Code)
+	require.Equal(t, 204, send("choose", "tide"))
+	require.Equal(t, 409, send("choose", "grove"))
+	require.Equal(t, "tide", artifactLook(t, m.piHarness, artifact))
+	themes := func(c agent.MobileChat) (rows []agent.ThemeRequest) {
+		for _, row := range c.Messages {
+			if row.Theme != nil {
+				rows = append(rows, *row.Theme)
+			}
+		}
+		return rows
+	}
+	m.wait(func(c agent.MobileChat) bool { return c.Theme == nil && c.Phase == "ready" })
+	require.Equal(t, []agent.ThemeRequest{{Look: "tide"}}, themes(m.chat))
+	choice = ask()
+	require.Equal(t, 204, send("cancel", ""))
+	m.wait(func(c agent.MobileChat) bool { return c.Theme == nil && c.Phase == "ready" })
+	require.Equal(t, []agent.ThemeRequest{{Look: "tide"}, {Cancelled: true}}, themes(m.chat))
+	require.Equal(t, "tide", artifactLook(t, m.piHarness, artifact))
+}
+
+// A build from before the card would wait on it forever, so its agent never
+// gets the tool.
+func TestMobileThemeCardNeedsAnAppThatCanShowIt(t *testing.T) {
+	m := newMobileChatHarness(t)
+	m.modify(createArtifact(t, m.router, map[string]any{"title": "Theme demo", "body": counterBody}), "")
+	m.prompt("mock-choose-theme")
+	m.wait(func(c agent.MobileChat) bool { return c.Phase == "ready" })
+	require.Nil(t, m.chat.Theme)
+}
+
+func TestMobileQuestionSurvivesTheIdleLimit(t *testing.T) {
+	m := newMobileChatHarness(t)
+	token := m.device.App.Access
+	m.prompt("mock-ask-questions after a break")
+	m.wait(func(c agent.MobileChat) bool { return c.Pending != nil })
+	before := m.chat
+	process := m.router.cfg.Agent.Get(defaultOwnerID, before.SessionID).StreamID
+	m.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	require.Eventually(t, func() bool { return m.router.cfg.Agent.Get(defaultOwnerID, before.SessionID) == nil }, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, before, homeJSON[agent.MobileChat](t, m.call(token, "GET", m.path("/events"), nil), 200))
+	reopened := m.call(token, "POST", "/sessions", map[string]string{"resume_session_id": before.SessionID, "artifact_id": before.ArtifactID})
+	require.Equal(t, before, homeJSON[agent.MobileChat](t, reopened, 200))
+
+	reply := map[string]any{"id": before.Pending.ID, "revision": before.Pending.Revision, "action": "answer", "answers": []map[string]any{
+		{"id": "view", "selected": []string{"Simple list"}}, {"id": "goal", "text": "Meals after a break"},
+	}}
+	require.Equal(t, 403, m.call(m.device.Widget.Access, "POST", m.path("/answer"), reply).Code)
+	require.Equal(t, 404, m.call(pairLegacyDevice(t, m.router).App.Access, "POST", m.path("/answer"), reply).Code)
+	require.Eventually(t, func() bool { return m.call(token, "POST", m.path("/answer"), reply).Code == 204 }, 10*time.Second, 50*time.Millisecond)
+	m.wait(func(c agent.MobileChat) bool { return c.Phase == "ready" && c.Pending == nil })
+	require.Equal(t, before.StreamID, m.chat.StreamID)
+	require.NotEqual(t, process, m.router.cfg.Agent.Get(defaultOwnerID, before.SessionID).StreamID)
+	rows := m.chat.Messages
+	require.Contains(t, rows[len(rows)-1].Text, "simple list for meals after a break")
+	require.Equal(t, "questions", rows[len(rows)-2].Role)
+	require.Equal(t, "Meals after a break", rows[len(rows)-2].Questions.Answers[1].Text)
+	require.Len(t, messagesWithRole(lastTurn(t, m.llm), "user"), 1)
+
+	m.prompt("mock-ask-questions after a break")
+	m.wait(func(c agent.MobileChat) bool { return c.Pending != nil })
+	m.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	require.Equal(t, 204, m.call(token, "POST", m.path("/abort"), nil).Code)
+	require.Equal(t, 404, m.call(token, "GET", m.path("/events"), nil).Code)
+}

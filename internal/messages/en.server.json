@@ -36,6 +36,14 @@
     "message": "The agent could not complete your request. Try again.",
     "description": "Agent reply when the AI provider fails on an instance that supplies its own key; details are hidden."
   },
+  "server.agent.pausedQuestion.asked": {
+    "message": "Jigsmith asked “{question}”",
+    "description": "Identifies the agent's question before the person's answer when a request is restarted after an idle wait. Shown in History. {question} is the original question."
+  },
+  "server.agent.pausedQuestion.skipped": {
+    "message": "Questions skipped. No answers were sent.",
+    "description": "Stands in for an answer when a request is restarted after the person skipped its questions. Shown in History."
+  },
   "server.agent.tool.askingYou": {
     "message": "Asking you",
     "description": "Status line in the agent conversation while the agent waits for the person to answer a question."

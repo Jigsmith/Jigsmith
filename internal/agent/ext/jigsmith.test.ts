@@ -380,11 +380,11 @@ describe("edit_artifact tool", () => {
 	});
 	it("limits background widget jobs to reading the app and saving the tile", async () => {
 		const interactive = makePi();
-		process.env.JIGSMITH_MODIFY = "1";
+		process.env.JIGSMITH_THEME_CARD = "1";
 		try {
 			jigsmithMod.default(interactive);
 		} finally {
-			delete process.env.JIGSMITH_MODIFY;
+			delete process.env.JIGSMITH_THEME_CARD;
 		}
 		assert.ok(interactive.tools.has("ask_user"));
 		assert.ok(interactive.tools.has("choose_theme"));
@@ -407,38 +407,20 @@ describe("edit_artifact tool", () => {
 			delete process.env.JIGSMITH_WIDGET_ONLY;
 		}
 	});
-	it("omits the theme card outside a bound browser Modify session", async () => {
-		const create = makePi();
-		jigsmithMod.default(create);
-		assert.ok(create.tools.has("ask_user"));
-		assert.ok(!create.tools.has("choose_theme"));
+	it("offers the theme card only when the server says the client can show it", () => {
 		process.env.JIGSMITH_MODIFY = "1";
 		try {
-			delete process.env.JIGSMITH_ARTIFACT_ID;
-			const unboundMod = await import("./jigsmith.ts?theme-unbound=1");
-			const unbound = makePi();
-			unboundMod.default(unbound);
-			assert.ok(!unbound.tools.has("choose_theme"));
-			process.env.JIGSMITH_ARTIFACT_ID = "artifact-1";
-			const bound = makePi();
-			jigsmithMod.default(bound);
-			assert.ok(bound.tools.has("choose_theme"));
-		} finally {
-			process.env.JIGSMITH_ARTIFACT_ID = "artifact-1";
-			delete process.env.JIGSMITH_MODIFY;
-		}
-	});
-	it("omits the theme card on mobile conversations", () => {
-		process.env.JIGSMITH_MOBILE = "1";
-		process.env.JIGSMITH_MODIFY = "1";
-		try {
-			const pi = makePi();
-			jigsmithMod.default(pi);
-			assert.ok(pi.tools.has("ask_user"));
-			assert.ok(!pi.tools.has("choose_theme"));
+			const without = makePi();
+			jigsmithMod.default(without);
+			assert.ok(without.tools.has("ask_user"));
+			assert.ok(!without.tools.has("choose_theme"));
+			process.env.JIGSMITH_THEME_CARD = "1";
+			const with_ = makePi();
+			jigsmithMod.default(with_);
+			assert.ok(with_.tools.has("choose_theme"));
 		} finally {
 			delete process.env.JIGSMITH_MODIFY;
-			delete process.env.JIGSMITH_MOBILE;
+			delete process.env.JIGSMITH_THEME_CARD;
 		}
 	});
 	it("registers with the same scoping as write_artifact (no artifact id parameter)", async (t) => {

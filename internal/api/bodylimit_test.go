@@ -84,6 +84,8 @@ var writeRoutes = []struct {
 	{"POST", "/api/mobile/v1/sessions", false},
 	{"POST", "/api/mobile/v1/sessions/{sessionID}/prompt", false},
 	{"POST", "/api/mobile/v1/sessions/{sessionID}/answer", false},
+	{"POST", "/api/mobile/v1/sessions/{sessionID}/theme", false},
+	{"PATCH", "/api/mobile/v1/library/{artifactID}/settings", false},
 	{"POST", "/api/mobile/v1/sessions/{sessionID}/abort", false},
 	{"DELETE", "/api/mobile/v1/sessions/{sessionID}", false},
 	{"DELETE", "/api/mobile/v1/library/{artifactID}/schedules/{scheduleID}", false},

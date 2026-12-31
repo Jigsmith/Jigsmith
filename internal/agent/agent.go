@@ -253,10 +253,13 @@ type CreateOpts struct {
 	IdleQuestionStream string
 	// MobileDeviceID is set by the foreground authorization layer only.
 	MobileDeviceID string
-	OwnerID        int64
-	Provider       string
-	Model          string
-	APIKey         string // decrypted, handed to the subprocess env only
+	// MobileThemes is whether the app that started this session can show a
+	// theme card. Builds from before the card cannot answer one.
+	MobileThemes bool
+	OwnerID      int64
+	Provider     string
+	Model        string
+	APIKey       string // decrypted, handed to the subprocess env only
 	// ThinkingLevel is the BYOK owner's preference; empty uses the instance
 	// baseline. Platform-paid sessions always use the instance baseline.
 	ThinkingLevel string
@@ -299,6 +302,13 @@ type CreateOpts struct {
 	// Everything else about the session is as for any other: a fresh
 	// credential, the owner's current key, the artifact as it is now.
 	ResumeSessionID string
+}
+
+// offersThemes reports whether the agent can ask the person for a theme: a
+// conversation about an existing artifact whose client can show the card.
+func (o CreateOpts) offersThemes() bool {
+	oneShot := o.WidgetOnly || o.HomeOnly || o.ThemeUpdate
+	return o.ArtifactID != "" && !oneShot && (o.MobileDeviceID == "" || o.MobileThemes)
 }
 
 // ErrSessionLive means a resume named a conversation that already has a live
@@ -531,8 +541,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if grant.Scope().Modify {
 		cmd.Env = append(cmd.Env, "JIGSMITH_MODIFY=1")
 	}
-	if opts.MobileDeviceID != "" {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MOBILE=1")
+	if opts.offersThemes() {
+		cmd.Env = append(cmd.Env, "JIGSMITH_THEME_CARD=1")
 	}
 	if widget {
 		cmd.Env = append(cmd.Env, "JIGSMITH_WIDGET_ONLY=1", "JIGSMITH_WIDGET_DOCUMENT="+document)
@@ -572,6 +582,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	spawned = true
 
+	mobile := newMobileObserver(opts, streamID, baseline)
+	if interrupted.phone != nil {
+		mobile = interrupted.phone.resumed()
+	}
 	s := &Session{
 		ID:                id,
 		OwnerID:           opts.OwnerID,
@@ -600,7 +614,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		prepared:          true,
 
 		transcriptBaseline: baseline,
-		mobile:             newMobileObserver(opts.MobileDeviceID, baseline),
+		mobile:             mobile,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -1859,9 +1873,14 @@ func (s *Session) handleLine(line []byte) {
 					s.mu.Lock()
 					if s.interactions[id].ToolCallID == probe.ToolCallID {
 						s.historyReplies = append(s.historyReplies, id)
+						if s.mobile != nil {
+							s.mobile.settled(s.interactions[id])
+						}
 					}
 					s.mu.Unlock()
 				}
+			case "theme_chosen":
+				s.showThemeOnPhone(probe.ToolCallID)
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)
 			case "state_changed":

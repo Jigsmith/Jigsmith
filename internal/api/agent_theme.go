@@ -41,10 +41,16 @@ func (ro *Router) themeCard(ctx context.Context, s *agent.Session) (*themeCard, 
 // saveThemeChoice owns the theme card's write: one transaction records the
 // artifact's theme and the conversation's History outcome.
 func (ro *Router) saveThemeChoice(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error {
-	if look == agent.ThemeLibrary {
-		look = ""
+	return ro.cfg.Store.SetArtifactLookAndThemeChoices(ctx, ownerID, artifactID, sessionID, title, storedLook(look), choices)
+}
+
+// storedLook is how an artifact keeps a theme choice: following the gallery is
+// having no theme of its own.
+func storedLook(choice string) string {
+	if choice == agent.ThemeLibrary {
+		return ""
 	}
-	return ro.cfg.Store.SetArtifactLookAndThemeChoices(ctx, ownerID, artifactID, sessionID, title, look, choices)
+	return choice
 }
 
 // agentThemeAction applies the person's theme choice to the session's artifact.
@@ -59,14 +65,23 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.agentTheme.setInJigsmith"))
 		return
 	}
-	var req struct {
-		Revision uint64 `json:"revision"`
-		Action   string `json:"action"`
-		Look     string `json:"look"`
+	var req themeAction
+	if decodeStrictJSON(w, r, &req) {
+		ro.applyThemeAction(w, r, s, interaction.ID, req)
 	}
-	if !decodeStrictJSON(w, r, &req) {
-		return
-	}
+}
+
+// themeAction is what a client sends from a theme card. Look is set only when
+// the person chose one.
+type themeAction struct {
+	Revision uint64 `json:"revision"`
+	Action   string `json:"action"`
+	Look     string `json:"look"`
+}
+
+// applyThemeAction settles a theme card for either client. The caller has
+// checked that the request comes from the owner's own Jigsmith.
+func (ro *Router) applyThemeAction(w http.ResponseWriter, r *http.Request, s *agent.Session, id string, req themeAction) {
 	invalid := func() {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentquestions.interactionInvalid"))
 	}
@@ -76,7 +91,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.lookUnsupported"))
 			return
 		}
-		err := s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionTheme,
+		err := s.ResolveInteraction(r.Context(), id, req.Revision, agent.InteractionTheme,
 			func(context.Context, agent.Interaction) (agent.InteractionCompletion, error) {
 				// The session commits the artifact's theme and history record in one
 				// store transaction before marking the decision committed.
@@ -95,7 +110,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 			invalid()
 			return
 		}
-		err := s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionTheme,
+		err := s.ResolveInteraction(r.Context(), id, req.Revision, agent.InteractionTheme,
 			func(context.Context, agent.Interaction) (agent.InteractionCompletion, error) {
 				return agent.ThemeCancelledCompletion(), nil
 			})
@@ -110,7 +125,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 		// Let RedeliverInteraction distinguish a duplicate from a stale or
 		// closed waiter, so another tab's completion answers 409 rather than
 		// leaving this tab's obsolete Continue control enabled.
-		err := s.RedeliverInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionTheme,
+		err := s.RedeliverInteraction(r.Context(), id, req.Revision, agent.InteractionTheme,
 			func(_ context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
 				if current.Theme == nil {
 					return agent.InteractionCompletion{}, agent.ErrInvalidInteractionAction
