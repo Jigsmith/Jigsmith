@@ -428,7 +428,7 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {
-			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.invalidSubmissionID"))
 			return
 		}
 	}
@@ -555,7 +555,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {
-			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.invalidSubmissionID"))
 			return
 		}
 	}
@@ -770,7 +770,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {
-			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.invalidSubmissionID"))
 			return
 		}
 		if _, ok := agentStreamCursor(w, r, s); !ok {
@@ -778,7 +778,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.AbortSubmission(r.Context(), submissionID); err != nil {
 			if errors.Is(err, agent.ErrSubmissionCapacity) {
-				writeError(w, http.StatusServiceUnavailable, err.Error())
+				writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.submissionCapacity"))
 				return
 			}
 			writeError(w, http.StatusBadGateway, err.Error())

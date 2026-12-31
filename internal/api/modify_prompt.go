@@ -252,7 +252,7 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if !agent.ValidSubmissionID(submissionID) {
-		writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+		writeError(w, http.StatusBadRequest, messages.Text(loc, "server.api.agent.invalidSubmissionID"))
 		return
 	}
 	if !idleOnly {

@@ -278,6 +278,10 @@
     "message": "invalid agent stream cursor",
     "description": "API error when the page asks to resume an agent conversation's stream from a position that is not valid."
   },
+  "server.api.agent.invalidSubmissionID": {
+    "message": "invalid submission id",
+    "description": "API error when a submission identifier is empty, too long or contains characters outside the allowed set."
+  },
   "server.api.agent.noAPIKeyConfiguredAddOne": {
     "message": "No API key is set up. Add one in Settings.",
     "description": "API error when starting the agent without an AI provider key. 'Settings' is the name of the settings page."
@@ -301,6 +305,14 @@
   "server.api.agent.sessionNotFoundMayHaveBeen": {
     "message": "Conversation not found. It may have been closed.",
     "description": "API error when an agent conversation no longer exists, usually because it was closed."
+  },
+  "server.api.agent.submissionCapacity": {
+    "message": "this conversation has too many message receipts",
+    "description": "API error when a conversation has remembered its limit of submission identifiers and cannot record another."
+  },
+  "server.api.agent.submissionConflict": {
+    "message": "this message id was already used for a different message",
+    "description": "API error when a client reuses a submission identifier for a different message or attachment selection than it first named."
   },
   "server.api.agent.storedAPIKeyUnreadableReEnter": {
     "message": "Jigsmith couldn’t read the saved API key. Enter it again in Settings.",

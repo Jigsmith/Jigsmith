@@ -156,21 +156,22 @@ func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, s *age
 }
 
 func writeSubmissionError(w http.ResponseWriter, r *http.Request, err error) {
+	loc := requestLocale(r)
 	switch {
 	case errors.Is(err, agent.ErrInvalidSubmissionID):
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, messages.Text(loc, "server.api.agent.invalidSubmissionID"))
 	case errors.Is(err, agent.ErrSubmissionConflict):
 		setSubmissionHeaders(w, agent.SubmissionRefused, false)
 		exhibitcompat.SetHeader(w.Header(), "X-Jigsmith-Error", "true")
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": agent.ErrSubmissionConflict.Error(),
+			"error": messages.Text(loc, "server.api.agent.submissionConflict"),
 			"code":  "submission_conflict",
 		})
 	case errors.Is(err, agent.ErrSubmissionCapacity):
 		setSubmissionHeaders(w, agent.SubmissionRefused, false)
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeError(w, http.StatusServiceUnavailable, messages.Text(loc, "server.api.agent.submissionCapacity"))
 	default:
-		writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.agent.platformFailure"))
+		writeError(w, http.StatusBadGateway, messages.Text(loc, "server.agent.platformFailure"))
 	}
 }
 
