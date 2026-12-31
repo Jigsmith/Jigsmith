@@ -133,9 +133,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let selectionRevision = 0;
   let selectionConversationId = null;
   let inheritOnEmpty = false;
-  // A send freezes an inherited selection (including an empty one) so later
-  // server active changes cannot rewrite the submitted or uncertain draft.
-  let selectionCaptured = false;
+  // One send freezes the attachment selection it carried, including no
+  // selection, apart from the person's live selection. Server-driven active
+  // changes cannot rewrite the submitted or uncertain draft through it.
+  let pendingSubmission = null;
   let attachmentSignature = null;
   let conversationId = null;
   let draftFileSerial = 0;
@@ -251,18 +252,25 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function currentEntries() {
+    if (pendingSubmission) return pendingSubmission.attachments || [];
     if (selection !== null) return selection;
-    return selectionCaptured ? [] : savedEntries(activeAttachments);
+    return savedEntries(activeAttachments);
   }
 
   function attachmentSnapshot() {
+    if (pendingSubmission) {
+      if (pendingSubmission.attachments === null) return null;
+      return {
+        attachments: pendingSubmission.attachments.map(draftAttachment),
+        attachmentRevision: pendingSubmission.revision
+      };
+    }
     if (selection !== null) {
       return {
         attachments: selection.map(draftAttachment),
         attachmentRevision: selectionRevision
       };
     }
-    if (selectionCaptured) return null;
     if (activeAttachments.length > 0) {
       return {
         attachments: savedEntries(activeAttachments).map(draftAttachment),
@@ -272,18 +280,23 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return null;
   }
 
-  // Snapshot a live inherited selection before a send. A non-empty set becomes
-  // the draft's explicit selection; an empty one stays absent even if another
-  // tab later adds files, so an ordinary retry cannot inherit them.
-  function captureInheritedSelection() {
-    if (selection !== null || selectionCaptured) return;
-    if (activeAttachments.length > 0) {
-      selection = savedEntries(activeAttachments).map(entry => ({ ...entry }));
-      selectionRevision = activeRevision;
-      selectionConversationId = conversationId;
-      inheritOnEmpty = false;
+  // Freeze the attachment selection a send carries (or its absence) without
+  // turning an inherited selection into the person's own replacement choice.
+  // An explicit selection change drops the freeze so the person's edit wins.
+  function capturePendingSelection() {
+    if (pendingSubmission) return;
+    if (selection !== null) {
+      pendingSubmission = {
+        attachments: selection.map(entry => ({ ...entry })),
+        revision: selectionRevision
+      };
+    } else if (activeAttachments.length > 0) {
+      pendingSubmission = {
+        attachments: savedEntries(activeAttachments),
+        revision: activeRevision
+      };
     } else {
-      selectionCaptured = true;
+      pendingSubmission = { attachments: null, revision: null };
     }
   }
 
@@ -312,6 +325,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function draftIsEmpty() {
     return !connectionId && selection === null
+      && !(pendingSubmission?.attachments?.length)
       && (request ? String(request.value ?? '').trim() : '') === '';
   }
 
@@ -324,6 +338,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function restoreTargetIsEmpty() {
     if (connectionId) return false;
     if ((request ? String(request.value ?? '').trim() : '') !== '') return false;
+    if (pendingSubmission?.attachments?.length) return false;
     if (selection === null) return true;
     return Array.isArray(selection) && selection.length === 0 && currentMarks().length === 0;
   }
@@ -408,7 +423,6 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const picked = fileArray(list);
     if (!picked.length) return false;
     const hadSelection = selection !== null;
-    const wasCaptured = selectionCaptured;
     const previousRevision = selectionRevision;
     if (selection === null) {
       // A new selection replaces the conversation's active set.
@@ -459,12 +473,11 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       accepted++;
     }
     if (accepted > 0) {
-      selectionCaptured = false;
+      pendingSubmission = null;
       selectionRevision = activeRevision;
       selectionConversationId = conversationId;
     } else if (!hadSelection) {
       selection = null;
-      selectionCaptured = wasCaptured;
       inheritOnEmpty = false;
       selectionConversationId = null;
     } else {
@@ -478,15 +491,16 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function removeEntry(entry) {
     if (disposed || sending) return false;
-    selectionCaptured = false;
+    const displayed = currentEntries();
     if (selection === null) {
-      selection = savedEntries(activeAttachments);
+      selection = displayed.map(item => ({ ...item }));
       selectionConversationId = conversationId;
       inheritOnEmpty = false;
     }
     const index = selection.findIndex(item =>
       entry.file ? item.file === entry.file : String(item.id) === String(entry.id));
     if (index < 0) return false;
+    pendingSubmission = null;
     const [removed] = selection.splice(index, 1);
     if (removed?.file) releasePreview(removed.file);
     const restoresInherited = inheritOnEmpty && selection.length === 0 && activeAttachments.length > 0;
@@ -512,7 +526,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function clearAttachments() {
     if (disposed || sending) return false;
     const visible = currentEntries();
-    selectionCaptured = false;
+    pendingSubmission = null;
     for (const entry of selection || []) {
       if (entry.file) releasePreview(entry.file);
     }
@@ -570,6 +584,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // reset must not turn its accepted files into blocking markers.
     if (selection === null && !hasUnsentDraft()) return false;
     selection = entries.map(entry => entry.file ? entry : { ...entry, unavailable: true });
+    pendingSubmission = null;
     selectionConversationId = conversationId;
     for (const entry of selection) rememberSavedUnavailable(entry);
     return true;
@@ -588,11 +603,16 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       knownAttachments.set(summary.id, known?.unavailable || summary.unavailable
         ? { ...summary, unavailable: true } : summary);
     }
-    if (selection !== null) {
-      // Server state may carry newer metadata or a removal marker, but it never
-      // rewrites the person's unsent selection or advances its revision.
-      selection = selection.map(entry => entry.file ? entry : savedDraftEntry(entry));
+    // Server state may carry newer metadata or a removal marker, but it never
+    // rewrites the person's unsent selection or advances its revision.
+    const refreshSaved = entries => entries.map(entry => entry.file ? entry : savedDraftEntry(entry));
+    if (pendingSubmission?.attachments) {
+      pendingSubmission = {
+        ...pendingSubmission,
+        attachments: refreshSaved(pendingSubmission.attachments)
+      };
     }
+    if (selection !== null) selection = refreshSaved(selection);
     if (lostSaved && Number.isFinite(revision)) selectionRevision = revision;
     renderAttachments();
     paint();
@@ -614,6 +634,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       const known = knownAttachments.get(id);
       if (known && !known.unavailable) knownAttachments.set(id, { ...known, unavailable: true });
       else if (!known) knownAttachments.set(id, { id, name: id, mime_type: '', size: 0, unavailable: true });
+    }
+    if (pendingSubmission?.attachments) {
+      pendingSubmission = {
+        ...pendingSubmission,
+        attachments: pendingSubmission.attachments.map(entry => entry.file ? entry : mark(entry))
+      };
     }
     if (selection !== null) {
       selection = selection.map(entry => entry.file ? entry : mark(entry));
@@ -638,7 +664,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       }),
       ...localFiles
     ];
-    selectionCaptured = false;
+    pendingSubmission = null;
     selectionRevision = activeRevision;
     selectionConversationId = conversationId;
     inheritOnEmpty = false;
@@ -653,9 +679,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const next = event?.detail?.sessionId || null;
     const previous = conversationId;
     conversationId = next;
-    if (previous !== next && !(previous === null && selection === null && selectionCaptured)) {
-      selectionCaptured = false;
-    }
+    if (previous !== next && previous !== null) pendingSubmission = null;
     // A selection made before this page knew the session starts in the session
     // that session id names; only a later switch to another one drops it.
     if (previous !== next && previous === null && selection !== null
@@ -850,7 +874,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     cancelSendWindow('');
     // Freeze first, while the words are still where the person said them.
     voice.stop();
-    captureInheritedSelection();
+    capturePendingSelection();
     const submitted = draft();
     // The marks belong to this send until it says otherwise, so undo cannot take
     // one back from under a request that is already carrying it.
@@ -897,12 +921,19 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       // A refusal shown elsewhere on the page is still spoken here: nothing
       // else that is announced changes while the person is on this surface.
       unseenNotice = result?.announced ? result.message : '';
-      if (result?.kind === 'held' && result.selectionReview
-          && selection !== null && selectionRevision !== activeRevision) {
+      if (result?.kind === 'held' && result.selectionReview) {
         // The person saw the held reselection and sent again; let the next
         // attempt validate against the current revision. An uncertain send
         // keeps its frozen selection and revision for a same-id retry.
-        selectionRevision = activeRevision;
+        if (selection !== null && selectionRevision !== activeRevision) {
+          selectionRevision = activeRevision;
+        }
+      }
+      // A definitive refusal or a reviewed hold releases the frozen submission
+      // so the editable draft sees the server's current selection again. Only
+      // an uncertain hold keeps it, for the identical retry it names.
+      if (result?.kind === 'rejected' || result?.review || result?.selectionReview) {
+        pendingSubmission = null;
       }
       notice = result?.message || (result?.kind === 'held'
         ? msg("modify.composer.heldUntilYouReviewItYour")
@@ -919,7 +950,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function clearAccepted(submitted) {
     releaseAttachmentFiles(submitted.attachments);
     selection = null;
-    selectionCaptured = false;
+    pendingSubmission = null;
     selectionRevision = activeRevision;
     selectionConversationId = null;
     inheritOnEmpty = false;
@@ -1002,7 +1033,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function clearQueuedAttachments() {
     selection = null;
-    selectionCaptured = false;
+    pendingSubmission = null;
     selectionRevision = activeRevision;
     selectionConversationId = null;
     inheritOnEmpty = false;
@@ -1392,7 +1423,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
         if (!url || !keptPreviews.has(url)) releasePreview(entry.file);
       }
       selection = restored;
-      selectionCaptured = false;
+      pendingSubmission = null;
       const revision = Number(incoming.attachmentRevision);
       selectionRevision = Number.isFinite(revision) ? revision : activeRevision;
       selectionConversationId = conversationId;
@@ -1400,7 +1431,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     } else {
       for (const entry of selection || []) if (entry.file) releasePreview(entry.file);
       selection = null;
-      selectionCaptured = false;
+      pendingSubmission = null;
       selectionRevision = activeRevision;
       selectionConversationId = null;
       inheritOnEmpty = false;
@@ -1446,7 +1477,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     voice.dispose();
     for (const entry of selection || []) if (entry.file) releasePreview(entry.file);
     selection = null;
-    selectionCaptured = false;
+    pendingSubmission = null;
     for (const cleanup of cleanups.splice(0)) cleanup();
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
@@ -1457,7 +1488,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     setLayout, cancelDictation, setMarks, setRun, restoreDraft, acceptDraft, sendDraft,
     onceSent, forgetUnseenNotice,
     setAttachments, markAttachmentsUnavailable, reuseAttachments,
-    hasDraftAttachments: () => selection !== null,
+    hasDraftAttachments: () => selection !== null || Boolean(pendingSubmission?.attachments?.length),
     hasConnection: () => !!connectionId, dispose
   };
 }

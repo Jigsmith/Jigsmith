@@ -1623,6 +1623,10 @@ for (const [name, prepare, shape] of [
         if (timing === "after-held") update();
         assert.equal(result.kind, "held");
         assert.equal(f.request.value, "Use files");
+        if (name === "saved inherited") {
+          assert.match(textOf(f.list.children[0]), /notes\.txt/,
+            "a foreign replacement or clear never rewrites the uncertain draft");
+        }
         let second = null;
         f.setSubmit(draft => { second = draft; return { kind: "rejected", message: "no" }; });
         await f.composer.sendDraft();
@@ -1635,12 +1639,73 @@ for (const [name, prepare, shape] of [
         });
         assert.equal(key(second), key(first), "the unchanged retry is the same intent");
         shape(second);
-        if (name === "saved inherited") {
-          assert.match(textOf(f.list.children[0]), /notes\.txt/,
-            "a foreign replacement or clear never rewrites the uncertain draft");
-        }
         f.composer.dispose();
       });
     }
   }
 }
+
+// --- R21 selection lifecycle regressions (Exh-b81t) ------------------------
+
+test("a definitive refusal releases a frozen empty selection so new active files and Clear return", async () => {
+  const f = await fixture({ attachments: true });
+  const added = { id: "new-1", name: "other.png", mime_type: "image/png", size: 14 };
+  await f.cue("Use what is there");
+  let first = null;
+  f.setSubmit(draft => {
+    first = draft;
+    f.composer.setAttachments({ attachments: [added], revision: 1 });
+    return { kind: "rejected", message: "The attached files changed." };
+  });
+  assert.equal((await f.composer.sendDraft()).kind, "rejected");
+  assert.equal(first.attachments, undefined, "the refused send carried no file selection");
+  assert.equal(f.request.value, "Use what is there");
+  assert.equal(f.list.children.length, 1, "the newly active file is visible after refusal");
+  assert.match(textOf(f.list.children[0]), /other\.png/);
+  assert.equal(f.clear.hidden, false, "Clear is available after refusal");
+  assert.equal(f.clear.disabled, false);
+
+  let next = null;
+  f.setSubmit(draft => { next = draft; return { kind: "rejected", message: "no" }; });
+  await f.composer.sendDraft();
+  assert.equal(next.attachmentRevision, 1, "the next send uses the server's current revision");
+  assert.deepEqual(JSON.parse(JSON.stringify(next.attachments)).map(item => item.id), ["new-1"]);
+  await f.clear.click();
+  assert.equal(f.list.children.length, 0);
+  assert.equal(f.composer.hasDraftAttachments(), true, "clearing the active set is an explicit choice");
+  f.composer.dispose();
+});
+
+test("a refused inherited follow-up keeps replacement semantics after an edited or foreign draft", async () => {
+  for (const foreign of [false, true]) {
+    const f = await fixture({ attachments: true });
+    const inherited = { id: "old-1", name: "notes.txt", mime_type: "text/plain", size: 5 };
+    const replacement = { id: "foreign-1", name: "other.csv", mime_type: "text/csv", size: 8 };
+    f.composer.setAttachments({ attachments: [inherited], revision: 1 });
+    await f.cue("Follow up");
+    let first = null;
+    f.setSubmit(draft => {
+      first = draft;
+      if (foreign) f.composer.setAttachments({ attachments: [replacement], revision: 2 });
+      return { kind: "rejected", message: "no" };
+    });
+    await f.composer.sendDraft();
+    assert.deepEqual(JSON.parse(JSON.stringify(first.attachments)).map(item => item.id), ["old-1"]);
+    await f.cue("Edited follow up");
+    if (foreign) {
+      assert.match(textOf(f.list.children[0]), /other\.csv/, "a definitive refusal shows the server's new state");
+    }
+
+    f.input.files = [fakeFile("new.txt", "text/plain", 4)];
+    await f.input.dispatchEvent({ type: "change" });
+    assert.equal(f.list.children.length, 1, "a picked file replaces the inherited selection");
+    assert.match(textOf(f.list.children[0]), /new\.txt/);
+    let second = null;
+    f.setSubmit(draft => { second = draft; return { kind: "rejected", message: "no" }; });
+    await f.composer.sendDraft();
+    assert.equal(second.attachments.length, 1);
+    assert.equal(second.attachments[0].file.name, "new.txt");
+    assert.equal(second.attachmentRevision, foreign ? 2 : 1);
+    f.composer.dispose();
+  }
+});

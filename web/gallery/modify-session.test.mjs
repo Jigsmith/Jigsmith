@@ -7037,3 +7037,81 @@ for (const [name, active, prepare] of [
     });
   }
 }
+
+// --- R21 selection lifecycle regressions (Exh-b81t) -------------------------
+
+test('a refused empty selection through the composer shows newly active files for the next send', async () => {
+  const added = { id: 'saved-new', name: 'other.png', mime_type: 'image/png', size: 14 };
+  let promptCalls = 0;
+  let composer;
+  const h = await harness({
+    onAttachments: state => composer?.setAttachments?.(state),
+    responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: () => {
+        promptCalls++;
+        if (promptCalls === 1) {
+          return json(409, {
+            error: 'The attached files changed.', code: 'attachment_changed',
+            attachments: [added], attachment_revision: 1
+          }, { 'X-Jigsmith-Submission-Status': 'refused' });
+        }
+        return acceptedSubmission();
+      }
+    }
+  });
+  assert.equal(await h.session.prepare(), true);
+  composer = await attachComposer(h);
+  h.page.byId('modify-request').value = 'Use what is there';
+  assert.equal((await composer.sendDraft()).kind, 'rejected');
+  await h.settle();
+  assert.equal(h.page.byId('modify-request').value, 'Use what is there');
+  assert.equal(h.page.byId('modify-attachment-list').children.length, 1);
+  assert.equal(h.page.byId('modify-clear-attachments').hidden, false);
+  assert.equal((await composer.sendDraft()).kind, 'accepted');
+  const second = h.api.prompts()[1];
+  assert.ok(second.headers['X-Jigsmith-Submission-ID']);
+  const request = JSON.parse(second.body.get('request'));
+  assert.equal(request.attachment_revision, 1);
+  assert.deepEqual(request.attachments, [{ id: 'saved-new' }]);
+  composer.dispose();
+  h.dispose();
+});
+
+test('a refused inherited follow-up through the composer lets a picked file replace it', async () => {
+  const inherited = { id: 'saved-old', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+  let promptCalls = 0;
+  let composer;
+  const h = await harness({
+    onAttachments: state => composer?.setAttachments?.(state),
+    responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [inherited], attachment_revision: 1
+      }),
+      prompt: () => {
+        promptCalls++;
+        if (promptCalls === 1) {
+          return json(409, { error: 'Not accepted' }, { 'X-Jigsmith-Submission-Status': 'refused' });
+        }
+        return acceptedSubmission();
+      }
+    }
+  });
+  assert.equal(await h.session.prepare(), true);
+  composer = await attachComposer(h);
+  h.page.byId('modify-request').value = 'Follow up';
+  assert.equal((await composer.sendDraft()).kind, 'rejected');
+  await h.settle();
+  const input = h.page.byId('modify-file-input');
+  input.files = [new File(['hello'], 'new.txt', { type: 'text/plain' })];
+  await input.dispatchEvent({ type: 'change' });
+  assert.equal((await composer.sendDraft()).kind, 'accepted');
+  const request = JSON.parse(h.api.prompts()[1].body.get('request'));
+  assert.deepEqual(request.attachments, [{ file: 0 }]);
+  composer.dispose();
+  h.dispose();
+});
