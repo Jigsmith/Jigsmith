@@ -153,10 +153,8 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		// Only selected, unwrapped frames may produce a bitmap. A fresh
 		// listing supplies its key alongside the normal render credential.
 		widget := &cards[i].Widget
-		if session != "" && widget.PreviewID != "" && !widget.Image {
-			grid.HasPictureKeys = true
-			widget.PictureKey = ro.tokens.GalleryPictureKey(session, widget.PreviewID, ownerIDFromCtx(r.Context()))
-		}
+		ro.authorizePicture(widget, session, ownerIDFromCtx(r.Context()))
+		grid.HasPictureKeys = grid.HasPictureKeys || widget.PictureKey != ""
 		for j := range cards[i].Actions.Items {
 			item := &cards[i].Actions.Items[j]
 			if item.Href == "/artifacts/"+cards[i].ArtifactID+"/edit" {

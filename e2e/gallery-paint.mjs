@@ -1,6 +1,6 @@
 // Run against the isolated e2e/server.mjs fixture only. Compare the same
 // browser, viewport, sample and number of cards across two server builds.
-import { chromium, request } from '@playwright/test';
+import { chromium, expect, request } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
@@ -10,11 +10,13 @@ const samples = {
   fragment: ['mortgage-calculator'],
   mixed: ['mortgage-calculator', 'run-tracker'],
   live: ['run-tracker'],
+  themed: ['run-tracker'],
+  'themed-static': ['mortgage-calculator'],
   legacy: ['run-tracker'],
   saved: ['mortgage-calculator', 'run-tracker', 'marathon-plan', 'reading-list'],
 }[mode];
 assert(Array.isArray(samples));
-const reusable = mode !== 'legacy' && mode !== 'fragment';
+const supportsPreview = mode !== 'fragment';
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
 const navigation = process.env.GALLERY_NAVIGATION || 'independent';
@@ -24,7 +26,13 @@ const revisit = navigation === 'return' || scrollBack;
 const viewport = { width: 1280, height: Number(process.env.GALLERY_HEIGHT || 800) };
 const library = await Promise.all(samples.map(async name => {
   const read = file => readFile(new URL('../dev/samples/' + name + '/' + file, import.meta.url), 'utf8');
-  const body = await read('widget.html');
+  let body = await read('widget.html');
+  if (mode === 'themed' || mode === 'themed-static') {
+    const wrapper = mode === 'themed' ? 'w' : 'card';
+    body = body.replace(`class="${wrapper}"`, `class="${wrapper} jigsmith-ui-v1"`)
+      .replaceAll('var(--ink)', 'var(--ex-ink)').replaceAll('var(--accent)', 'var(--ex-accent)');
+    assert(body.includes('jigsmith-ui-v1') && body.includes('var(--ex-ink)'));
+  }
   if (mode === 'fragment') {
     // The original Mortgage Calculator fragment uses quirks-mode layout.
     const original = body.replace(/^<!doctype html>\n/, '');
@@ -37,7 +45,7 @@ const library = await Promise.all(samples.map(async name => {
     assert.notEqual(original, body);
     return { body: original, state: {} };
   }
-  if (mode !== 'saved' || name === 'mortgage-calculator') return { body, state: {} };
+  if ((mode !== 'saved' && mode !== 'themed') || name === 'mortgage-calculator') return { body, state: {} };
   // Expand the same relative sample dates for both builds.
   const raw = await read('state.json');
   const state = JSON.parse(raw.replace(/\{\{(monday|date):(-?\d+)\}\}/g, (_, unit, n) => {
@@ -105,7 +113,7 @@ async function fixture(name, port) {
           // These fixtures signal completion. A healthy frame can still
           // be showing an initial value while its script draws the update.
           return w.querySelector(waitForAuthor
-            ? '.card-widget-snapshot, iframe.widget-ready[data-widget-picture]'
+            ? 'iframe.widget-ready[data-widget-picture]'
             : '.widget-ready');
         })) {
           const images = visible.flatMap(w => [...w.querySelectorAll('img.card-widget-image')]);
@@ -124,7 +132,6 @@ async function fixture(name, port) {
             if (previous) return resolve({ error: 'previous pictures were never replaced' });
             resolve({
               ...firstScreen, updated: elapsed, visible: visible.length, images: images.length,
-              ...(start ? { snapshots: visible.filter(w => w.querySelector('.card-widget-snapshot')).length } : {}),
             });
           });
         } else if (performance.now() - start > 10000) resolve({ error: 'missing or failed previews' });
@@ -133,13 +140,26 @@ async function fixture(name, port) {
       requestAnimationFrame(check);
     });
     window.galleryPaint = window.measureGallery();
-  }, name === 'candidate' && reusable);
+  }, name === 'candidate' && supportsPreview);
 }
 
 async function waitForPictures(page) {
-  await page.waitForFunction(() => [...document.querySelectorAll('[data-gallery-widget]')]
-    .filter(w => w.getBoundingClientRect().top < innerHeight)
-    .every(w => w.querySelector('.card-widget-snapshot, img')));
+  await expect.poll(() => page.evaluate(async () => {
+    const frames = [...document.querySelectorAll('[data-gallery-widget]')]
+      .filter(w => w.getBoundingClientRect().top < innerHeight && !w.querySelector('img'));
+    if (!frames.length) return true;
+    const request = r => new Promise((resolve, reject) => {
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const db = await request(indexedDB.open('jigsmith-gallery-pictures'));
+    try {
+      const store = db.transaction('pictures').objectStore('pictures');
+      const saved = await Promise.all(frames.map(w => request(store.get(w.dataset.widgetKey))));
+      const issued = Number(document.documentElement.dataset.pictureTime);
+      return saved.every(record => record?.created >= issued);
+    } finally { db.close(); }
+  }), { timeout: 10000 }).toBe(true);
 }
 
 // Fully unmount the cards, then time a return through a fresh listing or
@@ -147,8 +167,8 @@ async function waitForPictures(page) {
 async function measureReturn(page, name) {
   await page.waitForLoadState('load');
   const initial = await page.evaluateHandle(() => document);
-  const canReuse = name === 'candidate' && reusable;
-  if (canReuse) await waitForPictures(page);
+  const canPreview = name === 'candidate' && supportsPreview;
+  if (canPreview) await waitForPictures(page);
   if (scrollBack) {
     await page.evaluate(() => {
       document.body.style.minHeight = (document.body.scrollHeight + innerHeight + 900) + 'px';
@@ -188,11 +208,12 @@ async function measureReturn(page, name) {
     .filter(w => w.getBoundingClientRect().top < innerHeight)
     .map(w => w.closest('.card').dataset.href.split('/')[2]));
   result.renders = renders.filter(id => visible.includes(id)).length;
-  assert.equal(result.renders, canReuse ? 0 : result.visible, 'unexpected render requests on return');
+  const reused = canPreview && mode !== 'themed-static' ? result.images : 0;
+  assert.equal(result.renders, result.visible - reused, 'unexpected render requests on return');
   if (scrollBack) {
     const checked = checks.filter(({ id }) => visible.includes(id));
     assert.deepEqual(checked.map(c => c.id).sort(), visible.sort(), 'expected one access check per card');
-    if (canReuse) for (const { response } of checked) {
+    if (canPreview) for (const { response } of checked) {
       assert.equal(response.status(), 200);
       assert.equal(response.request().headers()['x-jigsmith-preview'], 'true');
     }
@@ -222,12 +243,9 @@ try {
       assert(!result.error, result.error);
       visibleCount ??= result.visible;
       assert.equal(result.visible, visibleCount, 'viewport changed across samples');
-      const expected = name === 'baseline' || !reusable || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
+      const expected = name === 'baseline' || !supportsPreview || !samples.includes('mortgage-calculator') ? 0 : Math.ceil(result.visible / samples.length);
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
-      if (revisit) {
-        // An in-document return has no new navigation or FCP.
-        assert.equal(result.snapshots, result.visible - result.images - result.renders);
-      } else {
+      if (!revisit) {
         const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
         result.fcp = await fcp.jsonValue();
         await fcp.dispose();
@@ -244,7 +262,7 @@ try {
       }
       if (navigation === 'warm') {
         // Let the asynchronously encoded pictures commit outside the sample.
-        if (name === 'candidate' && reusable) await waitForPictures(page);
+        if (name === 'candidate' && supportsPreview) await waitForPictures(page);
         await page.waitForTimeout(250);
       } else if (navigation === 'independent') {
         // Keep HTTP resources and the login warm, but start without pictures.
@@ -264,7 +282,7 @@ try {
   const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
   for (const { name, times, updates, paints } of fixtures) {
     console.log(browser.version(), gallery, navigation, mode, name, 'median ms', median(times),
-      ...(revisit ? [] : ['updated', median(updates), 'shell FCP', median(paints)]));
+      'updated', median(updates), ...(revisit ? [] : ['shell FCP', median(paints)]));
   }
 } finally {
   await browser.close();

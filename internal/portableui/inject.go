@@ -57,6 +57,20 @@ func materialize(ctx context.Context, library libraryLooks, a *store.Artifact, b
 	return page, look
 }
 
+// WidgetImageStyles returns only the built-in stylesheet. The image
+// converter validates the author's markup and CSS independently.
+func WidgetImageStyles(body string, look func() string) string {
+	_, _, marked, oldName := scanDocument(body)
+	if !marked {
+		return ""
+	}
+	css := Styles(look())
+	if oldName {
+		return exhibitcompat.UIStyles(css, Class)
+	}
+	return css
+}
+
 // SupportsThemes reports whether the renderer would apply a portable theme.
 func SupportsThemes(body string) bool {
 	_, _, marked, _ := scanDocument(body)

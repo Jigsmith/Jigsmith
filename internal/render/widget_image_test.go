@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/xml"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -14,17 +15,23 @@ func TestWidgetBlobImageHint(t *testing.T) {
 	const id = "dafe021b-1745-4d98-853b-11c3f75c64c1"
 	var images WidgetImages
 	key := WidgetBlobID(id, []byte("<!doctype html><p>Balance</p>"))
-	assert.True(t, images.Eligible(key))
+	eligible, themed := images.Classify(key)
+	assert.True(t, eligible)
+	assert.False(t, themed)
 	assert.True(t, strings.HasSuffix(key, id))
-	assert.False(t, images.Eligible("widget-image-v1-"+id))
-	assert.False(t, images.Eligible("widget-image-v2-"+id))
-	assert.False(t, images.Eligible("widget-image-v3-"+id))
-	assert.False(t, images.Eligible("widget-image-v4-"+id))
-	assert.False(t, images.Eligible("widget-image-v5-"+id))
-	assert.False(t, images.Eligible("widget-image-v6-"+id))
-	assert.False(t, images.Eligible("widget-image-v7-"+id))
-	assert.False(t, images.Eligible("widget-image-v8-"+id))
-	assert.False(t, images.Eligible(id))
+	for version := 1; version < 10; version++ {
+		eligible, _ := images.Classify(fmt.Sprintf("widget-image-v%d-%s", version, id))
+		assert.False(t, eligible)
+	}
+	eligible, _ = images.Classify(id)
+	assert.False(t, eligible)
+	body := []byte(`<!doctype html><main class="jigsmith-ui-v1">Balance</main>`)
+	for _, blob := range []string{WidgetBlobID(id, body), id} {
+		images.Observe(blob, body)
+		eligible, themed := images.Classify(blob)
+		assert.True(t, eligible)
+		assert.True(t, themed)
+	}
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><script>void 0</script>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<!doctype html><p class='Value'>Balance</p>")))
 	assert.Equal(t, id, WidgetBlobID(id, []byte("<p>Balance</p>")))
@@ -147,7 +154,7 @@ func TestWidgetImage(t *testing.T) {
 		"<style media='print'>html{color-scheme:dark}</style>value",
 		"<style>:root{color-scheme:dark}html{color-scheme:light}</style>value",
 		"<svg><use href='#shape'/></svg>", "<meta http-equiv='refresh' content='1'>text",
-		`<div class="jigsmith-ui-v1">Themed</div>`, "<canvas></canvas>", "<iframe></iframe>", "<form></form>", strings.Repeat("a", maxWidgetImageBytes+1),
+		`<div class="jigsmith-ui-v1" onclick="alert()">Themed</div>`, "<canvas></canvas>", "<iframe></iframe>", "<form></form>", strings.Repeat("a", maxWidgetImageBytes+1),
 	} {
 		_, ok := widgetImage([]byte("<!doctype html>" + body))
 		assert.False(t, ok, "%.80s", body)
