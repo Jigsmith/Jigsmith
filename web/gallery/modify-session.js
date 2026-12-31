@@ -526,7 +526,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
   let admittingEntry = null;     // queued entry whose prompt is awaiting headers
-  let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId }
+  let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
   let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
   let droppingSession = null;     // the session whose final reconciliation is in flight
   let activeAttachments = [];    // server-confirmed ordered saved attachment summaries
@@ -814,12 +814,42 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       signature: entry.submissionSignature,
       wire: entry.submissionWire,
       sessionId: run.sessionId || sessionId,
-      streamId
+      streamId,
+      request: run.request,
+      draft: run.draft,
+      display: run.display,
+      draftId: run.draftId,
+      startSeq: run.startSeq
     };
   }
 
   function clearUncertainSubmission(entry) {
     if (uncertainSubmission?.id === entry.submissionId) uncertainSubmission = null;
+  }
+
+  // A matching acceptance or ticket can arrive after the HTTP answer was lost
+  // and the receipt still said unknown. Reopen live ownership once, from the
+  // retained request, but never as a clean run: the queue stays held and no
+  // Undo is offered.
+  function recoverUncertainRun(accepts) {
+    const memo = uncertainSubmission;
+    if (!memo?.id || observing || admitted || disposed || leaving) return null;
+    if (sessionId !== memo.sessionId || streamId !== memo.streamId || !accepts(memo)) return null;
+    uncertainSubmission = null;
+    const run = beginRun({
+      draft: memo.draft,
+      request: memo.request,
+      display: memo.display,
+      submissionId: memo.id
+    }, memo.startSeq);
+    run.streamId = memo.streamId;
+    run.complete = false;
+    run.recovered = true;
+    run.submissionPositive = true;
+    run.submissionSeen = true;
+    rememberSession(run.sessionId);
+    setPhase('working');
+    return run;
   }
 
   function resetSubmissionIntent(entry) {
@@ -1821,7 +1851,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // resume it, instead of treating the 404 as process loss.
         if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id) {
           if (pauseQuestion(data.request_id) || admitted?.paused === data.request_id) return;
-          if (admitted && !admitted.finished) return;
+          if (admitted && !admitted.finished) {
+            await restorePausedWaiter(data, watching);
+            return;
+          }
         }
         if (response?.status === 409 && data?.process_lost === true) {
           dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
@@ -1847,7 +1880,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (admitted?.submissionId && data.submission?.id === admitted.submissionId) {
         applySubmissionTicket(admitted, data.submission);
       } else if (data.submission?.id && data.submission.id === uncertainSubmission?.id) {
-        applyPendingInteractions(data.submission);
+        const recovered = recoverUncertainRun(memo => memo.id === data.submission.id
+          && isAdmittedSubmissionStatus(String(data.submission.status || '').toLowerCase()));
+        if (recovered) applySubmissionTicket(recovered, data.submission);
+        else applyPendingInteractions(data.submission);
       }
       reportAttachments(data);
       reportPrivacy(data);
@@ -2195,6 +2231,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
+    recoverUncertainRun(memo => ev?.submission_id === memo.id && submissionAcceptanceEvent(ev));
     const echoAttachments = ev?.type === 'jigsmith_attachments' ? ev : userEchoAttachmentState(ev);
     if (echoAttachments) reportAttachments(echoAttachments);
     if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId
@@ -2548,6 +2585,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }).join('\n\n');
   }
 
+  function mountQuestionCard(id, html, submissionId) {
+    const messages = find('messages');
+    window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'beforeend settle:0' });
+    handleInteraction({ requestId: id, kind: 'questions', pending: true,
+      ...(submissionId ? { submission_id: submissionId } : {}) });
+  }
+
   function restoreQuestion({ request_id: id, html, prompt, previous, head }) {
     const draft = { text: prompt.message, marks: [] };
     const request = { message: prompt.message, body: prompt };
@@ -2556,9 +2600,40 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.paused = id;
     run.attachmentReviewRequired = prompt?.attachment_review_required === true;
     run.exchanges = new Map((previous || []).map(reply => [reply.toolCallId, questionExchange(reply.questions, reply)]));
-    const messages = find('messages');
-    window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'beforeend settle:0' });
-    handleInteraction({ requestId: id, kind: 'questions', pending: true });
+    mountQuestionCard(id, html, run.submissionId);
+  }
+
+  // A sleeping owner can reconnect after the question paused and its process
+  // was reaped, without ever having mounted the card. Restore the same live
+  // run from the paused History snapshot; if that is unavailable, release the
+  // conversation so History can continue it instead of retrying forever.
+  async function restorePausedWaiter(pausedTicket, watching) {
+    const run = admitted && !admitted.finished ? admitted : null;
+    if (!run) return;
+    const request = boundedRequest('/api/agent/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        artifact_id: artifact, resume_session_id: watching,
+        history_question_stream: pausedTicket.stream_id
+      })
+    }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: () => true });
+    const { response, data: candidate } = await request.promise;
+    if (disposed || leaving || suspended || sessionId !== watching
+        || streamId !== pausedTicket.stream_id || admitted !== run || run.finished) return;
+    const paused = candidate?.paused_question;
+    if (!response?.ok || !paused || typeof paused.html !== 'string'
+        || candidate.id !== watching || candidate.stream_id !== pausedTicket.stream_id
+        || paused.request_id !== pausedTicket.request_id || run.stopRequested) {
+      if (run.submissionId && uncertainSubmission?.id === run.submissionId) uncertainSubmission = null;
+      run.complete = false;
+      run.outcome ||= run.stopRequested ? 'stopped' : 'unknown';
+      dropSession(msg("modify.session.questionCouldNotBeRestored"), { submissionId: null });
+      return;
+    }
+    reportPrivacy(candidate);
+    run.paused = pausedTicket.request_id;
+    run.attachmentReviewRequired ||= paused.prompt?.attachment_review_required === true;
+    mountQuestionCard(pausedTicket.request_id, paused.html, run.submissionId);
   }
 
   // Leave the mounted form (and its unsent draft) alone when the old process

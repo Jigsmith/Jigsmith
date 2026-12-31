@@ -1049,6 +1049,10 @@
     "message": "One change is already waiting. Try again after it’s sent or removed.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.questionCouldNotBeRestored": {
+    "message": "The waiting question could not be restored. Continue this conversation from History to answer it.",
+    "description": "Modify mode, a notice when a sleeping tab reconnects to a paused question whose card it missed and could not restore it. The conversation is released so History can continue it with the question."
+  },
   "modify.session.reconnectedToYourConversation": {
     "message": "Reconnected to your conversation.",
     "description": "Modify mode, a notice or refusal in the conversation."
