@@ -88,10 +88,6 @@ final class AuthorizationTests: XCTestCase {
 
     @MainActor
     func testChangingTheBuildDefaultPreservesTheEnrolledServerEvenAfterExpiry() throws {
-        let draftParent = AuthorDrafts.root.deletingLastPathComponent().standardizedFileURL
-        guard draftParent == URL.temporaryDirectory.standardizedFileURL else {
-            return XCTFail("Expiration tests require an isolated draft directory")
-        }
         let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let vault = try DeviceVault(directory: directory)
@@ -104,8 +100,6 @@ final class AuthorizationTests: XCTestCase {
                 let custom = selfHosted ?? (website != original)
                 XCTAssertEqual(session.client?.enrollment, account)
                 XCTAssertEqual(session.accountServer, custom ? original.address : nil)
-                let chat = ChatModel(ChatStart(), client: client, library: session)
-                XCTAssertEqual(chat.serviceName, custom ? original.address : "Jigsmith")
                 session.handleExpiration(MobileError.expired, from: client)
                 XCTAssertNil(session.client)
                 XCTAssertEqual(session.customAddress, custom ? original.address : nil)

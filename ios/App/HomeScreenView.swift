@@ -1,7 +1,9 @@
 import SwiftUI
 
-struct ToolView: View {
+/// Trying out, allowing and controlling one artifact’s widget on this device.
+struct HomeScreenView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     let tool: Tool
     let home: HomeManager
     private var client: DeviceClient { home.client }
@@ -13,7 +15,6 @@ struct ToolView: View {
     @State private var approval: WidgetReview?
     @State private var removing = false
     @State private var guide = false
-    @State private var chat: ChatStart?
     @State private var schedules = ScheduleModel()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -29,11 +30,19 @@ struct ToolView: View {
     }
 
     var body: some View {
-        let source = ReviewSource(tool: live, edit: session.edits[live.id], active: phase == .active && chat == nil)
-        List {
+        NavigationStack {
+            screen.toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+
+    private var screen: some View {
+        let source = ReviewSource(tool: live, edit: session.edits[live.id], active: phase == .active)
+        return SheetPage {
             if let problem {
                 Section {
-                    Text(problem).font(.callout)
+                    Text(problem).font(.brand(.callout))
                     if useAppControls, let binding, binding.active {
                         refreshButton(binding)
                     } else {
@@ -57,9 +66,9 @@ struct ToolView: View {
                             try await client.review(live, simulation: tap).projection
                         }
                     } header: {
-                        Text("Home Screen")
+                        SheetHeading(verbatim: live.title)
                     } footer: {
-                        Text("Preview only. Changes won’t be saved.")
+                        SheetNote("Preview only. Changes won’t be saved.")
                     }
                     if let binding, binding.active {
                         approved(binding)
@@ -71,6 +80,7 @@ struct ToolView: View {
                                 } label: {
                                     Label("Review access", systemImage: "hand.raised")
                                 }
+                                .buttonStyle(PrimaryButton()).fillsRow()
                                 .accessibilityIdentifier("review-access")
                             } else {
                                 Text(review.review.compatible
@@ -79,39 +89,20 @@ struct ToolView: View {
                             }
                         }
                     }
-                } else if working || preview.loading { ProgressView("Checking widget") }
-            }
-            Section {
-                if let url = destination {
-                    Link(destination: url) { Label("Open artifact in browser", systemImage: "safari") }
-                }
+                } else if working || preview.loading { ProgressView("Checking widget").frame(maxWidth: .infinity) }
             }
             if live.owned {
                 Section {
-                    NavigationLink {
-                        DefinitionView(tool: live, client: client, library: session)
-                    } label: {
-                        Label(live.hasHomeWidget ? "Edit Home Screen" : "Create Home Screen widget", systemImage: "slider.horizontal.3")
+                    Button { session.openPage("/artifacts/" + live.id + "?modify=1") } label: {
+                        Label(live.hasHomeWidget ? "Change it with the agent" : "Create it with the agent", systemImage: "sparkles")
                     }
-                    NavigationLink {
-                        ToolHistory(tool: live, client: client, library: session)
-                    } label: {
-                        Label("History", systemImage: "clock.arrow.circlepath")
+                    Button { session.openPage("/artifacts/" + live.id + "/edit#home-screen") } label: {
+                        Label(live.hasHomeWidget ? "Edit the widget" : "Start from a layout", systemImage: "slider.horizontal.3")
                     }
-                    NavigationLink {
-                        ArtifactSettingsView(tool: live, client: client, library: session)
-                    } label: {
-                        Label("Artifact settings", systemImage: "gearshape")
-                    }
-                    .accessibilityIdentifier("artifact-settings")
-                    Button { chat = ChatStart(tool: live) } label: {
-                        Label(live.hasHomeWidget ? "Modify" : "Ask the agent for a widget", systemImage: "bubble.left")
-                    }
-                    if live.hasHomeWidget {
-                        Button { chat = ChatStart(tool: live, repair: true) } label: {
-                            Label("Fix with agent", systemImage: "wrench.and.screwdriver")
-                        }
-                    }
+                } header: {
+                    if !live.hasHomeWidget { SheetHeading("No widget yet") }
+                } footer: {
+                    if !live.hasHomeWidget { SheetNote("Put this artifact’s numbers and buttons on your Home Screen.") }
                 }
             }
             ScheduleSection(tool: live, client: client, model: schedules)
@@ -123,8 +114,9 @@ struct ToolView: View {
                         }
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
+                        .foregroundStyle(.dangerInk)
                 } footer: {
-                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your artifact and saved data stay in Jigsmith.")
+                    SheetNote("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your artifact and saved data stay in Jigsmith.")
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {
@@ -133,10 +125,8 @@ struct ToolView: View {
                 }
             }
         }
-        .navigationTitle(live.title)
+        .navigationTitle("Home Screen")
         .navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden)
-        .background(.paper)
         .task(id: source) {
             if source.active { await load() }
         }
@@ -147,9 +137,6 @@ struct ToolView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             if source.active { Task { await load() } }
-        }
-        .sheet(item: $chat) { start in
-            ChatView(start, client: client, library: session)
         }
         .refreshable {
             await load()
@@ -168,22 +155,16 @@ struct ToolView: View {
         }
     }
 
-    private var destination: URL? {
-        guard home === session.home, let origin = session.account?.origin else { return nil }
-        if let binding, binding.active { return origin.widgetDestination(binding.id) }
-        return origin.artifact(tool.id)
-    }
-
     @ViewBuilder private func approved(_ binding: HomeBinding) -> some View {
         Section {
             if let status = home.statuses[binding.id] {
                 Label { Text(status.text) } icon: { Image(systemName: "exclamationmark.circle") }
                 if status == .pending {
                     Text("Jigsmith has not confirmed your last request yet. Refresh to check the result before tapping again.")
-                        .font(.callout)
+                        .font(.brand(.callout))
                 } else if status == .unknown {
                     Text("Check the latest saved data in the artifact before making another change.")
-                        .font(.callout)
+                        .font(.brand(.callout))
                 }
             }
             ApprovedInstallation(binding: binding, enrollment: client.enrollment, expanded: $guide)
@@ -275,7 +256,7 @@ struct WidgetPreview: View {
             .pickerStyle(.segmented)
             #if compiler(>=6.4)
             if #available(iOS 27, *), selection.size == .extraLarge {
-                Toggle("Portrait layout", isOn: $selection.portrait).font(.subheadline)
+                Toggle("Portrait layout", isOn: $selection.portrait).font(.brand(.subheadline))
             }
             #endif
             PreviewCanvas(value: value, size: selection.size, dimensions: selection.dimensions, simulate: simulate)
@@ -333,7 +314,7 @@ private struct PreviewCanvas: View {
             .frame(maxWidth: dimensions.width + 4)
             if trying { ProgressView("Trying action") }
             if let message {
-                Label(message, systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+                Label(message, systemImage: "eye").font(.brand(.footnote)).foregroundStyle(.mutedInk)
             }
             if after != nil {
                 Button("Reset preview") {

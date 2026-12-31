@@ -63,9 +63,8 @@ const defaultOwnerID int64 = 1
 // owner is asked first.
 func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ownerID, ok := ro.sessionUser(r); ok {
-			ctx := withPrincipal(r.Context(), Principal{OwnerID: ownerID, Kind: PrincipalSession})
-			next.ServeHTTP(w, r.WithContext(ctx))
+		if p, ok := ro.browserPrincipal(r); ok {
+			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), p)))
 			return
 		}
 
@@ -561,9 +560,8 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if ownerID, ok := ro.sessionUser(r); ok {
-			ctx := withPrincipal(r.Context(), Principal{OwnerID: ownerID, Kind: PrincipalSession})
-			r = r.WithContext(ctx)
+		if p, ok := ro.browserPrincipal(r); ok {
+			r = r.WithContext(withPrincipal(r.Context(), p))
 			// A gallery may still be open while a different login replaces
 			// its cookie. Use the normal htmx reload path in that case.
 			expected := r.Header.Get("X-Jigsmith-Gallery-Session")

@@ -22,9 +22,15 @@
   <p class="login-sub">{{msg "templates.mobile.unavailableHelp"}}</p>
   <a class="btn login-submit" href="/settings">{{msg "templates.mobile.checkAccount"}}</a>
   {{else}}
-  <p class="login-sub">{{msgHTML "templates.mobile.consentQuestion" "device" .Device "account" (tag "strong" (tag "bdi" .Account))}}</p>
-  <p class="login-sub">{{msg "templates.mobile.appScope"}}</p>
-  <p class="login-sub">{{msg "templates.mobile.widgetScope"}}</p>
+  <p class="mobile-question">{{msgHTML "templates.mobile.consentQuestion" "device" .Device "account" (tag "strong" (tag "bdi" .Account))}}</p>
+  <dl class="mobile-scope">
+    <dt>{{msg "templates.mobile.appScopeTitle"}}</dt>
+    <dd>{{msg "templates.mobile.appScope"}}</dd>
+    <dt>{{msg "templates.mobile.widgetScopeTitle"}}</dt>
+    <dd>{{msg "templates.mobile.widgetScope"}}</dd>
+    <dt>{{msg "templates.mobile.endAccessTitle"}}</dt>
+    <dd>{{msg "templates.mobile.endAccess"}}</dd>
+  </dl>
   <details class="mobile-connection">
     <summary>{{msg "templates.mobile.serverAddress"}}</summary>
     <p class="login-sub"><bdi>{{.Issuer}}</bdi></p>

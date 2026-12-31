@@ -248,12 +248,26 @@
   }
 
 
+  // Inside the iPhone app, the app asks once before anything goes to an AI
+  // provider and remembers the answer (WebLibrary.swift). These are the requests
+  // that make a model read something. A browser has no such handler.
+  var AI_REQUEST = /^\/api\/(?:agent\/sessions\/[^/]+\/(?:prompt|interactions\/[^/]+)|artifacts\/[^/]+\/(?:(?:home-)?widget\/generate|themes\/update))(?:\?|$)/;
+
+  function appAllowsAI(method, path) {
+    var app = method === 'POST' && AI_REQUEST.test(path) && window.webkit?.messageHandlers?.jigsmithAI;
+    return app && app.postMessage('ask');
+  }
+
   // apiFetch is fetch against this app's API, credentialed for this visitor.
   // A JSON body gets its Content-Type here so callers stop repeating it.
   window.apiFetch = function(path, opts) {
     var method = ((opts && opts.method) || 'GET').toUpperCase();
     if (readOnly() && isWrite(method)) return Promise.resolve(refused());
-    return send(path, opts);
+    var asked = appAllowsAI(method, path);
+    if (!asked) return send(path, opts);
+    return asked.then(function(allowed) {
+      return allowed ? send(path, opts) : refused(msg('gallery.aiNotAllowed'));
+    });
   };
 
   // apiStateFetch is the artifact-state write path, and the only place a

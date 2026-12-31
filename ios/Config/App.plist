@@ -7,6 +7,22 @@
     <key>JigsmithWidgetKeychain</key><string>$(JIGSMITH_WIDGET_KEYCHAIN)</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Jigsmith connects to your server on this network to load your gallery and update your widgets.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Take a photo for the agent, or let an artifact you approve use the camera.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictate to the agent, or let an artifact you approve use the microphone.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Turn what you dictate into a message for the agent.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Let an artifact you approve use your location.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save a picture from an artifact to your photos.</string>
+    <key>UIAppFonts</key>
+    <array>
+        <string>Fraunces.ttf</string>
+        <string>Fraunces-Italic.ttf</string>
+        <string>SchibstedGrotesk.ttf</string>
+    </array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

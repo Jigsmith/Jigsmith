@@ -50,30 +50,30 @@ struct ScheduleSection: View {
     var body: some View {
         Section {
             if let problem = model.problem {
-                Text(verbatim: problem).font(.callout)
+                Text(verbatim: problem).font(.brand(.callout))
                 Button("Check schedules again") { Task { await model.update(tool, using: client, library: library) } }
             }
             if let jobs = model.schedules, !jobs.isEmpty {
                 ForEach(jobs) { job in
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: job.key).font(.headline)
+                        Text(verbatim: job.key).font(.brand(.body, .semibold))
                         if job.enabled {
-                            Text("Every \(job.interval / 3600) h").font(.caption)
-                        } else { Text("Paused by Jigsmith").font(.caption) }
+                            Text("Every \(job.interval / 3600) h").font(.brand(.caption))
+                        } else { Text("Paused by Jigsmith").font(.brand(.caption)) }
                         if job.failed && job.lastAttempt > 0 {
                             let time = Date(epoch: job.lastAttempt).formatted(date: .abbreviated, time: .shortened)
                             Label("Refresh failed · \(time)", systemImage: "exclamationmark.triangle")
-                                .font(.callout)
+                                .font(.brand(.callout))
                         }
                         let saved = job.lastSuccess ?? (job.failed ? 0 : job.lastAttempt)
                         if saved > 0 {
                             let time = Date(epoch: saved).formatted(date: .abbreviated, time: .shortened)
-                            Text("Last saved · \(time)").font(.callout)
+                            Text("Last saved · \(time)").font(.brand(.callout))
                             let age = Text(Date(epoch: saved), style: .relative)
-                            Text("Refreshed \(age) ago").font(.caption)
-                        } else { Text("No confirmed refresh yet").font(.callout) }
+                            Text("Refreshed \(age) ago").font(.brand(.caption))
+                        } else { Text("No confirmed refresh yet").font(.brand(.callout)) }
                         Button("Stop schedule", role: .destructive) { stopping = job }
-                            .buttonStyle(.bordered).disabled(model.working)
+                            .buttonStyle(.bordered).foregroundStyle(.dangerInk).disabled(model.working)
                     }
                 }
                 if let origin = library.account?.origin {
@@ -84,10 +84,10 @@ struct ScheduleSection: View {
                 }
             }
         } header: {
-            if model.problem != nil || model.schedules?.isEmpty == false { Text("Your scheduled sources") }
+            if model.problem != nil || model.schedules?.isEmpty == false { SheetHeading("Your scheduled sources") }
         } footer: {
             if model.schedules?.isEmpty == false {
-                Text("Jigsmith updates this artifact’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
+                SheetNote("Jigsmith updates this artifact’s saved data. Removing a widget or disconnecting this device leaves these schedules running.")
             }
         }
         .confirmationDialog("Stop future refreshes?", isPresented: Binding(

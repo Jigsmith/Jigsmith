@@ -46,6 +46,7 @@ final class TemplateModel {
 }
 
 struct TemplateList: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var model: TemplateModel
     let didCreate: (Tool) -> Void
 
@@ -55,7 +56,11 @@ struct TemplateList: View {
     }
 
     var body: some View {
-        List {
+        NavigationStack { list }
+    }
+
+    private var list: some View {
+        SheetPage {
             if model.designs.isEmpty {
                 if let problem = model.problem {
                     Text(problem)
@@ -66,15 +71,14 @@ struct TemplateList: View {
                 NavigationLink {
                     TemplateSetup(model: model, design: design, didCreate: didCreate)
                 } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: design.title).font(.headline)
-                        Text(verbatim: design.summary).font(.callout).foregroundStyle(.mutedInk)
-                    }.padding(.vertical, 6)
+                    TitledRow(verbatim: design.title, design.summary)
                 }
-            }.listRowBackground(Color.panel)
+            }
         }
         .navigationTitle("Templates")
-        .scrollContentBackground(.hidden).background(.paper)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        }
         .task { await model.load() }
     }
 }
@@ -93,7 +97,7 @@ private struct TemplateSetup: View {
     }
 
     var body: some View {
-        Form {
+        SheetPage {
             Section {
                 TextField("Title", text: $options.title)
                 if let goal = options.goal {
@@ -104,17 +108,17 @@ private struct TemplateSetup: View {
                 if !design.styles.isEmpty {
                     Picker("Style", selection: $options.style) {
                         ForEach(design.styles, id: \.self) { style in
-                            Text(verbatim: DesignFields.styleName(style)).tag(Optional(style))
+                            Text(verbatim: Starter.styleName(style)).tag(Optional(style))
                         }
                     }
                     .pickerStyle(.segmented)
                 }
             } header: {
-                Text("Artifact and widget")
+                SheetHeading("Artifact and widget")
             } footer: {
-                Text("Create both in your gallery. You can adjust labels, preview each size and review access before installing.")
+                SheetNote("Create both in your gallery. You can adjust labels, preview each size and review access before installing.")
             }
-            if let problem = model.problem { Text(problem).font(.callout) }
+            if let problem = model.problem { Text(problem).font(.brand(.callout)) }
             Section {
                 Button {
                     Task { if let tool = await model.create(options) { didCreate(tool) } }
@@ -122,12 +126,12 @@ private struct TemplateSetup: View {
                     if model.busy { ProgressView("Creating artifact") }
                     else { Label("Create and preview", systemImage: "plus") }
                 }
+                .buttonStyle(PrimaryButton()).fillsRow()
                 .disabled(options.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || options.title.count > 56)
             }
         }
         .disabled(model.busy)
         .interactiveDismissDisabled(model.busy)
         .navigationTitle(design.title)
-        .scrollContentBackground(.hidden).background(.paper)
     }
 }

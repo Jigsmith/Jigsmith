@@ -424,6 +424,11 @@
 #modify-mode[data-surface="conversation"] .modify-conversation {
   display: flex;
 }
+/* Around a phone's status bar and home indicator the browser shows the page's
+   color, so the conversation reaches the screen's edges. */
+body:has(#modify-mode[data-surface="conversation"]) {
+  background: var(--color-panel);
+}
 /* One measurement of the header and reply row, taken while a pull is deciding
    where the picture lands: it has to lay out to be measured, and must not be
    seen or touched. */

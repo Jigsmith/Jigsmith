@@ -46,6 +46,11 @@
 /* Keep both decisions clear of the system sign-in sheet’s floating toolbar. */
 .mobile-authorization{min-height:100dvh}
 .mobile-authorization .login-form{margin-top:var(--space-2)}
+.mobile-question{font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--color-ink)}
+.mobile-scope{display:grid;gap:var(--space-1);margin:var(--space-5) 0;line-height:1.5}
+.mobile-scope dt{font-size:var(--text-secondary);font-weight:600;color:var(--color-ink)}
+.mobile-scope dd{margin:0 0 var(--space-4);font-size:var(--text-secondary);color:var(--color-muted)}
+.mobile-scope dd:last-child{margin:0}
 .mobile-connection{margin-top:var(--space-2);font-size:14px}
 .mobile-connection summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:12px}
 @media (max-height:700px){

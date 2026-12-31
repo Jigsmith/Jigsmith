@@ -68,6 +68,7 @@ var accountTables = map[string]accountTable{
 	"connector_proposals":      {reachCascade, "public API setup proposals and decisions cascade from the owner's artifacts", "SELECT COUNT(*) FROM connector_proposals WHERE artifact_id = '" + deletedArtifact + "' OR owner_id = ?1"},
 	"artifact_preferences":     {reachTrigger, "the user-delete trigger erases viewer preferences, including on received files; preferences for a deleted artifact also cascade from artifacts(id)", "SELECT COUNT(*) FROM artifact_preferences WHERE viewer_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"mobile_devices":           {reachTrigger, "mobile_account_delete revokes every device", "SELECT count(*) FROM mobile_devices WHERE owner_id=?1"},
+	"mobile_web_sessions":      {reachCascade, "each web view sign-in belongs to a device", "SELECT count(*) FROM mobile_web_sessions WHERE device_id='deleted-device' AND ?1>0"},
 	"mobile_tokens":            {reachCascade, "each credential belongs to a device", "SELECT count(*) FROM mobile_tokens WHERE device_id='deleted-device' AND ?1>0"},
 	"mobile_pairing":           {reachNone, "operator-only digest for an unclaimed legacy instance, cleared at first account creation", ""},
 	"state_generations":        {reachTrigger, "state_account_deleted removes progress on shared tools as well", "SELECT COUNT(*) FROM state_generations WHERE user_id=?1 OR artifact_id='" + deletedArtifact + "'"},
@@ -387,7 +388,8 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_devices VALUES ('deleted-device',?, 'https://test',0,'iPhone',0,0,100,1);
  INSERT INTO home_bindings VALUES ('gone','deleted-device','member-artifact',1,'scope',1);
  INSERT INTO home_receipts VALUES ('gone',1,'operation',X'02',1,100);
- INSERT INTO mobile_tokens VALUES (X'01',X'02','deleted-device','app',10,20)`, member.ID)
+ INSERT INTO mobile_tokens VALUES (X'01',X'02','deleted-device','app',10,20);
+ INSERT INTO mobile_web_sessions VALUES (X'03','deleted-device',20)`, member.ID)
 	require.NoError(t, err)
 	return accountFixture{s: s, admin: admin, member: member}
 }

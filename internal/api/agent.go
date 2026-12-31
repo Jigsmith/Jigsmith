@@ -790,8 +790,8 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 // unauthenticated instance mints no tickets, and requiring one there would
 // break the deployment shape authMiddleware deliberately waves through.
 func (ro *Router) authorizeEventStream(r *http.Request) (Principal, bool) {
-	if ownerID, ok := ro.sessionUser(r); ok {
-		return Principal{OwnerID: ownerID, Kind: PrincipalSession}, true
+	if p, ok := ro.browserPrincipal(r); ok {
+		return p, true
 	}
 	if ro.cfg.AuthToken == "" && !ro.loginEnabled() {
 		return Principal{OwnerID: defaultOwnerID, Kind: PrincipalNone}, true

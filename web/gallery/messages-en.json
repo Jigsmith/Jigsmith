@@ -1144,6 +1144,10 @@
     "message": "Working…",
     "description": "Modify mode (the agent conversation on a tool's page). Status while the agent works."
   },
+  "gallery.aiNotAllowed": {
+    "message": "Allow the agent in the app to continue. Nothing was sent.",
+    "description": "Error in the iPhone app when the person declined to share anything with an AI provider and the page needed it."
+  },
   "gallery.readOnly": {
     "message": "Sign in to edit this gallery.",
     "description": "Error when a visitor without an account tries to change something. 'Gallery' is the person's collection of artifacts."

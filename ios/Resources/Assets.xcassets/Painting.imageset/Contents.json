@@ -1,0 +1,9 @@
+{
+  "images" : [
+    { "idiom" : "iphone", "filename" : "day-phone.heic", "scale" : "3x" },
+    { "idiom" : "iphone", "filename" : "dusk-phone.heic", "scale" : "3x", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ] },
+    { "idiom" : "ipad", "filename" : "day-wide.heic", "scale" : "2x" },
+    { "idiom" : "ipad", "filename" : "dusk-wide.heic", "scale" : "2x", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ] }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

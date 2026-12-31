@@ -18,7 +18,7 @@
 <html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1{{if .InApp}},viewport-fit=cover{{end}}">
 <title>{{msg "templates.new.title"}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead" .GalleryTheme}}
@@ -62,6 +62,8 @@
      The initial note matches the default agent route; setMode copies the
      selected tile's server-rendered text without replacing any form fields. */}}
 <p class="route-description" id="route-description" aria-live="polite">{{msg "templates.new.agentNote"}}</p>
+{{/* The iPhone app opens its own list of ready-made artifacts for this link. */}}
+{{if .InApp}}<a class="new-templates" href="/mobile/templates"><i class="ph ph-squares-four" aria-hidden="true"></i> <span><b>{{msg "templates.new.templates"}}</b> <span class="muted">{{msg "templates.new.templatesNote"}}</span></span> <i class="ph ph-caret-right" aria-hidden="true"></i></a>{{end}}
 
 {{/* The agent brief. Deliberately a form of named fields rather than one
      freeform prompt box: the answers are what the agent surface builds its

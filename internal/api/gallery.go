@@ -1476,6 +1476,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header := artifactHeader(a, creds.ReadOnly, share != nil, modify)
 	header.Floating.HasHome = entry.HasHome && creds.StateWritable
 	header.Floating.RelayEnabled = creds.RelayEnabled
+	header.Floating.InApp = creds.InApp
 	header.Floating.ConnectionProtected = policy.Protected
 	if creds.ReadOnly {
 		entry.Review = nil

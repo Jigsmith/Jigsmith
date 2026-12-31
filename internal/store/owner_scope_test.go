@@ -484,6 +484,8 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"StopHome":                  "MobileIdentity is checked against a live foreground credential inside the transaction",
 		"UseHome":                   "re-authorizes the viewer, grant and binding in the state mutation transaction",
 		"CompareStateAsViewer":      "takes the viewer and resolves only that viewer's authorized rows inside the transaction",
+		"AuthenticateMobileWeb":     "derives the signed-in viewer from the presented issuer and web view token",
+		"CreateMobileWebSession":    "acts for the owner and device in an identity AuthenticateMobile resolved",
 		"AuthenticateMobile":        "derives the signed-in viewer from the presented issuer and access token",
 		"EnrollDevice":              "the account accompanies the verified grant in MobileEnrollment.OwnerID",
 		"RefreshMobile":             "rotation scopes to the device and viewer of the one-use refresh digest",

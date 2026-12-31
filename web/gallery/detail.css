@@ -4,6 +4,12 @@
  * detail-page-specific rules live here. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);height:100vh;height:100dvh;overflow:hidden}
+/* Beside a phone's status bar and home indicator the browser continues the
+ * body's own color. A dialog's backdrop stops at the page, so the body takes
+ * its shade there while this ground keeps the page itself as it was. */
+html,body::before{background:var(--color-ground)}
+body::before{content:"";position:fixed;inset:0}
+body:has(dialog.modal-dialog[open]){background:var(--overlay)}
 /* The artifact fills the window (Exh-ghuv), less the band the artifact bar
  * reserves at the bottom (Exh-i8q4). pip.js measures the bar into
  * --pip-reserve on every frame it changes size, so the band and the bar move

@@ -74,6 +74,7 @@ func (ro *Router) setupMobileRoutes() {
 		app.Get("/library", ro.mobileLibrary)
 		ro.mobileAgentRoutes(app)
 		ro.homeRoutes(app, r.With(ro.mobileAccess(store.MobileWidget)))
+		app.Post("/web-session", ro.mobileWebSession)
 		app.Post("/logout", ro.mobileLogout)
 	})
 }

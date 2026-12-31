@@ -41,6 +41,10 @@ import (
 type pageCredentials struct {
 	Clerk *clerkView
 
+	// InApp says the page is shown inside the iPhone app, which provides some
+	// of what the web page would otherwise only describe.
+	InApp bool
+
 	// Opaque login partition. A successful sign-in can land on any app
 	// page, including Settings, while a previous gallery remains open.
 	PictureSession string
@@ -132,8 +136,13 @@ func (ro *Router) pageCredentials(r *http.Request) pageCredentials {
 	anonymous := publicVisitor(ctx)
 	p := principalFromCtx(ctx)
 	readOnly := p.ReadOnly
+	clerk := ro.clerkView(r)
+	if p.AppDevice != "" {
+		clerk = nil // the device's session is not one Clerk knows or can renew
+	}
 	return pageCredentials{
-		Clerk:              ro.clerkView(r),
+		Clerk:              clerk,
+		InApp:              p.AppDevice != "",
 		PictureSession:     ro.galleryPictureSession(r),
 		Token:              ro.pageToken(ctx, anonymous),
 		RelayEnabled:       ro.cfg.Relay.Enabled && !anonymous,
@@ -206,6 +215,10 @@ func (ro *Router) galleryPictureSession(r *http.Request) string {
 		return ""
 	}
 	viewer := ownerIDFromCtx(r.Context())
+	if device := principalFromCtx(r.Context()).AppDevice; device != "" {
+		// Each launch renews the session. The pictures belong to the device.
+		return ro.tokens.GallerySession("app:"+device, viewer)
+	}
 	if ro.cfg.Clerk != nil {
 		if id := ro.cfg.Clerk.SessionID(r); id != "" {
 			return ro.tokens.GallerySession("clerk:"+id, viewer)

@@ -21,6 +21,8 @@ type MobileStore interface {
 	CheckMobileDevice(ctx context.Context, owner int64, device, issuer string, legacy bool) error
 	MobileDevices(context.Context, int64) ([]MobileDevice, error)
 	RevokeDevice(ctx context.Context, owner int64, id string) error
+	CreateMobileWebSession(context.Context, MobileIdentity) (MobileWebSession, error)
+	AuthenticateMobileWeb(ctx context.Context, issuer, token string) (owner int64, device string, err error)
 	MobileLibrary(ctx context.Context, viewer int64, after string, limit int) ([]MobileTool, error)
 }
 

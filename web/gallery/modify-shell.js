@@ -1928,7 +1928,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The lift is only for the field that is open in front of the keyboard, so a
   // focus change has to re-measure as much as a viewport change does.
   listen(elements.request, 'focus', applyKeyboardInset);
-  listen(elements.request, 'blur', applyKeyboardInset);
+  // A tap on Send takes the focus first. The pill waits for that tap to land
+  // before it drops, or the tap would miss the button.
+  listen(elements.request, 'blur', () => window.setTimeout(applyKeyboardInset));
   // Typing makes the field taller, which moves the queue row with it.
   listen(elements.request, 'input', measureBar);
   // The first message turns "Describe the change" into "Reply", and anything

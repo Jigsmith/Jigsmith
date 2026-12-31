@@ -66,9 +66,9 @@ struct WidgetControls: View {
     private var showSizes: Bool { sizes.contains { options[$0] != options[size] } }
 
     var body: some View {
-        Section("Widget controls") {
+        Section {
             if options.isEmpty {
-                Text("No changes available. Refresh the widget or open the artifact in your browser.")
+                Text("No changes available. Refresh the widget or open the artifact.")
             } else {
                 if binding.mode == "shared" {
                     Text("Everyone who shares this data can see your changes.")
@@ -83,8 +83,10 @@ struct WidgetControls: View {
                         .accessibilityHint("Review this change before saving.")
                 }
             }
+        } header: {
+            SheetHeading("Widget controls")
         }
-        .task(id: home.sampleVersion) {
+        .task(id: home.valuesVersion) {
             options = home.changes(for: binding, matching: freshness)
             if options[size] == nil, let first = sizes.first { size = first }
         }
