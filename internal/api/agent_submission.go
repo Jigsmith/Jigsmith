@@ -100,17 +100,28 @@ func (ro *Router) writeSubmissionRefusal(w http.ResponseWriter, r *http.Request,
 	writeSubmissionResult(w, r, s, result)
 }
 
-func writeSubmissionResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {
+// submissionAccepted reports whether a receipt proves the prompt was admitted
+// to Pi. Unknown and pending outcomes remain uncertain, never accepted.
+func submissionAccepted(result agent.SubmissionResult) bool {
 	switch result.Status {
-	case agent.SubmissionRefused:
-		writeSubmissionRefusalResult(w, r, s, result)
 	case agent.SubmissionAccepted, agent.SubmissionDone, agent.SubmissionStopped, agent.SubmissionFailed:
-		setSubmissionHeaders(w, result.Status, result.Replayed)
-		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+		return true
 	default:
-		setSubmissionHeaders(w, result.Status, result.Replayed)
-		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.agent.platformFailure"))
+		return false
 	}
+}
+
+func writeSubmissionResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {
+	if result.Status == agent.SubmissionRefused {
+		writeSubmissionRefusalResult(w, r, s, result)
+		return
+	}
+	setSubmissionHeaders(w, result.Status, result.Replayed)
+	if submissionAccepted(result) {
+		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.agent.platformFailure"))
 }
 
 func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {

@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/momja/Jigsmith/internal/agent"
@@ -107,6 +109,32 @@ func existingSubmissionReceipt(s *agent.Session, id string) bool {
 
 func modifyUploadSendsFiles(upload *modifyUpload) bool {
 	return upload != nil && (len(upload.Files) > 0 || len(upload.References) > 0)
+}
+
+// modifyPausedHistoryPrompt keeps the validated browser request for a paused
+// History snapshot, without the uploaded bytes. A file-bearing request marks
+// its restored prompt so the browser holds it for explicit review instead of
+// silently resending text without its attachments.
+func modifyPausedHistoryPrompt(upload *modifyUpload) json.RawMessage {
+	if upload == nil {
+		return nil
+	}
+	raw, err := json.Marshal(upload.Request)
+	if err != nil {
+		return nil
+	}
+	if modifyUploadSendsFiles(upload) {
+		var prompt map[string]json.RawMessage
+		if json.Unmarshal(raw, &prompt) != nil {
+			return nil
+		}
+		prompt["attachment_review_required"] = json.RawMessage("true")
+		raw, err = json.Marshal(prompt)
+		if err != nil {
+			return nil
+		}
+	}
+	return raw
 }
 
 // sessionIsModifyConversation reports whether this live session is a browser
@@ -262,6 +290,8 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 		ro.writeModifyUploadRefusal(w, r, s, submissionID, err)
 		return
 	}
+	pausedPrompt := modifyPausedHistoryPrompt(upload)
+	head, _ := strconv.Atoi(r.URL.Query().Get("draft_head"))
 	fingerprint := upload.Fingerprint
 	refusalFn := ro.submissionPromptRefusal(r, s)
 	descriptors := agentPromptDescriptors(upload.Request.Snippets)
@@ -347,5 +377,8 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 		ro.releaseRefusedModifyStaged(r.Context(), ownerID, s.ArtifactID(), s.ID, resolved.StagedIDs)
 	}
 	releaseResolution()
+	if !result.Replayed && len(pausedPrompt) > 0 && submissionAccepted(result) {
+		s.RememberModifyPrompt(pausedPrompt, head)
+	}
 	ro.writePromptSubmissionOutcome(w, r, s, result, promptErr)
 }
