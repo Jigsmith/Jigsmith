@@ -195,29 +195,44 @@ done
 	require.NoError(t, err)
 	assert.Empty(t, rows, "validation refusals stage nothing")
 
-	// A body cut off mid-file is an incomplete transport, not a validation
-	// refusal: it binds no receipt and stages nothing, so the same id can
-	// retry the complete request instead of getting a submission conflict.
+	// A body cut off in a header or mid-file is an incomplete transport, not a
+	// validation refusal: it binds no receipt and stages nothing, so the same id
+	// can retry the complete request instead of getting a submission conflict.
 	retryRequest := map[string]any{
 		"message": "retry the complete file", "attachment_revision": 0,
 		"attachments": []any{map[string]any{"file": 0}},
 	}
 	retryFiles := []modifyTestFile{{name: "notes.txt", contentType: "text/plain", data: []byte("complete file bytes")}}
 	fullBody, contentType := modifyTestMultipart(t, retryRequest, retryFiles, true)
-	cut := bytes.Index(fullBody, []byte("complete file bytes")) + 8
+	requestHeader := bytes.Index(fullBody, []byte(`Content-Disposition: form-data; name="request"`))
+	fileHeader := bytes.Index(fullBody, []byte(`Content-Disposition: form-data; name="files"`))
+	require.GreaterOrEqual(t, requestHeader, 0)
+	require.GreaterOrEqual(t, fileHeader, 0)
 	const retryID = "sub-truncated-file-1"
-	truncated := httptest.NewRequest(http.MethodPost,
-		"/api/agent/sessions/"+session.ID+"/prompt?idle_only=1&stream_id="+session.StreamID, bytes.NewReader(fullBody[:cut]))
-	truncated.Header.Set("Content-Type", contentType)
-	truncated.Header.Set("Authorization", authHeader())
-	truncated.Header.Set(agentSubmissionIDHeader, retryID)
-	response = httptest.NewRecorder()
-	r.ServeHTTP(response, truncated)
-	require.Equal(t, http.StatusRequestTimeout, response.Code, response.Body.String())
-	assert.Empty(t, response.Header().Get(agentSubmissionStatusHeader), "lost transport is not a definitive validation refusal")
-	rows, err = r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
-	require.NoError(t, err)
-	assert.Empty(t, rows, "a truncated upload stages nothing")
+	for _, cut := range []struct {
+		name string
+		at   int
+	}{
+		{"request header", requestHeader + len(`Content-Disposition: form-data;`)},
+		{"file header", fileHeader + len(`Content-Disposition: form-data;`)},
+		{"file body", bytes.Index(fullBody, []byte("complete file bytes")) + 8},
+	} {
+		t.Run(cut.name, func(t *testing.T) {
+			truncated := httptest.NewRequest(http.MethodPost,
+				"/api/agent/sessions/"+session.ID+"/prompt?idle_only=1&stream_id="+session.StreamID,
+				bytes.NewReader(fullBody[:cut.at]))
+			truncated.Header.Set("Content-Type", contentType)
+			truncated.Header.Set("Authorization", authHeader())
+			truncated.Header.Set(agentSubmissionIDHeader, retryID)
+			response := httptest.NewRecorder()
+			r.ServeHTTP(response, truncated)
+			require.Equal(t, http.StatusRequestTimeout, response.Code, response.Body.String())
+			assert.Empty(t, response.Header().Get(agentSubmissionStatusHeader), "lost transport is not a definitive validation refusal")
+			rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+			require.NoError(t, err)
+			assert.Empty(t, rows, "a truncated upload stages nothing")
+		})
+	}
 
 	retried := modifyPromptMultipart(t, r, session.ID, session.StreamID, retryID, retryRequest, retryFiles)
 	require.Equal(t, http.StatusAccepted, retried.Code, retried.Body.String())

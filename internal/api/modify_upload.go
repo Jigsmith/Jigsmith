@@ -127,11 +127,16 @@ func parseModifyUpload(r *http.Request, loc messages.Locale) (*modifyUpload, err
 		return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest")))
 	}
 	limited := &modifyUploadLimitedReader{r: modifyUploadBody(r), remaining: maxModifyUploadBodyBytes}
-	reader := multipart.NewReader(limited, params["boundary"])
+	boundary := params["boundary"]
+	finalBoundary := newModifyUploadFinalBoundary(limited, boundary)
+	reader := multipart.NewReader(finalBoundary, boundary)
 	requestSeen := false
 	for {
 		part, err := reader.NextPart()
 		if err == io.EOF {
+			if !finalBoundary.seen() {
+				return rawFail(modifyUploadReadError(loc, err, limited))
+			}
 			break
 		}
 		if err != nil {
@@ -661,4 +666,182 @@ func (l *modifyUploadLimitedReader) Read(p []byte) (int, error) {
 	n, err := l.r.Read(p)
 	l.remaining -= int64(n)
 	return n, err
+}
+
+// modifyUploadFinalBoundary watches the raw multipart stream for a complete
+// final boundary line. The multipart package returns a bare io.EOF both after
+// a final boundary and when a part header is cut off at the end of the body, so
+// the reader's EOF alone cannot distinguish a complete upload from a lost one.
+// It tracks only line state, so memory stays bounded by the boundary length.
+type modifyUploadFinalBoundary struct {
+	r                 io.Reader
+	delimiterPrefix   []byte // "--" + boundary
+	state             modifyUploadBoundaryLineState
+	prefixMatched     int
+	lfOnly            bool
+	sawDelimiter      bool
+	sawFinal          bool
+	precededByCRLF    bool
+	previousByteWasCR bool
+}
+
+type modifyUploadBoundaryLineState uint8
+
+const (
+	modifyUploadLinePrefix modifyUploadBoundaryLineState = iota
+	modifyUploadLineAfterDelimiter
+	modifyUploadLineAfterFinalDash
+	modifyUploadLineFinal
+	modifyUploadLineFinalWhitespace
+	modifyUploadLineFinalCR
+	modifyUploadLineDelimiterWhitespace
+	modifyUploadLineDelimiterCR
+	modifyUploadLineOther
+)
+
+type modifyUploadBoundaryLineKind uint8
+
+const (
+	modifyUploadBoundaryNotBoundary modifyUploadBoundaryLineKind = iota
+	modifyUploadBoundaryDelimiter
+	modifyUploadBoundaryFinal
+)
+
+func newModifyUploadFinalBoundary(r io.Reader, boundary string) *modifyUploadFinalBoundary {
+	return &modifyUploadFinalBoundary{
+		r:               r,
+		delimiterPrefix: []byte("--" + boundary),
+	}
+}
+
+func (f *modifyUploadFinalBoundary) seen() bool { return f.sawFinal }
+
+func (f *modifyUploadFinalBoundary) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if n > 0 {
+		f.observe(p[:n])
+	}
+	if err == io.EOF {
+		f.finishEOF()
+	}
+	return n, err
+}
+
+func (f *modifyUploadFinalBoundary) observe(data []byte) {
+	for _, b := range data {
+		if b == '\n' {
+			crlf := f.previousByteWasCR
+			f.finishLine(f.lineKindAtNewline(), crlf)
+			f.previousByteWasCR = false
+			continue
+		}
+		f.previousByteWasCR = b == '\r'
+		f.consumeByte(b)
+	}
+}
+
+func (f *modifyUploadFinalBoundary) consumeByte(b byte) {
+	switch f.state {
+	case modifyUploadLinePrefix:
+		if f.prefixMatched < len(f.delimiterPrefix) && b == f.delimiterPrefix[f.prefixMatched] {
+			f.prefixMatched++
+			if f.prefixMatched == len(f.delimiterPrefix) {
+				f.state = modifyUploadLineAfterDelimiter
+			}
+			return
+		}
+		f.state = modifyUploadLineOther
+	case modifyUploadLineAfterDelimiter:
+		switch b {
+		case '-':
+			f.state = modifyUploadLineAfterFinalDash
+		case ' ', '\t':
+			f.state = modifyUploadLineDelimiterWhitespace
+		case '\r':
+			f.state = modifyUploadLineDelimiterCR
+		default:
+			f.state = modifyUploadLineOther
+		}
+	case modifyUploadLineAfterFinalDash:
+		if b == '-' {
+			f.state = modifyUploadLineFinal
+		} else {
+			f.state = modifyUploadLineOther
+		}
+	case modifyUploadLineFinal:
+		switch b {
+		case ' ', '\t':
+			f.state = modifyUploadLineFinalWhitespace
+		case '\r':
+			f.state = modifyUploadLineFinalCR
+		default:
+			f.state = modifyUploadLineOther
+		}
+	case modifyUploadLineFinalWhitespace:
+		switch b {
+		case ' ', '\t':
+		case '\r':
+			f.state = modifyUploadLineFinalCR
+		default:
+			f.state = modifyUploadLineOther
+		}
+	case modifyUploadLineDelimiterWhitespace:
+		switch b {
+		case ' ', '\t':
+		case '\r':
+			f.state = modifyUploadLineDelimiterCR
+		default:
+			f.state = modifyUploadLineOther
+		}
+	default:
+		f.state = modifyUploadLineOther
+	}
+}
+
+func (f *modifyUploadFinalBoundary) lineKindAtNewline() modifyUploadBoundaryLineKind {
+	switch f.state {
+	case modifyUploadLineAfterDelimiter, modifyUploadLineDelimiterWhitespace, modifyUploadLineDelimiterCR:
+		return modifyUploadBoundaryDelimiter
+	case modifyUploadLineFinal, modifyUploadLineFinalWhitespace, modifyUploadLineFinalCR:
+		return modifyUploadBoundaryFinal
+	default:
+		return modifyUploadBoundaryNotBoundary
+	}
+}
+
+func (f *modifyUploadFinalBoundary) finishLine(kind modifyUploadBoundaryLineKind, crlf bool) {
+	switch kind {
+	case modifyUploadBoundaryDelimiter:
+		if !f.sawDelimiter {
+			f.sawDelimiter = true
+			f.lfOnly = !crlf
+		}
+	case modifyUploadBoundaryFinal:
+		if f.finalAllowed(crlf) {
+			f.sawFinal = true
+		}
+	}
+	f.state = modifyUploadLinePrefix
+	f.prefixMatched = 0
+	f.precededByCRLF = crlf
+}
+
+func (f *modifyUploadFinalBoundary) finalAllowed(crlf bool) bool {
+	if f.lfOnly && crlf || !f.lfOnly && !crlf {
+		return false
+	}
+	if f.sawDelimiter && !f.lfOnly {
+		return f.precededByCRLF
+	}
+	return true
+}
+
+func (f *modifyUploadFinalBoundary) finishEOF() {
+	switch f.state {
+	case modifyUploadLineFinal, modifyUploadLineFinalWhitespace:
+		if f.sawDelimiter && !f.lfOnly && !f.precededByCRLF {
+			return
+		}
+		f.sawFinal = true
+	}
 }

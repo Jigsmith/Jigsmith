@@ -502,27 +502,88 @@ func TestParseModifyUploadTruncatedBodyDoesNotBindFingerprint(t *testing.T) {
 		"message": "use this file", "attachment_revision": 0,
 		"attachments": []any{map[string]any{"file": 0}},
 	}
+	fileData := []byte("complete file bytes")
 	body, contentType := modifyTestMultipart(t, request, []modifyTestFile{
-		{name: "notes.txt", contentType: "text/plain", data: []byte("complete file bytes")},
+		{name: "notes.txt", contentType: "text/plain", data: fileData},
 	}, true)
-	cut := bytes.Index(body, []byte("complete file bytes")) + 8
-	_, err := parseModifyUploadHTTP(t, body[:cut], contentType)
-	require.Error(t, err)
-	var uploadErr *modifyUploadError
-	require.ErrorAs(t, err, &uploadErr)
-	assert.True(t, uploadErr.Incomplete)
-	assert.False(t, uploadErr.HasFingerprint, "an incomplete body must not bind the retry identity")
-	assert.Equal(t, http.StatusRequestTimeout, uploadErr.Status)
+	requestHeaderStart := bytes.Index(body, []byte(`Content-Disposition: form-data; name="request"`))
+	fileHeaderStart := bytes.Index(body, []byte(`Content-Disposition: form-data; name="files"`))
+	require.GreaterOrEqual(t, requestHeaderStart, 0)
+	require.GreaterOrEqual(t, fileHeaderStart, 0)
+	fileHeaderEnd := fileHeaderStart + bytes.Index(body[fileHeaderStart:], []byte("\r\n\r\n")) + 4
+	filenameStart := bytes.Index(body, []byte(`filename="notes.txt"`))
+	require.GreaterOrEqual(t, filenameStart, 0)
+	closingStart := bytes.LastIndex(body, []byte("\r\n--")) + 2
+	require.Greater(t, closingStart, fileHeaderEnd)
+	for _, cut := range []struct {
+		name string
+		at   int
+	}{
+		{"request header", requestHeaderStart + len(`Content-Disposition: form-data;`)},
+		{"file header after content-disposition", fileHeaderStart + len(`Content-Disposition: form-data;`)},
+		{"file header after filename", filenameStart + len(`filename="notes.txt"`)},
+		{"file header complete before body", fileHeaderEnd},
+		{"file body", bytes.Index(body, fileData) + 8},
+		{"closing boundary", closingStart + 5},
+	} {
+		t.Run(cut.name, func(t *testing.T) {
+			_, err := parseModifyUploadHTTP(t, body[:cut.at], contentType)
+			require.Error(t, err)
+			var uploadErr *modifyUploadError
+			require.ErrorAs(t, err, &uploadErr)
+			assert.True(t, uploadErr.Incomplete)
+			assert.False(t, uploadErr.HasFingerprint, "an incomplete body must not bind the retry identity")
+			assert.Equal(t, http.StatusRequestTimeout, uploadErr.Status)
+		})
+	}
+
+	// A final boundary is complete without its optional trailing CRLF.
+	upload, err := parseModifyUploadHTTP(t, bytes.TrimSuffix(body, []byte("\r\n")), contentType)
+	require.NoError(t, err)
+	require.Len(t, upload.Files, 1)
+	assert.Equal(t, fileData, upload.Files[0].Data)
 
 	badBody, badType := modifyTestMultipart(t, request, []modifyTestFile{
 		{name: "notes.txt", contentType: "text/plain", data: []byte{0xff}},
 	}, true)
 	_, err = parseModifyUploadHTTP(t, badBody, badType)
 	require.Error(t, err)
+	var uploadErr *modifyUploadError
 	require.ErrorAs(t, err, &uploadErr)
 	assert.False(t, uploadErr.Incomplete)
 	assert.True(t, uploadErr.HasFingerprint, "a completed bad file remains a definite refusal")
 	assert.Equal(t, http.StatusBadRequest, uploadErr.Status)
+}
+
+func TestParseModifyUploadIgnoresFinalBoundaryTextInsideBody(t *testing.T) {
+	const boundary = "modify-final-boundary-test"
+	contentType := "multipart/form-data; boundary=" + boundary
+	requestJSON := `{"message":"use this file","attachment_revision":0,"attachments":[{"file":0}]}`
+	fileData := "before\n--" + boundary + "--\r\nafter"
+	full := "--" + boundary + "\r\n" +
+		`Content-Disposition: form-data; name="request"` + "\r\n\r\n" + requestJSON + "\r\n" +
+		"--" + boundary + "\r\n" +
+		`Content-Disposition: form-data; name="files"; filename="notes.txt"` + "\r\n" +
+		"Content-Type: text/plain\r\n\r\n" + fileData + "\r\n" +
+		"--" + boundary + "--\r\n"
+	upload, err := parseModifyUploadHTTP(t, []byte(full), contentType)
+	require.NoError(t, err)
+	require.Len(t, upload.Files, 1)
+	assert.Equal(t, fileData, string(upload.Files[0].Data))
+
+	partial := "--" + boundary + "\r\n" +
+		`Content-Disposition: form-data; name="request"` + "\r\n\r\n" + requestJSON + "\r\n" +
+		"--" + boundary + "\r\n" +
+		`Content-Disposition: form-data; name="files"; filename="notes.txt"` + "\r\n" +
+		"Content-Type: text/plain\r\n\r\n" + fileData + "\r\n" +
+		"--" + boundary + "\r\n" +
+		`Content-Disposition: form-data;`
+	_, err = parseModifyUploadHTTP(t, []byte(partial), contentType)
+	require.Error(t, err)
+	var uploadErr *modifyUploadError
+	require.ErrorAs(t, err, &uploadErr)
+	assert.True(t, uploadErr.Incomplete)
+	assert.False(t, uploadErr.HasFingerprint)
 }
 
 func TestParseModifyUploadBodyLimitAndErrorMapping(t *testing.T) {
