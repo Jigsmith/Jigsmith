@@ -1177,28 +1177,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // releases only the matching waiting row and admission ownership; another
   // queued change keeps its place and resources.
   function releaseAcceptedSubmission(submissionId) {
-    if (!submissionId) return { released: false, directPending: false };
+    if (!submissionId) return false;
     const direct = heldDirectDraft?.submissionId === submissionId ? heldDirectDraft : null;
     if (direct) heldDirectDraft = null;
     retireUncertainSubmission(submissionId);
     clearUncertainNotice(submissionId);
     let released = false;
-    let directPending = false;
     if (admission?.entry?.submissionId === submissionId && settleAdmission(admission, true)) {
       released = true;
     }
     if (releaseSubmissionSlot(submissionId)) released = true;
     if (direct) {
-      const settled = typeof onAdmitted === 'function'
-        ? onAdmitted(direct.draft, { direct: true }) : true;
-      directPending = settled === false;
+      if (typeof onAdmitted === 'function') onAdmitted(direct.draft, { direct: true });
       released = true;
     }
     if (released) {
       renderSlot();
       publishRun();
     }
-    return { released, directPending };
+    return released;
   }
 
   function recordSubmissionReceipt(run, incoming, { release = !run?.releaseDeferred } = {}) {
@@ -2338,7 +2335,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaveObservation();
     sessionId = null;
     startPrivacyOver();
-    reportAttachments({}, { reset: true });
+    // An ended observation takes the old stream's saved selections with it;
+    // keep any remaining unsent draft files visible as unavailable.
+    reportAttachments({}, { reset: true, lost: true });
     clearQuestions();
     document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -2399,11 +2398,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     startPrivacyOver();
     // Resolve authoritative acceptance while the composer still has the
     // selection it compares against, then keep every remaining unsent saved
-    // selection visible as unavailable across the involuntary reset.
-    let directPending = false;
-    if (accepted) ({ directPending } = releaseAcceptedSubmission(submissionId));
+    // selection visible as unavailable across the involuntary reset. The
+    // composer distinguishes an emptied accepted draft from a remaining draft.
+    if (accepted) releaseAcceptedSubmission(submissionId);
     markLostDraftsUnavailable();
-    reportAttachments({}, { reset: true, lost: unknown || !accepted || directPending });
+    reportAttachments({}, { reset: true, lost: true });
     // Keep any unresolved question card in the conversation for review, but
     // retire its live blocking state with the process that asked it.
     clearQuestions();
@@ -3023,8 +3022,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       beginStream(started);
       // A replacement process starts with its own empty selection revision,
       // not the reaped stream's. Reset before holding the reviewed draft or
-      // its old expected revision would reject every resend as stale.
-      reportAttachments(started, { reset: true });
+      // its old expected revision would reject every resend as stale; any
+      // separate unsent draft keeps its saved files as unavailable.
+      reportAttachments(started, { reset: true, lost: true });
       for (const id of unavailableAttachmentIDs(activeAttachments)) unavailableIDs.add(id);
       startPrivacyOver(started.private_state, started.privacy_revision);
       connectEvents(started.sse_ticket);

@@ -524,10 +524,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     };
   }
 
-  // Saved files from a process whose outcome stayed unknown cannot be sent
-  // into its replacement. Keep what the draft already showed as an explicit
-  // selection marked unavailable, so it stays visible until removed or
-  // reselected instead of disappearing when the old active set resets.
+  // Saved files from an involuntarily reset stream cannot be sent into its
+  // replacement. Keep what the draft already showed as an explicit selection
+  // marked unavailable, so it stays visible until removed or reselected
+  // instead of disappearing when the old active set resets.
   function markDraftSavedUnavailable() {
     const entries = currentEntries();
     if (!entries.some(entry => !entry.file)) return false;

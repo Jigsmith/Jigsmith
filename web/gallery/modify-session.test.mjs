@@ -4765,7 +4765,7 @@ for (const durable of [true, false]) {
 }
 
 for (const durable of [true, false]) {
-  test(`an attached process loss publishes lost attachment state only when durable=${durable}`, async () => {
+  test(`an attached process loss publishes lost attachment state durable=${durable}`, async () => {
     const active = [{ id: 'att-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 }];
     const h = await harness({ responses: {
       create: () => json(201, {
@@ -4782,7 +4782,7 @@ for (const durable of [true, false]) {
     });
     await h.settle();
     const last = h.attachmentStates.at(-1);
-    assert.equal(last.lost, durable ? undefined : true);
+    assert.equal(last.lost, true, 'the composer decides whether any remaining draft needs preserving');
     assert.deepEqual(JSON.parse(JSON.stringify(last.attachments)), []);
     if (durable) {
       assert.equal(result.kind, 'accepted', 'a durable acceptance still succeeds normally');
@@ -5317,7 +5317,7 @@ test('a live paused file-bearing question is held for review instead of resendin
   assert.equal(h.api.prompts().length, 1, 'the attached question never restarts as text alone');
   assert.equal(creates, 2, 'the paused process is replaced without sending a prompt');
   assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
-    { attachments: [], revision: 0 }, 'the replacement process resets selection state');
+    { attachments: [], revision: 0, lost: true }, 'the replacement process resets selection state');
   assert.equal(h.queueRow.hidden(), false);
   assert.equal(h.queueRow.restoreHidden(), false);
   assert.equal(h.queueRow.sendHidden(), true, 'the person must review before sending');

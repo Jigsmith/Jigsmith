@@ -1274,3 +1274,190 @@ for (const scenario of savedSelectionScenarios) {
     page.services.dispose();
   });
 }
+
+// --- R14 regressions: every involuntary reset preserves unsent saved files --
+
+const resetSavedFile = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+
+function resetAgent({ prompt, ticket, create } = {}) {
+  let creates = 0;
+  const prompts = [];
+  const agent = controlledAgent({
+    create: call => {
+      if (create) return create(call, ++creates);
+      creates++;
+      return reply(201, {
+        id: "session-" + creates, artifact_id: "art-1",
+        sse_ticket: "ticket-" + creates, stream_id: "stream-" + creates,
+        attachments: creates === 1 ? [resetSavedFile] : [],
+        attachment_revision: creates === 1 ? 1 : 0,
+        private_state: false, privacy_revision: 0
+      });
+    },
+    prompt: call => {
+      prompts.push(call);
+      return prompt ? prompt(call, prompts.length) : reply(202, {});
+    },
+    ticket: call => ticket ? ticket(call) : reply(201, { sse_ticket: "ticket-2" })
+  });
+  return { agent, prompts, creates: () => creates };
+}
+
+async function prepareResetPage(options = {}) {
+  const { agent, prompts } = resetAgent(options);
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  await page.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-1", previousSessionId: null }
+  });
+  return { page, agent, prompts };
+}
+
+async function attachedResetPage(options = {}) {
+  const { agent, prompts } = resetAgent(options);
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.attachExisting("session-1", { reloaded: true }).then(result => result.kind),
+    "attached");
+  await settleServices();
+  return { page, agent, prompts };
+}
+
+test("a durable reconnect with no new draft does not hold the accepted saved file", async () => {
+  const { page, agent, prompts } = await prepareResetPage({
+    ticket: call => new URLSearchParams(call.query).get("submission_id")
+      ? reply(409, { process_lost: true, durable: true }) : reply(201, { sse_ticket: "ticket-2" })
+  });
+  page.byId("modify-request").value = "Accepted A";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  agent.latest().emit({ type: "jigsmith_session_closed" });
+  await settleServices();
+  assert.equal(page.byId("modify-request").value, "");
+  assert.equal(page.byId("modify-attachment-list").children.length, 0,
+    "an empty accepted draft does not turn its files into blockers");
+  assert.equal(page.byId("modify-draft-status").textContent, "");
+  assert.equal((await page.services.composer.sendDraft()).kind, "skipped");
+  assert.equal(prompts.length, 1, "the accepted turn is never submitted again");
+  page.services.dispose();
+});
+
+for (const scenario of savedSelectionScenarios) {
+  test(`durable reconnect after accepted A keeps ${scenario.label} on unsent B`, async () => {
+    const { page, agent, prompts } = await prepareResetPage({
+      ticket: call => new URLSearchParams(call.query).get("submission_id")
+        ? reply(409, { process_lost: true, durable: true })
+        : reply(201, { sse_ticket: "ticket-2" })
+    });
+    page.byId("modify-request").value = "Accepted A";
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await flush();
+    const firstId = prompts[0].headers[submissionHeader];
+    assert.ok(firstId);
+    assert.equal(page.byId("modify-request").value, "");
+
+    if (scenario.explicit) {
+      assert.equal(page.services.reuseAttachments("session-1", resetSavedFile), true);
+    }
+    page.byId("modify-request").value = "Unsent B";
+    if (scenario.local) {
+      await addDraftFile(page, "local.txt");
+      page.byId("modify-request").value = "Unsent B";
+    }
+    agent.latest().onerror?.();
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await settleServices();
+
+    const list = page.byId("modify-attachment-list");
+    assert.equal(list.children.length, scenario.local ? 2 : 1);
+    assert.match(list.children[0].className, /is-unavailable/);
+    assert.match(textOf(list.children[0]), /Unavailable/);
+    if (scenario.local) {
+      assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+      assert.match(textOf(list.children[1]), /local\.txt/);
+    }
+    assert.equal(page.byId("modify-request").value, "Unsent B");
+    assert.equal(page.byId("modify-send").disabled, true);
+    const blocked = await page.services.composer.sendDraft();
+    assert.equal(blocked.kind, "rejected");
+    assert.match(blocked.message, /no longer available/);
+    assert.equal(prompts.length, 1, "no partial or duplicate submission leaves");
+
+    await list.children[0].children.at(-1).click();
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await settleServices();
+    assert.equal(prompts.length, 2);
+    if (prompts[1].headers[submissionHeader]) {
+      assert.notEqual(prompts[1].headers[submissionHeader], firstId,
+        "the resolved draft is a new submission intent");
+    }
+    assert.equal(promptBodyOf(prompts[1]).message, "Unsent B");
+    if (scenario.local) {
+      assert.equal(prompts[1].body.getAll("files").map(file => file.name).join(","), "local.txt");
+      assert.equal(promptBodyOf(prompts[1]).attachments.map(item => item.file).join(","), "0");
+    } else {
+      assert.equal(typeof prompts[1].body, "string");
+      assert.equal(promptBodyOf(prompts[1]).attachments, undefined);
+    }
+    page.services.dispose();
+  });
+}
+
+for (const scenario of savedSelectionScenarios) {
+  test(`reloaded conversation expiry keeps ${scenario.label} on an unsent draft`, async () => {
+    const { page, agent, prompts } = await attachedResetPage({
+      create: () => reply(201, {
+        id: "session-new", artifact_id: "art-1", sse_ticket: "ticket-new", stream_id: "stream-new",
+        attachments: [], attachment_revision: 0, private_state: false, privacy_revision: 0
+      }),
+      ticket: () => reply(201, {
+        sse_ticket: "ticket-r", stream_id: "stream-1", transcript_since: 0,
+        transcript_html: "<div>Earlier</div>", running: false, stream_sequence: 1,
+        attachments: [resetSavedFile], attachment_revision: 1,
+        private_state: false, privacy_revision: 0
+      })
+    });
+    if (scenario.explicit) {
+      assert.equal(page.services.reuseAttachments("session-1", resetSavedFile), true);
+    }
+    page.byId("modify-request").value = "Unsent B";
+    if (scenario.local) {
+      await addDraftFile(page, "local.txt");
+      page.byId("modify-request").value = "Unsent B";
+    }
+    agent.latest().emit({ type: "jigsmith_session_closed" });
+    await settleServices();
+
+    const list = page.byId("modify-attachment-list");
+    assert.equal(list.children.length, scenario.local ? 2 : 1);
+    assert.match(list.children[0].className, /is-unavailable/);
+    assert.match(textOf(list.children[0]), /Unavailable/);
+    if (scenario.local) {
+      assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+      assert.match(textOf(list.children[1]), /local\.txt/);
+    }
+    assert.equal(page.byId("modify-request").value, "Unsent B");
+    assert.equal(page.byId("modify-send").disabled, true);
+    const blocked = await page.services.composer.sendDraft();
+    assert.equal(blocked.kind, "rejected");
+    assert.match(blocked.message, /no longer available/);
+    assert.equal(prompts.length, 0, "no partial or duplicate submission leaves");
+
+    await list.children[0].children.at(-1).click();
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await settleServices();
+    assert.equal(prompts.length, 1);
+    assert.equal(promptBodyOf(prompts[0]).message, "Unsent B");
+    if (scenario.local) {
+      assert.equal(prompts[0].body.getAll("files").map(file => file.name).join(","), "local.txt");
+      assert.equal(promptBodyOf(prompts[0]).attachments.map(item => item.file).join(","), "0");
+    } else {
+      assert.equal(typeof prompts[0].body, "string");
+      assert.equal(promptBodyOf(prompts[0]).attachments, undefined);
+    }
+    page.services.dispose();
+  });
+}
