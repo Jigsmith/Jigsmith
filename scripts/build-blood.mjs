@@ -29,6 +29,14 @@ function build(stage) {
     .map(name => readFileSync(join(root, name), 'utf8')).join('\n');
   const title = basename(view, '.blood').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
+  // Blood estimates glyph widths offline. Browser system fonts can be wider,
+  // clipping the last digit of a score or price. Fit labels to their run box.
+  const renderer = join(stage, 'render.js');
+  const source = readFileSync(renderer, 'utf8');
+  const draw = /ink\.fillText\(text, tx, (0|cy)\)/g;
+  if (source.match(draw)?.length !== 2) throw Error('Expected Blood 0.0.29 label renderer');
+  writeFileSync(renderer, source.replace(draw, 'ink.fillText(text, tx, $1, w)'));
+
   // Scope asset resolution to the bundled host. No network or global fetch patch.
   const { outputFiles } = buildSync({
     entryPoints: [join(stage, 'host.js')],
