@@ -3,6 +3,7 @@ package agentrun
 import (
 	"bufio"
 	"context"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
@@ -161,6 +162,7 @@ func TestRunnersBehaveTheSame(t *testing.T) {
 }
 
 func TestAPiThatCannotStartIsAnError(t *testing.T) {
+	t.Parallel()
 	local := Local{PiBin: "/no/such/pi", Root: t.TempDir()}
 	_, server := serveWorker(t, local, 1)
 	for _, runner := range []Runner{local, remoteTo(t, server.URL)} {
@@ -173,21 +175,36 @@ func TestAPiThatCannotStartIsAnError(t *testing.T) {
 }
 
 func TestAKillEndsAPiThatNeverReads(t *testing.T) {
+	t.Parallel()
 	local := fakePi(t, "#!/bin/sh\necho \"pid $$\"\nexec sleep 300\n")
 	_, server := serveWorker(t, local, 1)
 	c := startConversation(t, remoteTo(t, server.URL), Spec{})
-	_, err := c.Stdin().Write(make([]byte, 1<<20))
-	require.NoError(t, err)
+	written := make(chan error, 1)
+	go func() {
+		n, err := c.Stdin().Write(make([]byte, 1<<20))
+		if n == 1<<20 {
+			err = nil
+		}
+		written <- err
+	}()
+	select {
+	case <-written:
+		t.Fatal("a write Pi never read was reported as delivered")
+	case <-time.After(200 * time.Millisecond):
+	}
 	c.Kill()
 	c.Wait()
-	_, err = c.Stdin().Write([]byte("late\n"))
+	require.Error(t, <-written, "the core learns the write was cut short")
+	n, err := c.Stdin().Write([]byte("late\n"))
 	require.Error(t, err)
+	assert.Zero(t, n)
 	require.NoError(t, c.Release())
 	assertGone(t, c.pid, local.Root)
 }
 
 // The connection is the lease: a core that disappears takes its sessions along.
 func TestLosingTheConnectionEndsBothSides(t *testing.T) {
+	t.Parallel()
 	local := fakePi(t, echoPi)
 	_, server := serveWorker(t, local, 1)
 	c := startConversation(t, remoteTo(t, server.URL), Spec{})
@@ -201,6 +218,7 @@ func TestLosingTheConnectionEndsBothSides(t *testing.T) {
 }
 
 func TestSessionsSpreadOverWorkersAndAFullPoolRefuses(t *testing.T) {
+	t.Parallel()
 	// Two workers behind one name, as a multi-address DNS answer presents them.
 	port := ""
 	var roots []Local
@@ -247,6 +265,7 @@ func TestSessionsSpreadOverWorkersAndAFullPoolRefuses(t *testing.T) {
 }
 
 func TestDrainingWaitsForSessionsThenEndsThem(t *testing.T) {
+	t.Parallel()
 	local := fakePi(t, echoPi)
 	worker, server := serveWorker(t, local, 2)
 	remote := remoteTo(t, server.URL)
@@ -278,6 +297,7 @@ func TestDrainingWaitsForSessionsThenEndsThem(t *testing.T) {
 }
 
 func TestWorkerRefusesStrangers(t *testing.T) {
+	t.Parallel()
 	_, server := serveWorker(t, fakePi(t, echoPi), 1)
 	stranger, err := NewRemote(server.URL, "wrong")
 	require.NoError(t, err)
@@ -290,4 +310,97 @@ func TestWorkerRefusesStrangers(t *testing.T) {
 	}
 	_, err = NewRemote(server.URL, "")
 	require.Error(t, err)
+}
+
+// slowConn delivers what it reads at a trickle, like a congested network.
+type slowConn struct{ net.Conn }
+
+func (c slowConn) Read(b []byte) (int, error) {
+	time.Sleep(10 * time.Millisecond)
+	return c.Conn.Read(b[:min(len(b), 32<<10)])
+}
+
+// Closing a chat must not cost it the turn that is being saved, even when that
+// takes longer than a kill may go unanswered.
+func TestAKillLeavesALastHistoryReadToFinish(t *testing.T) {
+	t.Parallel()
+	_, server := serveWorker(t, fakePi(t, echoPi), 1)
+	remote := remoteTo(t, server.URL)
+	link, err := remote.connect(t.Context(), "127.0.0.1")
+	require.NoError(t, err)
+	link.conn, link.reader = slowConn{link.conn}, bufio.NewReader(slowConn{link.conn})
+	history := strings.Repeat("{\"turn\":1}\n", 2_500_000) // about 27 MB, 8 seconds
+	process, err := start(t.Context(), link, Spec{History: history})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = process.Release() })
+
+	read := make(chan string, 1)
+	go func() {
+		got, err := process.History(t.Context(), int64(len(history)))
+		assert.NoError(t, err)
+		read <- got
+	}()
+	time.Sleep(100 * time.Millisecond)
+	killed := time.Now()
+	process.Kill()
+	process.Wait()
+	got := <-read
+	assert.Greater(t, time.Since(killed), killGrace, "the read must outlast the grace period to prove anything")
+	assert.Equal(t, len(history), len(got))
+}
+
+// The core reads output on the goroutine that may also answer Pi.
+func TestAWriteFromTheOutputReaderCannotDeadlock(t *testing.T) {
+	t.Parallel()
+	local := fakePi(t, "#!/bin/sh\necho \"pid $$\"\nhead -c 8000000 /dev/zero | tr '\\0' x\necho\nread -r line\necho \"got $line\"\n")
+	_, server := serveWorker(t, local, 1)
+	c := startConversation(t, remoteTo(t, server.URL), Spec{})
+	assert.Equal(t, "got answer", func() string {
+		_, err := io.WriteString(c.Stdin(), "answer\n") // before reading the flood
+		require.NoError(t, err)
+		_ = c.line()
+		return c.line()
+	}())
+}
+
+func TestAnExpiredDrainEndsConnectionsWithoutARunningPi(t *testing.T) {
+	t.Parallel()
+	worker, server := serveWorker(t, fakePi(t, echoPi), 2)
+	remote := remoteTo(t, server.URL)
+	silent, err := remote.connect(t.Context(), "127.0.0.1") // never sends a Spec
+	require.NoError(t, err)
+	defer silent.close()
+	exited := startConversation(t, remote, Spec{})
+	exited.Kill()
+	exited.Wait() // but not released
+
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan struct{})
+	go func() { worker.Drain(expired); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("draining outlived its deadline")
+	}
+}
+
+func TestHTTPSWorkersAndCancelledHandshakes(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewTLSServer(NewWorker(fakePi(t, echoPi), testToken, 1))
+	t.Cleanup(server.Close)
+	remote := remoteTo(t, server.URL)
+	_, err := remote.Start(t.Context(), Spec{})
+	require.ErrorContains(t, err, "certificate", "an untrusted worker is refused")
+	for i := range 50 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(i)*50*time.Microsecond)
+		_, err := remote.Start(ctx, Spec{})
+		cancel()
+		require.Error(t, err)
+	}
+
+	remote.roots = x509.NewCertPool()
+	remote.roots.AddCert(server.Certificate())
+	c := startConversation(t, remote, Spec{})
+	assert.Equal(t, "echo hello", c.ask("hello"))
 }

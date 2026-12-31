@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -22,9 +25,12 @@ const (
 	// startLimit covers a load balancer waking a stopped worker.
 	startLimit = 30 * time.Second
 	dialLimit  = 5 * time.Second
-	// killGrace is how long a worker has to confirm a kill before the
-	// connection is cut, which ends Pi from the other side.
+	// killGrace is how long a worker may say nothing after a kill before the
+	// connection is cut, which ends Pi from the other side. A worker that is
+	// still sending, such as a last conversation, is left to finish.
 	killGrace = 5 * time.Second
+	// maxQueuedOutput bounds output the core has not read yet.
+	maxQueuedOutput = 64 << 20
 )
 
 // Remote runs Pi on workers that share one address. The address may be a load
@@ -33,6 +39,7 @@ type Remote struct {
 	base   *url.URL
 	token  string
 	lookup func(ctx context.Context, host string) ([]string, error)
+	roots  *x509.CertPool // nil trusts what the system trusts
 }
 
 // NewRemote checks the address and token without contacting a worker.
@@ -83,15 +90,16 @@ func (r *Remote) connect(ctx context.Context, host string) (*wire, error) {
 		return nil, err
 	}
 	connected := false
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	raw := conn // conn may become a TLS connection while ctx ends
+	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	defer func() {
 		// A stop that comes too late means ctx already closed the connection.
 		if !stop() || !connected {
-			_ = conn.Close()
+			_ = raw.Close()
 		}
 	}()
 	if r.base.Scheme == "https" {
-		conn = tls.Client(conn, &tls.Config{ServerName: r.base.Hostname(), MinVersion: tls.VersionTLS12})
+		conn = tls.Client(conn, &tls.Config{ServerName: r.base.Hostname(), RootCAs: r.roots, MinVersion: tls.VersionTLS12})
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base.JoinPath(sessionPath).String(), nil)
 	if err != nil {
@@ -149,40 +157,132 @@ func start(ctx context.Context, link *wire, spec Spec) (Process, error) {
 		link.close()
 		return nil, fmt.Errorf("start pi on a worker: %w", err)
 	}
-	output, feed := io.Pipe()
 	p := &remoteProcess{
-		link: link, output: output,
-		exited: make(chan struct{}), draining: make(chan struct{}), replies: make(chan historyReply, 1),
+		link: link, output: newOutputQueue(), exited: make(chan struct{}), draining: make(chan struct{}),
+		writes: newExchange[writeResult](), histories: newExchange[historyReply](),
 	}
-	go p.receive(feed)
+	go p.receive()
 	return p, nil
 }
 
+// exchange pairs requests with their answers, one at a time. An answer to a
+// request that gave up waiting is dropped.
+type exchange[T any] struct {
+	turn    sync.Mutex
+	id      uint64 // guarded by turn
+	answers chan answer[T]
+}
+
+type answer[T any] struct {
+	id    uint64
+	value T
+}
+
+func newExchange[T any]() *exchange[T] { return &exchange[T]{answers: make(chan answer[T], 1)} }
+
+func (e *exchange[T]) ask(ctx context.Context, link *wire, send func(id uint64) error) (T, error) {
+	e.turn.Lock()
+	defer e.turn.Unlock()
+	var none T
+	e.id++
+	if err := send(e.id); err != nil {
+		return none, err
+	}
+	for {
+		select {
+		case got := <-e.answers:
+			if got.id == e.id {
+				return got.value, nil
+			}
+		case <-link.closed:
+			return none, errors.New("the agent worker connection ended")
+		case <-ctx.Done():
+			return none, ctx.Err()
+		}
+	}
+}
+
+// answer is called only by the receiving goroutine, and never blocks it.
+func (e *exchange[T]) answer(id uint64, value T) {
+	select {
+	case <-e.answers:
+	default:
+	}
+	e.answers <- answer[T]{id, value}
+}
+
+// outputQueue holds Pi's output until the core reads it. Receiving must never
+// wait for that reader, which may itself be waiting for a write to be answered.
+type outputQueue struct {
+	mu     sync.Mutex
+	ready  *sync.Cond
+	data   []byte
+	closed bool
+}
+
+func newOutputQueue() *outputQueue {
+	q := &outputQueue{}
+	q.ready = sync.NewCond(&q.mu)
+	return q
+}
+
+// add reports whether the output fitted.
+func (q *outputQueue) add(b []byte) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.data)+len(b) > maxQueuedOutput {
+		return false
+	}
+	q.data = append(q.data, b...)
+	q.ready.Signal()
+	return true
+}
+
+func (q *outputQueue) close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.closed = true
+	q.ready.Broadcast()
+}
+
+func (q *outputQueue) Read(b []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.data) == 0 {
+		if q.closed {
+			return 0, io.EOF
+		}
+		q.ready.Wait()
+	}
+	n := copy(b, q.data)
+	if q.data = q.data[n:]; len(q.data) == 0 {
+		q.data = nil // return the memory a burst needed
+	}
+	return n, nil
+}
+
 type historyReply struct {
-	id      uint64
 	history string
 	err     error
 }
 
 type remoteProcess struct {
-	link     *wire
-	output   io.Reader
-	exited   chan struct{}
-	draining chan struct{}
-	killing  sync.Once
-	stopped  atomic.Bool
-
-	reading   sync.Mutex // one history request at a time
-	requestID uint64     // guarded by reading
-	replies   chan historyReply
+	link      *wire
+	output    *outputQueue
+	exited    chan struct{}
+	draining  chan struct{}
+	killing   sync.Once
+	stopped   atomic.Bool
+	writes    *exchange[writeResult]
+	histories *exchange[historyReply]
 }
 
 // receive runs until the connection ends. The process counts as exited then,
 // whatever the worker managed to say, because the worker kills Pi with it.
-func (p *remoteProcess) receive(output *io.PipeWriter) {
+func (p *remoteProcess) receive() {
 	exit := sync.OnceFunc(func() {
 		p.stopped.Store(true)
-		_ = output.Close()
+		p.output.close()
 		close(p.exited)
 	})
 	defer exit()
@@ -195,7 +295,16 @@ func (p *remoteProcess) receive(output *io.PipeWriter) {
 		}
 		switch kind {
 		case frameStdout:
-			_, _ = output.Write(payload)
+			if !p.output.add(payload) {
+				slog.Warn("agent output outran the core; ending the session")
+				return
+			}
+		case frameWritten:
+			var result writeResult
+			if json.Unmarshal(payload, &result) != nil {
+				return
+			}
+			p.writes.answer(result.ID, result)
 		case frameDraining:
 			drain()
 		case frameExited:
@@ -204,18 +313,13 @@ func (p *remoteProcess) receive(output *io.PipeWriter) {
 			if len(payload) < 9 {
 				return
 			}
-			reply := historyReply{id: binary.BigEndian.Uint64(payload)}
+			var reply historyReply
 			if payload[8] == 0 {
 				reply.history = string(payload[9:])
 			} else {
 				reply.err = errors.New(string(payload[9:]))
 			}
-			// An unread reply belongs to a request that gave up. Replace it.
-			select {
-			case <-p.replies:
-			default:
-			}
-			p.replies <- reply
+			p.histories.answer(binary.BigEndian.Uint64(payload), reply)
 		default:
 			return
 		}
@@ -229,13 +333,24 @@ func (p *remoteProcess) Wait()                     { <-p.exited }
 
 type remoteInput struct{ process *remoteProcess }
 
-// Write reports zero bytes only when nothing was sent. After a failed send
-// some may have arrived, so it claims the whole write along with the error.
+// Write returns once Pi's input has accepted the bytes. It reports zero bytes
+// only when none arrived. When the connection ends first nobody knows, so it
+// claims them all along with the error.
 func (i remoteInput) Write(b []byte) (int, error) {
 	if i.process.stopped.Load() {
 		return 0, io.ErrClosedPipe
 	}
-	return len(b), i.process.link.send(frameStdin, b)
+	link := i.process.link
+	result, err := i.process.writes.ask(context.Background(), link, func(id uint64) error {
+		return link.send(frameStdin, append(binary.BigEndian.AppendUint64(make([]byte, 0, 8+len(b)), id), b...))
+	})
+	if err != nil {
+		return len(b), err
+	}
+	if result.Error != "" {
+		return result.Written, errors.New(result.Error)
+	}
+	return result.Written, nil
 }
 
 func (i remoteInput) Close() error {
@@ -252,37 +367,40 @@ func (p *remoteProcess) RemoveFile(name string) error {
 }
 
 func (p *remoteProcess) History(ctx context.Context, size int64) (string, error) {
-	p.reading.Lock()
-	defer p.reading.Unlock()
-	p.requestID++
-	if err := p.link.sendJSON(frameReadHistory, historyRequest{ID: p.requestID, Size: size}); err != nil {
+	reply, err := p.histories.ask(ctx, p.link, func(id uint64) error {
+		return p.link.sendJSON(frameReadHistory, historyRequest{ID: id, Size: size})
+	})
+	if err != nil {
 		return "", err
 	}
-	for {
-		select {
-		case reply := <-p.replies:
-			if reply.id == p.requestID {
-				return reply.history, reply.err
-			}
-		case <-p.link.closed:
-			return "", errors.New("the agent worker connection ended")
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
+	return reply.history, reply.err
 }
 
 func (p *remoteProcess) Kill() {
 	p.stopped.Store(true)
 	p.killing.Do(func() {
-		go func() {
-			// Cuts the connection even while another send is blocked on it.
-			cut := time.AfterFunc(killGrace, p.link.close)
-			defer cut.Stop()
-			_ = p.link.send(frameKill, nil)
-			<-p.exited
-		}()
+		go p.cutWhenSilent(time.Now())
+		go func() { _ = p.link.send(frameKill, nil) }()
 	})
+}
+
+// cutWhenSilent closes the connection if the worker neither confirms the exit
+// nor sends anything else for killGrace. It works while a send is blocked.
+func (p *remoteProcess) cutWhenSilent(killed time.Time) {
+	ticker := time.NewTicker(killGrace / 5)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-p.exited:
+			return
+		case <-ticker.C:
+			heard := time.Unix(0, p.link.received.Load())
+			if time.Since(killed) > killGrace && time.Since(heard) > killGrace {
+				p.link.close()
+				return
+			}
+		}
+	}
 }
 
 // Release ends the connection, and with it the worker's copy of the session.

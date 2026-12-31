@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	// maxQueuedInput is how many stdin frames may wait on a Pi that has
-	// stopped reading. Queueing keeps the connection responsive to a kill.
-	maxQueuedInput = 1024
+	// maxQueuedInput is how many writes may wait on a Pi that has stopped
+	// reading. Queueing keeps the connection responsive to a kill. The core
+	// sends one at a time.
+	maxQueuedInput = 16
 	// outputGrace is how long a killed Pi's remaining output is waited for.
 	outputGrace = 5 * time.Second
 )
@@ -27,8 +28,8 @@ const (
 type Worker struct {
 	runner   Runner
 	token    string
-	slots    chan struct{}
-	sessions sync.WaitGroup
+	slots    chan struct{}  // one per running Pi
+	sessions sync.WaitGroup // one per connection, which can outlive its Pi
 
 	mu       sync.Mutex
 	draining chan struct{}
@@ -59,8 +60,9 @@ func (w *Worker) Drain(ctx context.Context) {
 	}
 }
 
-// admit takes a slot, or returns nil when the worker is full or draining.
-func (w *Worker) admit() (release func()) {
+// admit takes a slot, or returns nil when the worker is full or draining. The
+// caller marks w.sessions done when the connection ends.
+func (w *Worker) admit() (freeSlot func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.drained {
@@ -69,7 +71,7 @@ func (w *Worker) admit() (release func()) {
 	select {
 	case w.slots <- struct{}{}:
 		w.sessions.Add(1)
-		return func() { <-w.slots; w.sessions.Done() }
+		return sync.OnceFunc(func() { <-w.slots })
 	default:
 		return nil
 	}
@@ -100,12 +102,13 @@ func (w *Worker) serveSession(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "this worker speaks "+upgradeName, http.StatusUpgradeRequired)
 		return
 	}
-	release := w.admit()
-	if release == nil {
+	freeSlot := w.admit()
+	if freeSlot == nil {
 		http.Error(rw, "at capacity", http.StatusServiceUnavailable)
 		return
 	}
-	defer release()
+	defer w.sessions.Done()
+	defer freeSlot()
 	conn, buffered, err := http.NewResponseController(rw).Hijack()
 	if err != nil {
 		http.Error(rw, "upgrade unavailable", http.StatusInternalServerError)
@@ -118,14 +121,24 @@ func (w *Worker) serveSession(rw http.ResponseWriter, r *http.Request) {
 	}
 	link := newWire(conn, bufio.NewReader(buffered.Reader))
 	defer link.close()
-	if err := w.run(link); err != nil && !errors.Is(err, io.EOF) {
+	go func() {
+		select {
+		case <-w.ending:
+			link.close()
+		case <-link.closed:
+		}
+	}()
+	if err := w.run(link, freeSlot); err != nil && !errors.Is(err, io.EOF) {
 		slog.Warn("agent session connection ended", slog.String("err", err.Error()))
 	}
 }
 
-// run serves one session until its connection ends.
-func (w *Worker) run(link *wire) error {
+// run serves one session until its connection ends. It frees the slot as soon
+// as Pi has exited, before saying so, because the core may start another then.
+func (w *Worker) run(link *wire, freeSlot func()) error {
+	late := time.AfterFunc(startLimit, link.close)
 	spec, err := receiveSpec(link)
+	late.Stop()
 	if err != nil {
 		return err
 	}
@@ -140,10 +153,13 @@ func (w *Worker) run(link *wire) error {
 	var killing sync.Once
 	kill := func() { killing.Do(func() { close(killed) }); process.Kill() }
 	input := make(chan []byte, maxQueuedInput)
+	var replies sync.WaitGroup
 	defer func() {
 		kill()
 		close(input)
+		link.close()
 		<-exited
+		replies.Wait()
 		if err := process.Release(); err != nil {
 			slog.Warn("remove session directory", slog.String("session_id", spec.SessionID), slog.String("err", err.Error()))
 		}
@@ -151,26 +167,25 @@ func (w *Worker) run(link *wire) error {
 	}()
 
 	started := link.send(frameStarted, nil)
-	go forwardOutput(link, process, killed, exited)
+	go forwardOutput(link, process, killed, exited, freeSlot)
 	if started != nil {
 		return started
 	}
 	go func() {
-		for chunk := range input {
-			// A failed write means Pi is going away, which its exit reports.
-			_, _ = process.Stdin().Write(chunk)
+		for request := range input {
+			result := writeResult{ID: binary.BigEndian.Uint64(request)}
+			written, err := process.Stdin().Write(request[8:])
+			result.Written = written
+			if err != nil {
+				result.Error = err.Error()
+			}
+			_ = link.sendJSON(frameWritten, result)
 		}
 	}()
 	go func() {
 		select {
 		case <-w.draining:
 			_ = link.send(frameDraining, nil)
-		case <-exited:
-			return
-		}
-		select {
-		case <-w.ending:
-			link.close()
 		case <-exited:
 		}
 	}()
@@ -182,6 +197,9 @@ func (w *Worker) run(link *wire) error {
 		}
 		switch kind {
 		case frameStdin:
+			if len(payload) < 8 {
+				return errors.New("malformed input from the core")
+			}
 			select {
 			case input <- payload:
 			default:
@@ -190,7 +208,11 @@ func (w *Worker) run(link *wire) error {
 		case frameFile:
 			err = changeFile(process, payload)
 		case frameReadHistory:
-			err = replyHistory(link, process, payload)
+			var request historyRequest
+			if err = json.Unmarshal(payload, &request); err == nil {
+				// Reading beside the loop keeps a kill from waiting for it.
+				replies.Go(func() { replyHistory(link, process, request) })
+			}
 		case frameKill:
 			kill()
 		default:
@@ -225,7 +247,7 @@ func receiveSpec(link *wire) (Spec, error) {
 
 // forwardOutput sends everything Pi prints, then its exit. Waiting on the
 // process closes its output, so the output is read to the end first.
-func forwardOutput(link *wire, process Process, killed <-chan struct{}, exited chan<- struct{}) {
+func forwardOutput(link *wire, process Process, killed <-chan struct{}, exited chan<- struct{}, freeSlot func()) {
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -251,6 +273,7 @@ func forwardOutput(link *wire, process Process, killed <-chan struct{}, exited c
 	}
 	process.Wait()
 	<-copied
+	freeSlot()
 	_ = link.send(frameExited, nil)
 	close(exited)
 }
@@ -267,15 +290,12 @@ func changeFile(process Process, payload []byte) error {
 }
 
 // A file that cannot be read is an answer, not a reason to end the session.
-func replyHistory(link *wire, process Process, payload []byte) error {
-	var request historyRequest
-	if err := json.Unmarshal(payload, &request); err != nil {
-		return err
-	}
+func replyHistory(link *wire, process Process, request historyRequest) {
 	history, err := process.History(context.Background(), request.Size)
 	reply := binary.BigEndian.AppendUint64(make([]byte, 0, 9+len(history)), request.ID)
 	if err != nil {
-		return link.send(frameHistoryReply, append(append(reply, 1), err.Error()...))
+		_ = link.send(frameHistoryReply, append(append(reply, 1), err.Error()...))
+		return
 	}
-	return link.send(frameHistoryReply, append(append(reply, 0), history...))
+	_ = link.send(frameHistoryReply, append(append(reply, 0), history...))
 }

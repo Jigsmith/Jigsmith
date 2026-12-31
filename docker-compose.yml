@@ -1,6 +1,7 @@
 services:
   app:
     build: .
+    networks: [default, agents]
     ports:
       - "8080:8080"
       - "8081:8081"
@@ -95,12 +96,13 @@ services:
       - app
 
   # Agent sessions, on as many containers as --scale agent-worker=N asks for.
-  # Publishes no port: only the app may reach it.
+  # Publishes no port, and shares a network with the app alone.
   agent-worker:
     build:
       context: .
       target: agent-worker
     profiles: ["workers"]
+    networks: [agents]
     environment:
       - AGENT_WORKER_TOKEN=${AGENT_WORKER_TOKEN:-}
       - AGENT_WORKER_SESSIONS=${AGENT_WORKER_SESSIONS:-}
@@ -140,6 +142,9 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
     command: server /data --console-address ":9001"
+
+networks:
+  agents: {}
 
 volumes:
   data: {}

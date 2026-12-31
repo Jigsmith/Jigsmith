@@ -64,8 +64,6 @@ func TestFullWorkersRefuseLikeAFullInstance(t *testing.T) {
 
 	m.Close(7, first.ID)
 	awaitDone(t, first)
-	require.Eventually(t, func() bool {
-		_, err := m.Create(context.Background(), CreateOpts{OwnerID: 8, Provider: "anthropic"})
-		return err == nil
-	}, 5*time.Second, 20*time.Millisecond, "a refused start holds no place")
+	// At once: the core counts the place free now, so the worker must too.
+	createSession(t, m, 8)
 }

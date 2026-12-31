@@ -8,10 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"syscall"
 	"time"
@@ -50,8 +53,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// A new directory every time, so nothing left by a crash is ever reused.
-	root, err := os.MkdirTemp("", "jigsmith-agent-worker-")
+	address := envOr("AGENT_WORKER_ADDR", defaultAddress)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	root, err := emptyRoot(address)
 	if err != nil {
 		return err
 	}
@@ -59,14 +67,14 @@ func run() error {
 
 	worker := agentrun.NewWorker(agentrun.Local{PiBin: pi, Root: root}, token, sessions)
 	server := &http.Server{
-		Addr: envOr("AGENT_WORKER_ADDR", defaultAddress), Handler: worker,
+		Handler:           worker,
 		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
 	stopping, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
-	slog.Info("agent worker listening", slog.String("addr", server.Addr), slog.Int("max_sessions", sessions))
+	go func() { failed <- server.Serve(listener) }()
+	slog.Info("agent worker listening", slog.String("addr", address), slog.Int("max_sessions", sessions))
 	select {
 	case err := <-failed:
 		return err
@@ -78,6 +86,20 @@ func run() error {
 	defer cancel()
 	worker.Drain(deadline)
 	return server.Close()
+}
+
+// emptyRoot returns this worker's scratch directory without the conversations a
+// crash may have left in it. Holding the address first is what makes deleting
+// safe: no other running worker can be using the directory named after it.
+func emptyRoot(address string) (string, error) {
+	// Plain characters only, since extensions resolve files by URL.
+	name := regexp.MustCompile(`[^0-9A-Za-z]`).ReplaceAllString(address, "-")
+	root := filepath.Join(os.TempDir(), "jigsmith-agent-worker"+name)
+	if err := os.RemoveAll(root); err != nil {
+		return "", err
+	}
+	// Mkdir rather than MkdirAll: it refuses a directory someone else just made.
+	return root, os.Mkdir(root, 0o700)
 }
 
 func envOr(name, fallback string) string {

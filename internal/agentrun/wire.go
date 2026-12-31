@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,13 +34,14 @@ const (
 	// Core to worker.
 	frameHistory     // the session file to continue, before frameStart
 	frameStart       // Spec
-	frameStdin       // bytes, unframed
+	frameStdin       // request ID, then the bytes
 	frameFile        // fileChange
 	frameReadHistory // historyRequest
 	frameKill
 	// Worker to core.
 	frameStarted
 	frameFailed       // why Pi did not start, as text
+	frameWritten      // writeResult
 	frameStdout       // bytes, unframed
 	frameHistoryReply // request ID, one status byte, then the file or an error
 	frameDraining
@@ -52,20 +54,30 @@ type fileChange struct {
 	Remove  bool   `json:"remove"`
 }
 
+// writeResult says how much of one frameStdin Pi's input accepted.
+type writeResult struct {
+	ID      uint64 `json:"id"`
+	Written int    `json:"written"`
+	Error   string `json:"error"`
+}
+
 type historyRequest struct {
 	ID   uint64 `json:"id"`
 	Size int64  `json:"size"`
 }
 
 // wire is one framed connection. Sends may be concurrent; receives may not.
+// Frames of different types interleave, so a long message delays nothing else.
 type wire struct {
 	conn    net.Conn
 	reader  *bufio.Reader
 	partial map[frameType][]byte
 
-	writing sync.Mutex
-	closing sync.Once
-	closed  chan struct{}
+	sending  [frameExited + 1]sync.Mutex // one message of each type at a time
+	writing  sync.Mutex                  // one frame at a time
+	received atomic.Int64                // when the last frame arrived, in Unix nanoseconds
+	closing  sync.Once
+	closed   chan struct{}
 }
 
 // newWire takes over conn, reading first whatever reader already buffered.
@@ -100,8 +112,8 @@ func (w *wire) heartbeat() {
 // send writes one message. A failed write may have sent part of a frame, so
 // it closes the connection rather than leave the stream unreadable.
 func (w *wire) send(kind frameType, payload []byte) error {
-	w.writing.Lock()
-	defer w.writing.Unlock()
+	w.sending[kind].Lock()
+	defer w.sending[kind].Unlock()
 	for {
 		chunk := payload[:min(len(payload), maxFrameBytes)]
 		payload = payload[len(chunk):]
@@ -111,8 +123,11 @@ func (w *wire) send(kind frameType, payload []byte) error {
 			frame[1] = 1
 		}
 		binary.BigEndian.PutUint32(frame[2:], uint32(len(chunk))) //nolint:gosec // at most maxFrameBytes
+		w.writing.Lock()
 		_ = w.conn.SetWriteDeadline(time.Now().Add(silenceLimit))
-		if _, err := w.conn.Write(append(frame, chunk...)); err != nil {
+		_, err := w.conn.Write(append(frame, chunk...))
+		w.writing.Unlock()
+		if err != nil {
 			w.close()
 			return err
 		}
@@ -130,8 +145,8 @@ func (w *wire) sendJSON(kind frameType, message any) error {
 	return w.send(kind, payload)
 }
 
-// receive returns the next message, skipping heartbeats. Stdin and stdout are
-// byte streams, so their frames are returned as they arrive.
+// receive returns the next message, skipping heartbeats. Stdout is a byte
+// stream, so its frames are returned as they arrive.
 func (w *wire) receive() (frameType, []byte, error) {
 	for {
 		_ = w.conn.SetReadDeadline(time.Now().Add(silenceLimit))
@@ -147,10 +162,11 @@ func (w *wire) receive() (frameType, []byte, error) {
 		if _, err := io.ReadFull(w.reader, payload); err != nil {
 			return 0, nil, err
 		}
-		switch {
-		case kind == framePing:
+		w.received.Store(time.Now().UnixNano())
+		switch kind {
+		case framePing:
 			continue
-		case kind == frameStdin || kind == frameStdout:
+		case frameStdout:
 			return kind, payload, nil
 		}
 		message := append(w.partial[kind], payload...)
