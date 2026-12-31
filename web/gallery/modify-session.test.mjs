@@ -2969,7 +2969,8 @@ test('a sleeping attached tab keeps its paused question on reconnect and can ans
     ticket: call => {
       const query = new URLSearchParams(call.query);
       return query.get('submission_id')
-        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1' })
+        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1',
+          submission_id: query.get('submission_id') })
         : json(201, { sse_ticket: 'ticket-2' });
     },
     prompt: () => acceptedSubmission()
@@ -3008,12 +3009,14 @@ test('a sleeping attached tab keeps its paused question on reconnect and can ans
 
 test('a sleeping attached tab restores an unseen paused question from History and can answer', async () => {
   let creates = 0;
+  let firstId = '';
   const h = await harness({ responses: {
     create: call => {
       const body = JSON.parse(call.body);
       if (body.history_question_stream) {
         return json(200, { id: 'session-1', stream_id: 'old', private_state: false, privacy_revision: 0,
-          paused_question: { request_id: 'q1', prompt: { message: 'Change with file', images: [], snippets: [],
+          paused_question: { request_id: 'q1', submission_id: firstId,
+            prompt: { message: 'Change with file', images: [], snippets: [],
             attachment_review_required: true }, html: '<form></form>', head: 7 } });
       }
       creates++;
@@ -3026,14 +3029,15 @@ test('a sleeping attached tab restores an unseen paused question from History an
     ticket: call => {
       const query = new URLSearchParams(call.query);
       return query.get('submission_id')
-        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1' })
+        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1',
+          submission_id: query.get('submission_id') })
         : json(201, { sse_ticket: 'ticket-2' });
     },
     prompt: () => acceptedSubmission()
   } });
   const first = await h.session.submit(attachedDraft('Change with file'));
   assert.equal(first.kind, 'accepted');
-  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   h.emit({ type: 'message_end',
     message: { role: 'user', content: [{ type: 'text', text: 'Change with file' }], timestamp: 1 },
     attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
@@ -3086,7 +3090,8 @@ test('a missing paused question releases the conversation so History can continu
     ticket: call => {
       const query = new URLSearchParams(call.query);
       return query.get('submission_id')
-        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1' })
+        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1',
+          submission_id: query.get('submission_id') })
         : json(201, { sse_ticket: 'ticket-2' });
     },
     prompt: () => acceptedSubmission()
@@ -3115,6 +3120,310 @@ test('a missing paused question releases the conversation so History can continu
   assert.equal(h.lastRun().phase, 'asking');
   assert.deepEqual([...h.lastRun().pending], ['q1']);
   assert.equal(h.swaps.at(-1).text, '<form></form>');
+  h.dispose();
+});
+
+test('a sleeping attached tab refuses another turn’s paused question marker', async () => {
+  let tickets = 0;
+  const h = await harness({ responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'stream-1',
+      sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 }),
+    prompt: () => acceptedSubmission(),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      tickets++;
+      if (tickets === 1) {
+        return json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q-other',
+          submission_id: 'another-submission' });
+      }
+      return json(409, { process_lost: true, durable: false });
+    }
+  } });
+  await h.session.submit(attachedDraft('My change'));
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'My change', timestamp: 1 },
+    submission_id: id });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  const query = new URLSearchParams(h.api.tickets()[0].query);
+  assert.equal(query.get('submission_id'), id);
+  assert.equal(h.swaps.length, 0, 'another turn’s paused marker never mounts a card');
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.equal(h.lastRun().sessionId, null, 'mismatch falls back to normal process-loss handling');
+  h.dispose();
+});
+
+test('recovering an attached paused waiter rejects a History snapshot for another submission', async () => {
+  let firstId = '';
+  const h = await harness({ responses: {
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'session-1', stream_id: 'stream-1', private_state: false, privacy_revision: 0,
+          paused_question: { request_id: 'q1', submission_id: 'another-submission',
+            prompt: { message: 'Change with file', images: [], snippets: [],
+              attachment_review_required: true }, html: '<form>wrong</form>', head: 7 } });
+      }
+      return json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'stream-1',
+        sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => acceptedSubmission(),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      return query.get('submission_id')
+        ? json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q1',
+          submission_id: query.get('submission_id') })
+        : json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  await h.session.submit(attachedDraft('Change with file'));
+  firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Change with file', timestamp: 1 },
+    submission_id: firstId });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.swaps.length, 0, 'a History snapshot without matching submission ownership is refused');
+  assert.equal(h.lastRun().sessionId, null);
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.ok(notices(h).some(text => /waiting question could not be restored/.test(text)));
+  h.dispose();
+});
+
+test('a stale ticket snapshot cannot erase a newer live question', async () => {
+  const ticketGate = deferred();
+  const h = await harness({ responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'stream-1',
+      sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      return query.get('submission_id') ? ticketGate.promise : json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Ask the new question')).then(result => {
+    settled = result;
+    return result;
+  });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.questionCards.set('agent-interaction-q-new', { querySelector: selector => selector === 'form' ? {} : null });
+  h.stream().deliver({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-new', pending: true, submission_id: id }, { id: 18 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+
+  ticketGate.resolve(json(201, {
+    sse_ticket: 'ticket-2', stream_id: 'stream-1', running: true, stream_sequence: 13,
+    submission: { id, status: 'accepted', sequence: 18, pending_interactions: [] }
+  }));
+  await h.settle();
+  assert.equal((await pending).kind, 'accepted');
+  assert.equal(settled.kind, 'accepted');
+  assert.equal(h.lastRun().phase, 'asking', 'the older snapshot does not clear the live question');
+  assert.deepEqual([...h.lastRun().pending], ['q-new']);
+
+  h.stream().deliver({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-new', pending: false, submission_id: id }, { id: 19 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  assert.deepEqual([...h.lastRun().pending], []);
+  h.dispose();
+});
+
+test('a ticket interaction snapshot is ordered by stream sequence, not receipt sequence', async () => {
+  let submissionId = '';
+  const h = await harness({ responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'stream-1',
+      sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 }),
+    prompt: () => acceptedSubmission(),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id') !== submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      return json(201, {
+        sse_ticket: 'ticket-2', stream_id: 'stream-1', running: true, stream_sequence: 18,
+        submission: { id: submissionId, status: 'accepted', sequence: 1,
+          pending_interactions: [{
+            type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+            requestId: 'q-fresh', pending: true, submission_id: submissionId, revision: 1
+          }] }
+      });
+    }
+  } });
+  h.questionCards.set('agent-interaction-q-fresh', {
+    querySelector: selector => selector === 'form' || selector === 'legend' ? {} : null
+  });
+  await h.session.submit(attachedDraft('Unseen fresh question'));
+  submissionId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q-fresh']);
+  h.dispose();
+});
+
+test('an older unknown ticket cannot take back a newer accepted reconnect', async () => {
+  const oldGate = deferred();
+  const reconnectGate = deferred();
+  let tickets = 0;
+  let submissionId = '';
+  const h = await harness({ responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'stream-1',
+      sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+      tickets++;
+      return tickets === 1 ? oldGate.promise : reconnectGate.promise;
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Keep the acceptance')).then(result => {
+    settled = result;
+    return result;
+  });
+  await h.settle();
+  submissionId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.equal(tickets, 1);
+  h.questionCards.set('agent-interaction-q-accepted', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(tickets, 2);
+
+  reconnectGate.resolve(json(201, {
+    sse_ticket: 'ticket-3', stream_id: 'stream-1', running: true, stream_sequence: 5,
+    submission: { id: submissionId, status: 'accepted', sequence: 5,
+      pending_interactions: [{
+        type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+        requestId: 'q-accepted', pending: true, submission_id: submissionId, revision: 1
+      }] }
+  }));
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+
+  oldGate.resolve(json(201, {
+    sse_ticket: 'ticket-old', stream_id: 'stream-1', running: true, stream_sequence: 2,
+    submission: { id: submissionId, status: 'unknown', sequence: 0, pending_interactions: [] }
+  }));
+  await h.settle();
+  assert.equal((await pending).kind, 'accepted');
+  assert.equal(settled.kind, 'accepted');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q-accepted']);
+  assert.equal(notices(h).some(text => /may not have reached/.test(text)), false);
+  assert.equal(h.finished.length, 0);
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-accepted', pending: false, submission_id: submissionId });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('recovering an unseen paused question retains earlier answers in review', async () => {
+  let creates = 0;
+  let firstId = '';
+  const h = await harness({ responses: {
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'session-1', stream_id: 'old', private_state: false, privacy_revision: 0,
+          paused_question: {
+            request_id: 'q1', submission_id: firstId,
+            prompt: { message: 'Change with file', images: [], snippets: [],
+              attachment_review_required: true },
+            previous: [{
+              id: 'q-old', toolCallId: 'call-old',
+              questions: [{ id: 'layout', question: 'Which old layout?' }],
+              answers: [{ id: 'layout', selected: ['Grid'], text: '' }]
+            }],
+            html: '<form></form>', head: 7
+          } });
+      }
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'old', sse_ticket: 'first',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'new', sse_ticket: 'again',
+          attachments: [], attachment_revision: 0 });
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      return query.get('submission_id')
+        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1',
+          submission_id: query.get('submission_id') })
+        : json(201, { sse_ticket: 'ticket-2' });
+    },
+    prompt: () => acceptedSubmission()
+  } });
+  await h.session.submit(attachedDraft('Change with file'));
+  firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Change with file', timestamp: 1 },
+    attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+    attachment_revision: 1, submission_id: firstId });
+  h.questionCards.set('agent-interaction-q1', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which new title?' }],
+    responseBody: { action: 'answer', answers: [{ id: 'title', text: 'My title' }] } };
+  await h.page.document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+  const result = await detail.response;
+  assert.equal(result.retired, true);
+  assert.match(h.queueRow.prompt(), /Which old layout\?/);
+  assert.match(h.queueRow.prompt(), /Grid/);
+  assert.match(h.queueRow.prompt(), /Which new title\?/);
+  assert.match(h.queueRow.prompt(), /My title/);
+  h.dispose();
+});
+
+test('a restored History question remains answerable after opening independently', async () => {
+  const h = await harness({ responses: {
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'saved', stream_id: 'old', private_state: false, privacy_revision: 0,
+          paused_question: { request_id: 'q1', prompt: { message: 'Plan meals', images: [], snippets: [] },
+            previous: [{ id: 'q-old', toolCallId: 'call-old',
+              questions: [{ id: 'diet', question: 'Which diet?' }],
+              answers: [{ id: 'diet', selected: [], text: 'Vegetarian' }] }],
+            html: '<form></form>', head: 5 } });
+      }
+      return json(201, { id: 'saved', stream_id: 'new', sse_ticket: 'again',
+        private_state: false, privacy_revision: 0 });
+    },
+    prompt: () => json(202, { accepted: true })
+  } });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  const shown = await h.session.resume({
+    conversationId: 'saved',
+    historyMessages: { ...historyBox(['Plan meals']), dataset: { pausedStream: 'old' } }
+  });
+  assert.equal(shown.kind, 'continued');
+  assert.equal(h.lastRun().phase, 'asking');
+  const detail = { sessionId: 'saved', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'Dinner' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  assert.ok((await detail.response).ok);
+  assert.equal(h.api.prompts().length, 1);
+  const body = h.api.promptBodies()[0];
+  assert.match(body.message, /Plan meals/);
+  assert.match(body.message, /Which diet\?/);
+  assert.match(body.message, /Vegetarian/);
+  assert.match(body.message, /Which title\?/);
+  assert.match(body.message, /Dinner/);
   h.dispose();
 });
 

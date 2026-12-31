@@ -847,6 +847,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.recovered = true;
     run.submissionPositive = true;
     run.submissionSeen = true;
+    run.submissionStatus = strongerSubmissionStatus(run.submissionStatus, 'accepted');
     rememberSession(run.sessionId);
     setPhase('working');
     return run;
@@ -1036,7 +1037,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
-      complete: true, echoMatched: false, submissionPositive: false, submissionSeen: false, external: false,
+      complete: true, echoMatched: false, submissionPositive: false, submissionSeen: false,
+      submissionStatus: '', external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
     return admitted;
@@ -1048,6 +1050,37 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function isTerminalSubmissionStatus(status) {
     return TERMINAL_SUBMISSION_STATUSES.has(status);
+  }
+
+  // A delayed ticket may answer after a newer ticket or live event already
+  // proved acceptance. Keep the stronger receipt disposition; never let an
+  // older unknown or refused answer take back positive evidence.
+  function submissionStatusRank(status) {
+    if (isTerminalSubmissionStatus(status)) return 3;
+    if (status === 'accepted') return 2;
+    if (status === 'refused') return 1;
+    return 0;
+  }
+
+  function strongerSubmissionStatus(current, incoming) {
+    const before = String(current || '').toLowerCase();
+    const next = String(incoming || '').toLowerCase();
+    if (!next) return before;
+    if (!before || submissionStatusRank(next) > submissionStatusRank(before)) return next;
+    return before;
+  }
+
+  function submissionOwnerOf(record) {
+    return typeof record?.submission_id === 'string' && record.submission_id
+      ? record.submission_id : null;
+  }
+
+  function ownsSubmission(owner, run) {
+    return owner === (run?.submissionId || null);
+  }
+
+  function ownsPausedQuestion(record, run) {
+    return ownsSubmission(submissionOwnerOf(record), run);
   }
 
   function liveSubmissionId() {
@@ -1078,8 +1111,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // A missing or empty submission id is an ordinary unowned question, never the
   // queried submission's, and rendering goes through the interaction renderer
   // so a question the page has not seen still mounts its card.
-  function applyPendingInteractions(submission) {
-    if (!submission?.id || !Array.isArray(submission.pending_interactions)) return;
+  function applyPendingInteractions(submission, streamSequence) {
+    if (!submission?.id) return;
+    // The snapshot speaks at the ticket's stream cursor, never at the receipt's
+    // last state change. A delayed ticket older than what this page has already
+    // read must not erase or reopen a live question.
+    const cursor = Number(streamSequence);
+    if (!Number.isFinite(cursor) || cursor < lastSequence
+        || cursor < interactionSnapshotSequence) return;
+    interactionSnapshotSequence = cursor;
+    if (!Array.isArray(submission.pending_interactions)) return;
     const wanted = new Map();
     for (const raw of submission.pending_interactions) {
       if (!raw || typeof raw !== 'object' || !raw.requestId || raw.pending === false) continue;
@@ -1129,18 +1170,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return { ticket: data };
   }
 
-  function applySubmissionTicket(run, submission) {
+  function applySubmissionTicket(run, submission, streamSequence) {
     if (!run || !run.submissionId || submission?.id !== run.submissionId) return null;
-    const status = String(submission.status || '').toLowerCase();
+    const incoming = String(submission.status || '').toLowerCase();
+    const status = strongerSubmissionStatus(run.submissionStatus, incoming);
+    run.submissionStatus = status;
     if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
     if (run.finished) return status;
-    applyPendingInteractions(submission);
-    if (isTerminalSubmissionStatus(status)) {
+    applyPendingInteractions(submission, streamSequence);
+    const terminal = isTerminalSubmissionStatus(incoming) ? incoming
+      : isTerminalSubmissionStatus(status) ? status : '';
+    if (terminal) {
       if (admitted === run) {
         run.complete = false;
-        run.outcome = status;
-        if (status === 'failed') run.failure = true;
-        if (status === 'stopped') run.stopRequested = true;
+        run.outcome = terminal;
+        if (terminal === 'failed') run.failure = true;
+        if (terminal === 'stopped') run.stopRequested = true;
         finishRun(run);
         refreshExternalChange();
       }
@@ -1154,7 +1199,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const result = await fetchSubmissionTicket(run);
     if (!result) return null;
     if (result.processLost) return result;
-    return { status: applySubmissionTicket(run, result.ticket.submission) };
+    return { status: applySubmissionTicket(run, result.ticket.submission, result.ticket.stream_sequence) };
   }
 
   // Fresh and queued requests share the same admission and version checks.
@@ -1292,6 +1337,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (response?.ok) {
         markAccepted();
         const status = submissionStatusOf(response);
+        run.submissionStatus = strongerSubmissionStatus(run.submissionStatus,
+          isAdmittedSubmissionStatus(status) ? status : 'accepted');
         if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
           const refreshed = await refreshSubmissionStatus(run);
           const reconciled = reconciledSubmissionResult(run);
@@ -1716,12 +1763,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // cursor, so nothing already on screen is drawn twice.
   let streamId = null;
   let lastSequence = 0;
+  let interactionSnapshotSequence = 0;
   let attachmentRows = null;
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
+    interactionSnapshotSequence = 0;
     attachmentRows = null;
   }
 
@@ -1849,7 +1898,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // A matching paused waiter outlives its reaped process. Keep the
         // conversation (and any attached submission id) so the answer can
         // resume it, instead of treating the 404 as process loss.
-        if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id) {
+        if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id
+            && ownsPausedQuestion(data, admitted)) {
           if (pauseQuestion(data.request_id) || admitted?.paused === data.request_id) return;
           if (admitted && !admitted.finished) {
             await restorePausedWaiter(data, watching);
@@ -1878,12 +1928,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       if (admitted?.submissionId && data.submission?.id === admitted.submissionId) {
-        applySubmissionTicket(admitted, data.submission);
+        applySubmissionTicket(admitted, data.submission, data.stream_sequence);
       } else if (data.submission?.id && data.submission.id === uncertainSubmission?.id) {
         const recovered = recoverUncertainRun(memo => memo.id === data.submission.id
           && isAdmittedSubmissionStatus(String(data.submission.status || '').toLowerCase()));
-        if (recovered) applySubmissionTicket(recovered, data.submission);
-        else applyPendingInteractions(data.submission);
+        if (recovered) applySubmissionTicket(recovered, data.submission, data.stream_sequence);
+        else applyPendingInteractions(data.submission, data.stream_sequence);
       }
       reportAttachments(data);
       reportPrivacy(data);
@@ -2173,6 +2223,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         run.outcome = 'done';
         run.submissionPositive = true;
         run.submissionSeen = true;
+        run.submissionStatus = strongerSubmissionStatus(run.submissionStatus, 'done');
       } else {
         // The turn may still have committed something; this page cannot know.
         run.complete = false;
@@ -2238,6 +2289,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         && submissionAcceptanceEvent(ev)) {
       admitted.submissionPositive = true;
       admitted.submissionSeen = true;
+      admitted.submissionStatus = strongerSubmissionStatus(admitted.submissionStatus, 'accepted');
     }
     if (ev.type === 'jigsmith_question_paused' && pauseQuestion(ev.requestId)) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
@@ -2592,6 +2644,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ...(submissionId ? { submission_id: submissionId } : {}) });
   }
 
+  function mergePriorExchanges(run, previous) {
+    if (!Array.isArray(previous) || !previous.length) return;
+    const merged = new Map();
+    for (const reply of previous) {
+      if (!reply || typeof reply !== 'object' || !reply.toolCallId) continue;
+      merged.set(reply.toolCallId, questionExchange(reply.questions || [], reply));
+    }
+    for (const [id, exchange] of run.exchanges || []) {
+      if (!merged.has(id)) merged.set(id, exchange);
+    }
+    run.exchanges = merged;
+  }
+
   function restoreQuestion({ request_id: id, html, prompt, previous, head }) {
     const draft = { text: prompt.message, marks: [] };
     const request = { message: prompt.message, body: prompt };
@@ -2599,7 +2664,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.complete = false;
     run.paused = id;
     run.attachmentReviewRequired = prompt?.attachment_review_required === true;
-    run.exchanges = new Map((previous || []).map(reply => [reply.toolCallId, questionExchange(reply.questions, reply)]));
+    run.exchanges = new Map();
+    mergePriorExchanges(run, previous);
     mountQuestionCard(id, html, run.submissionId);
   }
 
@@ -2623,7 +2689,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const paused = candidate?.paused_question;
     if (!response?.ok || !paused || typeof paused.html !== 'string'
         || candidate.id !== watching || candidate.stream_id !== pausedTicket.stream_id
-        || paused.request_id !== pausedTicket.request_id || run.stopRequested) {
+        || paused.request_id !== pausedTicket.request_id || run.stopRequested
+        || !ownsPausedQuestion(pausedTicket, run) || !ownsPausedQuestion(paused, run)) {
       if (run.submissionId && uncertainSubmission?.id === run.submissionId) uncertainSubmission = null;
       run.complete = false;
       run.outcome ||= run.stopRequested ? 'stopped' : 'unknown';
@@ -2633,6 +2700,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reportPrivacy(candidate);
     run.paused = pausedTicket.request_id;
     run.attachmentReviewRequired ||= paused.prompt?.attachment_review_required === true;
+    mergePriorExchanges(run, paused.previous);
     mountQuestionCard(pausedTicket.request_id, paused.html, run.submissionId);
   }
 
@@ -2640,8 +2708,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // expires. A reply still goes to the owner endpoint, which confirms the
   // exact idle waiter even if the browser slept through the stream event.
   function pauseQuestion(id) {
+    const pending = pendingQuestions.get(id);
     if (!admitted || observing || admitted.stopRequested || admitted.external ||
-        pendingQuestions.get(id)?.kind !== 'questions' || !streamId ||
+        pending?.kind !== 'questions' || !ownsSubmission(pending.submissionId, admitted) || !streamId ||
         !document.getElementById('agent-interaction-' + id)?.querySelector('form')) return false;
     closeEvents();
     admitted.paused = id;
