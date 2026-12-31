@@ -525,7 +525,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
-  let admittingEntry = null;     // queued entry whose prompt is awaiting headers
+  let admission = null;          // queued admission awaiting headers: { entry, submissionId, settled, accepted }
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
   let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
   let droppingSession = null;     // the session whose final reconciliation is in flight
@@ -903,7 +903,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered.
-    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.review || !!admitted || observing || !!switching || !!admittingEntry;
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.review || !!admitted || observing || !!switching || !!admission;
   }
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
@@ -922,18 +922,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // actions the person has once it is no longer going to send itself.
   function renderSlot() {
     const held = !!slot?.held;
-    const admitting = !!(slot && admittingEntry);
+    const awaitingAdmission = !!(slot && admission);
     if (ui.queue) {
       ui.queue.hidden = !slot;
       ui.queue.dataset.held = String(held);
     }
     if (ui.queuePrompt) ui.queuePrompt.textContent = queuedPrompt(slot);
     if (ui.queueStatus) {
-      ui.queueStatus.textContent = !slot ? '' : admitting ? msg("modify.sending")
+      ui.queueStatus.textContent = !slot ? '' : awaitingAdmission ? msg("modify.sending")
         : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
-    if (ui.queueRestore) ui.queueRestore.hidden = !held || admitting;
-    if (ui.queueRemove) ui.queueRemove.disabled = admitting;
+    if (ui.queueRestore) ui.queueRestore.hidden = !held || awaitingAdmission;
+    if (ui.queueRemove) ui.queueRemove.disabled = awaitingAdmission;
     renderControls();
   }
 
@@ -960,16 +960,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // in the slot until its answer proves acceptance, so a delayed or lost answer
   // cannot leave a newer draft where this one used to be.
   async function admitSlot(entry) {
-    if (admittingEntry) return { kind: 'held', message: UNCERTAIN_STATUS };
-    admittingEntry = entry;
+    if (admission) return { kind: 'held', message: UNCERTAIN_STATUS };
+    const current = { entry, submissionId: entry.submissionId || null, settled: false, accepted: false };
+    admission = current;
     renderSlot();
     let result;
     try {
       result = await admit(entry);
     } finally {
-      if (admittingEntry === entry) admittingEntry = null;
+      settleAdmission(current);
     }
     if (disposed || leaving) return result;
+    if (current.accepted) {
+      // An authoritative receipt already cleaned this admission and its slot;
+      // a late HTTP answer must not touch a newer queued entry.
+      reconsiderQueue();
+      return { kind: 'accepted' };
+    }
     if (result.kind === 'accepted') {
       if (entry.submissionId) {
         releaseSubmissionSlot(entry.submissionId);
@@ -978,7 +985,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         releaseSlot();
         releaseSlotMarks(draft);
       }
-    } else {
+    } else if (slot && slot.draft === entry.draft) {
       fillSlot(entry, { held: true, reason: result.announced ? '' : result.message, review: result.review === true || entry?.review === true });
     }
     renderSlot();
@@ -1074,17 +1081,39 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return before;
   }
 
-  // One authoritative receipt path for HTTP, reconnect tickets, echoes and
-  // settlement. A stronger acceptance/terminal status retires matching
-  // uncertainty and releases only the waiting row owned by that submission;
-  // another queued change keeps its place and resources.
+  function settleAdmission(current, accepted = false) {
+    if (!current || current.settled) return false;
+    current.settled = true;
+    if (accepted) current.accepted = true;
+    if (admission === current) admission = null;
+    return true;
+  }
+
   function releaseSubmissionSlot(submissionId) {
     if (!submissionId || !slot || slot.submissionId !== submissionId) return false;
     const draft = slot.draft;
     releaseSlot();
     releaseSlotMarks(draft);
-    publishRun();
     return true;
+  }
+
+  // One authoritative ownership transition for HTTP, reconnect tickets, echoes,
+  // settlement and durable process loss. It retires matching uncertainty and
+  // releases only the matching waiting row and admission ownership; another
+  // queued change keeps its place and resources.
+  function releaseAcceptedSubmission(submissionId) {
+    if (!submissionId) return false;
+    retireUncertainSubmission(submissionId);
+    let released = false;
+    if (admission?.submissionId === submissionId && settleAdmission(admission, true)) {
+      released = true;
+    }
+    if (releaseSubmissionSlot(submissionId)) released = true;
+    if (released) {
+      renderSlot();
+      publishRun();
+    }
+    return released;
   }
 
   function recordSubmissionReceipt(run, incoming) {
@@ -1095,8 +1124,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.submissionStatus = status;
     if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
     if (isAdmittedSubmissionStatus(next)) {
-      retireUncertainSubmission(run.submissionId);
-      releaseSubmissionSlot(run.submissionId);
+      releaseAcceptedSubmission(run.submissionId);
     }
     return status;
   }
@@ -1770,8 +1798,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return HELD_STATUS;
   }
 
+  function reconsiderQueue() {
+    Promise.resolve().then(() => maybeAutoAdmit()).catch(() => {});
+  }
+
   async function maybeAutoAdmit() {
-    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle' || admittingEntry) return;
+    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle' || admission) return;
     const refusal = admissionRefusal();
     if (refusal) {
       holdQueuedSlot(refusal);
@@ -2242,7 +2274,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Keep any unresolved question card in the conversation for review, but
     // retire its live blocking state with the process that asked it.
     clearQuestions();
-    if (accepted) retireUncertainSubmission(submissionId);
+    if (accepted) releaseAcceptedSubmission(submissionId);
     const run = admitted;
     if (run) {
       if (accepted && run.submissionId === submissionId) {
@@ -3422,14 +3454,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function wireQueue() {
     listen(ui.queueRemove, 'click', () => {
-      if (!slot || observing || admittingEntry) return;
+      if (!slot || observing || admission) return;
       const removed = slot;
       releaseSlot();
       releaseSlotMarks(removed.draft);
       publishRun();
     });
     listen(ui.queueRestore, 'click', () => {
-      if (!slot || observing || admittingEntry) return;
+      if (!slot || observing || admission) return;
       const entry = slot;
       const restored = typeof onRestoreDraft === 'function' ? onRestoreDraft(entry.draft) : undefined;
       if (restored === false) {
@@ -3440,7 +3472,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     });
     listen(ui.queueSend, 'click', async () => {
-      if (!slot || admitted || observing || admittingEntry || admissionRefusal()) return;
+      if (!slot || admitted || observing || admission || admissionRefusal()) return;
       // Sending it again is sending it now, under the toggle as it stands.
       slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
