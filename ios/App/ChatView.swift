@@ -31,7 +31,7 @@ struct ChatView: View {
                             if let partial = update.partial { Text(verbatim: partial) }
                             if let notice = update.notice { Text(notice).font(.callout.weight(.medium)) }
                             if let questions = update.pending {
-                                QuestionForm(model: model, request: questions).id(questions.id)
+                                QuestionForm(model: model, request: questions, scroll: scroll).id(questions.id)
                             }
                             if let card = update.theme {
                                 ThemeCard(model: model, request: card).id(card.id)
@@ -86,12 +86,12 @@ struct ChatView: View {
         .alert("Use AI for this chat?", isPresented: Binding(
             get: { model.awaitingApproval != nil },
             set: { if !$0 { model.awaitingApproval = nil } }
-        ), presenting: model.awaitingApproval) { submission in
-            Button("Allow and send") { Task { await model.allow(submission) } }
+        ), presenting: model.awaitingApproval) { approval in
+            Button("Allow and send") { Task { await model.allow(approval) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            if model.savedDataPrivate {
-                Text("\(model.serviceName) may share your messages, chat history and artifact contents with its AI provider. Saved data is private, so the agent can’t read or change it. The agent can edit this artifact. Charges may apply.")
+        } message: { approval in
+            if approval.savedDataPrivate {
+                Text("\(model.serviceName) may share your messages, chat history and artifact contents with its AI provider. Saved data is private, so the agent can’t read or change it, but anything it read earlier stays in the chat history. The agent can edit this artifact. Charges may apply.")
             } else {
                 Text("\(model.serviceName) may share your messages, chat history, artifact contents and saved data with its AI provider. The agent can edit this artifact and its data. Charges may apply.")
             }
@@ -221,9 +221,11 @@ struct ChatView: View {
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("send-prompt")
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(pending == nil ? !model.canSend : model.message.isEmpty || model.busy)
+                    .disabled(pending == nil ? !model.canSend : !model.canReply)
                 }
-                if model.message.utf8.count > 16_384 {
+                if pending != nil && QuestionDraft.isTooLong(model.message) {
+                    Text("Shorten your answer to 8,000 characters.").font(.caption)
+                } else if model.message.utf8.count > 16_384 {
                     Text("Shorten the message to 16 KB.").font(.caption)
                 } else if model.update?.messages.isEmpty != false {
                     Text("Sending this message may incur agent charges.")

@@ -113,6 +113,16 @@ final class AuthoringTests: XCTestCase {
         XCTAssertEqual(try summary(#"{"cancelled":true,"expired":true}"#), "Theme choice closed.")
     }
 
+    func testRequestsNameTheSavedDataAccessShown() throws {
+        XCTAssertNil(try update(#""omitted":false"#).privateState, "an older server doesn’t say")
+        let open = try update(#""private_state":true"#)
+        XCTAssertEqual(open.privateState, true)
+        let stream = ChatStream(open)
+        XCTAssertEqual(stream.query(savedDataPrivate: true), ["stream_id": stream.stream, "saved_data": "private"])
+        XCTAssertEqual(stream.query(savedDataPrivate: false)["saved_data"], "shared")
+        XCTAssertNil(stream.query["saved_data"])
+    }
+
     func testQuestionOutcomesDistinguishWhatWasSent() throws {
         func outcome(_ fields: String) throws -> String {
             let raw = #"{"role":"questions","text":"","questions":{"questions":[{"id":"q","question":"Which?"}]"# + fields + "}}"
@@ -157,6 +167,10 @@ final class AuthoringTests: XCTestCase {
         XCTAssertTrue(draft.isLast && draft.isWriting)
         draft.text = "   "
         XCTAssertFalse(draft.answered)
+        draft.text = String(repeating: "👩‍🍳", count: 2_667)
+        XCTAssertFalse(draft.answered, "the server counts each part of a joined emoji")
+        draft.text = String(repeating: "水", count: 8_000)
+        XCTAssertTrue(draft.answered)
         draft.text = "To save time"
         draft.move(5)
         XCTAssertEqual(draft.position, 2)

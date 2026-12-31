@@ -253,6 +253,8 @@ type CreateOpts struct {
 	IdleQuestionStream string
 	// MobileDeviceID is set by the foreground authorization layer only.
 	MobileDeviceID string
+	// restart is the turn a paused phone conversation continues with.
+	restart *mobileRestart
 	// MobileThemes is whether the app that started this session can show a
 	// theme card. Builds from before the card cannot answer one.
 	MobileThemes bool
@@ -584,7 +586,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 
 	mobile := newMobileObserver(opts, streamID, baseline)
 	if interrupted.phone != nil {
-		mobile = interrupted.phone.resumed()
+		mobile = interrupted.phone.resumed(opts.restart)
 	}
 	s := &Session{
 		ID:                id,
@@ -630,6 +632,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}()
 
 	if _, live := m.sessions[id]; live {
+		m.mu.Unlock()
+		s.kill()
+		return nil, ErrSessionLive
+	}
+	// Stop or signing out can drop the question while Pi starts. Then there is
+	// nothing left to restart.
+	if interrupted.stream != "" && m.idleQuestions[id].stream != interrupted.stream {
 		m.mu.Unlock()
 		s.kill()
 		return nil, ErrSessionLive
@@ -809,6 +818,7 @@ func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, 
 			affected = append(affected, s)
 		}
 	}
+	m.refreshPausedPhones(ownerID, artifactID)
 	m.mu.Unlock()
 	for _, s := range affected {
 		s.artifactStatePrivateChanged(artifactDefault)
@@ -1869,18 +1879,11 @@ func (s *Session) handleLine(line []byte) {
 				if res.Details["blocked"] == true {
 					requestID, _ := res.Details["requestId"].(string)
 					s.blockQuestionReply(requestID, probe.ToolCallID)
-				} else if id, ok := res.Details["requestId"].(string); ok {
-					s.mu.Lock()
-					if s.interactions[id].ToolCallID == probe.ToolCallID {
-						s.historyReplies = append(s.historyReplies, id)
-						if s.mobile != nil {
-							s.mobile.settled(s.interactions[id])
-						}
-					}
-					s.mu.Unlock()
+				} else {
+					s.recordOutcome(InteractionQuestions, probe.ToolCallID)
 				}
 			case "theme_chosen":
-				s.showThemeOnPhone(probe.ToolCallID)
+				s.recordOutcome(InteractionTheme, probe.ToolCallID)
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)
 			case "state_changed":
@@ -2220,11 +2223,15 @@ func (s *Session) kill() {
 
 func (s *Session) markStopping() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.markStoppingLocked()
+}
+
+func (s *Session) markStoppingLocked() {
 	s.stopping = true
 	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
-	s.mu.Unlock()
 }
 
 func truncate(s string, n int) string {

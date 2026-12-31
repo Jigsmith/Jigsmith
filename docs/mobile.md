@@ -103,14 +103,25 @@ Permission and connector cards remain browser-only.
 A waiting question outlasts the 30-minute idle limit for up to 24 hours. The
 server ends the process and keeps the app's snapshot and the request behind it
 in memory. Polls read that copy, under the same `stream_id`. An answer restarts
-the request in a new process with the replies so far; if the restart cannot
-begin, the question stays open. Stop, sign-out or a server restart discards it.
-Only the device that asked can see it.
+the request in a new process with the replies so far; if the agent never
+received it, as when a spending limit refuses the restart, the question stays
+open. Stop, sign-out or a server restart discards it, and so does continuing the
+conversation from the web or another device: a forgotten question must not lock
+the person out of their own conversation. Waiting questions share a 64 MiB limit;
+the oldest go first. Only the device that asked can see it.
+
+`private_state` in a snapshot is the artifact's saved-data setting. The app adds
+the setting it last showed, `saved_data=private` or `shared`, to `/prompt`,
+`/answer` and `/theme`. If it has changed, the server sends nothing to the agent
+and answers 409 with `code: "privacy_changed"` and the current `private_state`.
+The app then asks for consent again, with the new access. It is a query parameter
+because older servers ignore those but reject unknown body fields.
 
 `GET` and `PATCH /library/{id}/settings` are for the owner. They hold the
 artifact's theme (`library` follows the gallery), the themes to choose from with
-their colors, and `agent_state_private`. The app keeps no theme list, so a new
-theme needs no app update.
+their colors, and `agent_state_private`. A new theme appears in the picker without
+an app update. Only the line a choice leaves in the chat uses names built into the
+app; for a theme it does not know, that line says “Theme saved.”
 
 Responses use 400 for invalid fields, 401 for missing or expired credentials,
 403 for wrong scope, 404 for inaccessible resources, 409 for the device

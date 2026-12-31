@@ -22,7 +22,8 @@ type Interaction struct {
 	Theme             *ThemeRequest    `json:"theme,omitempty"`
 	resolving         bool
 	claim             uint64
-	onPhone           bool              // its outcome is in the app's messages
+	order             int               // position among the session's requests
+	recorded          bool              // its outcome reached the agent (recordOutcome)
 	ProposalID        string            `json:"proposalId,omitempty"`
 	Permission        PermissionRequest `json:"-"`
 	DecisionCommitted bool              `json:"-"`
@@ -139,6 +140,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 		return false
 	}
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
+	interaction.order = len(s.interactions) // none is ever removed
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
 	interaction.Theme = cloneThemeRequest(interaction.Theme)
 	s.interactions[interaction.ID] = interaction
@@ -441,6 +443,33 @@ func (s *Session) expireInteractions(toolCallID string) {
 	s.mu.Unlock()
 	for _, id := range changed {
 		s.interactionChanged(id)
+	}
+}
+
+// recordOutcome notes that the tool call which opened a card has finished with
+// the person's decision, for History and the app. A skipped card's result does
+// not name its request, so the call identifies it. A provider can reuse a tool
+// call ID: the newest card not yet recorded is the one that finished.
+func (s *Session) recordOutcome(kind, toolCallID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var finished *Interaction
+	for _, i := range s.interactions {
+		if i.Kind == kind && i.ToolCallID == toolCallID && !i.recorded && !i.Pending() && i.State != InteractionBlocked &&
+			(finished == nil || i.order > finished.order) {
+			finished = &i
+		}
+	}
+	if finished == nil {
+		return
+	}
+	finished.recorded = true
+	s.interactions[finished.ID] = *finished
+	if kind == InteractionQuestions && finished.State != InteractionExpired {
+		s.historyReplies = append(s.historyReplies, finished.ID)
+	}
+	if s.mobile != nil {
+		s.mobile.settled(*finished)
 	}
 }
 

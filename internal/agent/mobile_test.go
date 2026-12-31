@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,14 +16,14 @@ func TestMobileObserverDoesNotStreamRawPiData(t *testing.T) {
 	o := newMobileObserver(CreateOpts{MobileDeviceID: "phone"}, "", nil)
 	send := func(line string) { o.observe([]byte(line)) }
 	send(`{"type":"agent_start"}`)
-	send(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"private note"}}`)
+	send(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hidden note"}}`)
 	send(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hello "}}`)
 	send(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"world"}}`)
 	require.Equal(t, "Hello world", o.chat.Partial)
-	send(`{"type":"message_end","message":{"role":"assistant","provider":"private key","content":[{"type":"text","text":"Hello world"},{"type":"toolCall","name":"set_home_widget","arguments":{"body":"private body"}}]}}`)
-	send(`{"type":"tool_execution_end","isError":true,"result":{"errorMessage":"private diagnostic","renderUrl":"private location"}}`)
-	send(`{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text","text":"private result"}]}}`)
-	send(`{"type":"jigsmith_guard_blocked","message":"private reason"}`)
+	send(`{"type":"message_end","message":{"role":"assistant","provider":"hidden key","content":[{"type":"text","text":"Hello world"},{"type":"toolCall","name":"set_home_widget","arguments":{"body":"hidden body"}}]}}`)
+	send(`{"type":"tool_execution_end","isError":true,"result":{"errorMessage":"hidden diagnostic","renderUrl":"hidden location"}}`)
+	send(`{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text","text":"hidden result"}]}}`)
+	send(`{"type":"jigsmith_guard_blocked","message":"hidden reason"}`)
 	send(`{"type":"agent_settled"}`)
 	require.Equal(t, "blocked", o.chat.Phase)
 	require.Equal(t, "", o.chat.Partial)
@@ -30,7 +31,7 @@ func TestMobileObserverDoesNotStreamRawPiData(t *testing.T) {
 	require.True(t, o.chat.Messages[1].Failed)
 	data, err := json.Marshal(o.chat)
 	require.NoError(t, err)
-	require.NotContains(t, string(data), "private")
+	require.NotContains(t, string(data), "hidden")
 	require.NotContains(t, string(data), "tool_execution")
 	require.Nil(t, newMobileObserver(CreateOpts{}, "", nil))
 }
@@ -63,11 +64,11 @@ func TestMobileObserverShowsOutcomesOnce(t *testing.T) {
 	for _, themes := range []bool{true, false} {
 		s := &Session{mobile: newMobileObserver(CreateOpts{MobileDeviceID: "phone", MobileThemes: themes}, "view", nil)}
 		s.interactions = map[string]Interaction{
-			"old":  {ID: "old", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCancelled, Theme: &ThemeRequest{Token: "private"}, onPhone: true},
-			"open": {ID: "open", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCompleted, Theme: &ThemeRequest{Look: "tide", Token: "private", ToolCallID: "tool"}},
+			"old":  {ID: "old", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCancelled, Theme: &ThemeRequest{Token: "private"}, recorded: true},
+			"open": {ID: "open", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCompleted, Theme: &ThemeRequest{Look: "tide", Token: "private", ToolCallID: "tool"}, order: 1},
 		}
-		s.showThemeOnPhone("tool")
-		s.showThemeOnPhone("tool")
+		s.recordOutcome(InteractionTheme, "tool")
+		s.recordOutcome(InteractionTheme, "tool")
 		if !themes {
 			require.Empty(t, s.mobile.chat.Messages, "an older app cannot read a theme row")
 			continue
@@ -88,6 +89,8 @@ func TestMobileObserverShowsOutcomesOnce(t *testing.T) {
 	require.Empty(t, row.Questions.Questions[0].Options)
 	require.Less(t, row.size(), 10<<10)
 }
+
+func asShown() error { return nil }
 
 func pausedPhone(t *testing.T, m *Manager) (*Session, MobileRef) {
 	t.Helper()
@@ -133,13 +136,13 @@ func TestPhoneQuestionOutlivesItsProcess(t *testing.T) {
 
 	account := CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}
 	answer := QuestionAction{Revision: paused.Pending.Revision, Action: "message", Response: QuestionResponse{Message: "Your choice"}}
-	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "first", answer, account), ErrInteractionClosed)
+	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "first", answer, account, asShown), ErrInteractionClosed)
 	stale := answer
 	stale.Revision++
-	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "second", stale, account), ErrInteractionStale)
-	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: answer.Revision, Action: "answer"}, account), ErrInvalidAnswer)
+	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "second", stale, account, asShown), ErrInteractionStale)
+	require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: answer.Revision, Action: "answer"}, account, asShown), ErrInvalidAnswer)
 	account.Provider = "missing"
-	require.Error(t, m.AnswerPausedMobile(t.Context(), ref, "second", answer, account))
+	require.Error(t, m.AnswerPausedMobile(t.Context(), ref, "second", answer, account, asShown))
 	_, waiting := m.MobilePaused(ref)
 	require.True(t, waiting, "a restart that never began keeps the question")
 
@@ -161,7 +164,7 @@ func TestPhoneQuestionRestartRepeatsTheRequest(t *testing.T) {
 	done := make(chan error)
 	go func() {
 		done <- m.AnswerPausedMobile(ctx, ref, "second", QuestionAction{Revision: paused.Pending.Revision, Action: "skip"},
-			CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k", ConnectionsEnabled: true})
+			CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k", ConnectionsEnabled: true}, asShown)
 	}()
 	var next *Session
 	require.Eventually(t, func() bool {
@@ -201,4 +204,141 @@ func TestSigningOutForgetsPausedPhoneQuestions(t *testing.T) {
 	m.CloseDevice(7, "phone")
 	_, waiting = m.MobilePaused(ref)
 	require.False(t, waiting)
+}
+
+// restartHook runs while a replacement process is being prepared.
+type restartHook struct {
+	agentStore
+	during func()
+}
+
+func (h restartHook) GetTranscript(ctx context.Context, owner int64, artifact, session string) (*store.Transcript, error) {
+	h.during()
+	return h.agentStore.GetTranscript(ctx, owner, artifact, session)
+}
+
+func TestStoppingWhileAPhoneQuestionRestartsEndsIt(t *testing.T) {
+	for name, stop := range map[string]func(*Manager, MobileRef){
+		"stop":     func(m *Manager, ref MobileRef) { m.ForgetPausedMobile(ref) },
+		"sign out": func(m *Manager, _ MobileRef) { m.CloseDevice(7, "phone") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newLimitedManager(t)
+			s, ref := pausedPhone(t, m)
+			m.ReapIdleBefore(time.Now().Add(time.Minute))
+			waitForConversationRelease(t, m, s.ID)
+			m.st = restartHook{m.st, func() { stop(m, ref) }}
+			err := m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: 1, Action: "skip"},
+				CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}, asShown)
+			require.ErrorIs(t, err, ErrInteractionClosed)
+			require.Nil(t, m.Get(7, s.ID), "the replacement must not outlive the stop")
+			_, waiting := m.MobilePaused(ref)
+			require.False(t, waiting)
+		})
+	}
+}
+
+func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
+	m := newLimitedManager(t)
+	s, ref := pausedPhone(t, m)
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	waitForConversationRelease(t, m, s.ID)
+	before, _ := m.MobilePaused(ref)
+	refuseSecond := func(during func()) func() error {
+		checks := 0
+		return func() error {
+			if checks++; checks == 1 {
+				return nil
+			}
+			during()
+			return ErrPrivacyChanged
+		}
+	}
+	answer := func(held func() error) error {
+		return m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: 1, Action: "skip"},
+			CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}, held)
+	}
+	require.ErrorIs(t, answer(refuseSecond(func() {})), ErrPrivacyChanged)
+	after, waiting := m.MobilePaused(ref)
+	require.True(t, waiting)
+	require.Greater(t, after.Revision, before.Revision, "the app may already show the restart")
+	after.Revision = before.Revision
+	require.Equal(t, before, after)
+	waitForConversationRelease(t, m, s.ID)
+
+	// A stop during the same window is final.
+	require.ErrorIs(t, answer(refuseSecond(func() {
+		next := m.Get(7, s.ID)
+		next.mu.Lock()
+		next.interactionsStopped = true
+		next.mu.Unlock()
+	})), ErrPrivacyChanged)
+	_, waiting = m.MobilePaused(ref)
+	require.False(t, waiting)
+}
+
+func TestPhoneShowsTheEarliestCard(t *testing.T) {
+	m := newLimitedManager(t)
+	s, _ := pausedPhone(t, m)
+	require.True(t, s.addInteraction(Interaction{ID: "theme", Kind: InteractionTheme, ToolCallID: "c", Blocking: true, Theme: &ThemeRequest{}}))
+	require.True(t, s.addInteraction(Interaction{ID: "last", Kind: InteractionQuestions, ToolCallID: "d", Blocking: true, Questions: &QuestionRequest{}}))
+	shown := func() MobileChat {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.mobileChatLocked()
+	}
+	for range 50 {
+		require.Equal(t, "second", shown().Pending.ID)
+	}
+	s.expireInteractions("b")
+	for range 50 {
+		chat := shown()
+		require.Nil(t, chat.Pending)
+		require.Equal(t, "theme", chat.Theme.ID)
+	}
+}
+
+// Pi resolves a skipped card without any value, so its result names no request.
+func TestSkippedQuestionsAreRecorded(t *testing.T) {
+	m := newLimitedManager(t)
+	s, ref := pausedPhone(t, m)
+	require.NoError(t, s.RespondQuestions(t.Context(), "second", QuestionAction{Revision: 1, Action: "skip"}))
+	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"b","result":{"details":{"jigsmith":"questions_answered","cancelled":true}}}`))
+	require.Equal(t, []string{"first", "second"}, s.historyReplies)
+	chat, err := m.MobileUpdates(t.Context(), ref, 0)
+	require.NoError(t, err)
+	require.True(t, chat.Messages[len(chat.Messages)-1].Questions.Cancelled)
+}
+
+func TestPausedPhonesShareTheMemoryLimit(t *testing.T) {
+	m := newLimitedManager(t)
+	phone := func(id string, age time.Duration, size int) {
+		m.holdQuestion(id, idleQuestion{stream: id, until: time.Now().Add(time.Hour - age), phone: &mobileObserver{turn: mobileTurn{message: strings.Repeat("a", size)}}})
+	}
+	phone("oldest", 3*time.Minute, maxPausedBytes/2)
+	m.holdQuestion("browser", idleQuestion{stream: "browser", until: time.Now().Add(time.Hour - 2*time.Minute), turn: &PausedTurn{size: maxPausedBytes / 4}})
+	phone("newer", time.Minute, maxPausedBytes/8)
+	phone("newest", 0, maxPausedBytes*3/4)
+	require.NotContains(t, m.idleQuestions, "oldest")
+	require.Nil(t, m.idleQuestions["browser"].turn, "a tab can still answer from its own copy")
+	require.Contains(t, m.idleQuestions, "newer")
+	require.Contains(t, m.idleQuestions, "newest")
+
+	s, _ := pausedPhone(t, m)
+	s.mu.Lock()
+	s.mobile.turn.message = strings.Repeat("a", maxRestartBytes+1)
+	s.mu.Unlock()
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	require.NotContains(t, m.idleQuestions, s.ID)
+}
+
+func TestSavedDataSettingReachesPausedPhones(t *testing.T) {
+	m := newLimitedManager(t)
+	m.holdQuestion("chat", idleQuestion{owner: 7, artifact: "tool", until: time.Now().Add(time.Hour), phone: &mobileObserver{chat: MobileChat{Revision: 4}}})
+	private := func() (bool, error) { return true, nil }
+	m.ArtifactStatePrivateChanged(8, "tool", private)
+	m.ArtifactStatePrivateChanged(7, "other", private)
+	require.EqualValues(t, 4, m.idleQuestions["chat"].phone.chat.Revision)
+	m.ArtifactStatePrivateChanged(7, "tool", private)
+	require.EqualValues(t, 5, m.idleQuestions["chat"].phone.chat.Revision)
 }

@@ -20,7 +20,10 @@ struct QuestionDraft {
         set { written[current.id] = newValue }
     }
     var answers: [ChatAnswer] { questions.compactMap(answer) }
-    var answered: Bool { answer(current) != nil }
+    var answered: Bool { answer(current).map { !Self.isTooLong($0.text ?? "") } ?? false }
+
+    /// The server’s limit, counted as it counts.
+    static func isTooLong(_ answer: String) -> Bool { answer.unicodeScalars.count > 8_000 }
 
     func isPicked(_ option: ChatQuestion.Option) -> Bool {
         picked[current.id, default: []].contains(option.label)
@@ -57,13 +60,16 @@ struct QuestionDraft {
 struct QuestionForm: View {
     let model: ChatModel
     let request: Questions
+    let scroll: ScrollViewProxy
     @State private var draft: QuestionDraft
     @State private var skipping = false
     @AccessibilityFocusState private var reading: Bool
+    @FocusState private var writing: Bool
 
-    init(model: ChatModel, request: Questions) {
+    init(model: ChatModel, request: Questions, scroll: ScrollViewProxy) {
         self.model = model
         self.request = request
+        self.scroll = scroll
         _draft = State(initialValue: QuestionDraft(request.questions))
     }
 
@@ -85,7 +91,12 @@ struct QuestionForm: View {
             if draft.isWriting {
                 TextField("Your answer…", text: $draft.text, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
+                    .focused($writing)
+                    .id("answer")
                     .accessibilityIdentifier("question-answer")
+                if QuestionDraft.isTooLong(draft.text) {
+                    Text("Shorten your answer to 8,000 characters.").font(.caption)
+                }
             }
             if !question.choices.isEmpty { alternative(question) }
             HStack(spacing: 12) {
@@ -107,17 +118,29 @@ struct QuestionForm: View {
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(.panel, in: RoundedRectangle(cornerRadius: 16))
         .disabled(model.busy)
+        .task(id: writing) {
+            guard writing else { return }
+            // The composer sits above the keyboard and would cover the field.
+            // Wait for both to settle before measuring.
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { withAnimation { scroll.scrollTo("answer", anchor: .bottom) } }
+        }
+        .onChange(of: draft.position) { scroll.scrollTo(request.id, anchor: .top) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Questions from the agent")
     }
 
     private func move(_ step: Int) {
+        writing = false
         draft.move(step)
         reading = true
     }
 
     @ViewBuilder private func alternative(_ question: ChatQuestion) -> some View {
-        Button { draft.toggleWriting() } label: {
+        Button {
+            draft.toggleWriting()
+            writing = draft.isWriting
+        } label: {
             if question.multiSelect == true {
                 Text(draft.isWriting ? "Remove detail" : "Add a detail")
             } else {

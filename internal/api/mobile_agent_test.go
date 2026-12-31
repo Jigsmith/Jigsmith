@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -241,4 +242,77 @@ func TestMobileQuestionSurvivesTheIdleLimit(t *testing.T) {
 	m.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
 	require.Equal(t, 204, m.call(token, "POST", m.path("/abort"), nil).Code)
 	require.Equal(t, 404, m.call(token, "GET", m.path("/events"), nil).Code)
+}
+
+// A change the person has not seen refuses what they send, until the app has
+// shown it. That holds for a prompt, an answer, and an answer that restarts.
+func TestMobileChatHoldsToTheSavedDataSettingShown(t *testing.T) {
+	m := newMobileChatHarness(t)
+	token := m.device.App.Access
+	artifact := createArtifact(t, m.router, map[string]any{"title": "Meals", "body": counterBody})
+	m.modify(artifact, "theme")
+	require.False(t, m.chat.PrivateState)
+	keepPrivate := func(private bool) {
+		homeJSON[mobileSettings](t, m.call(token, "PATCH", "/library/"+artifact+"/settings", map[string]any{"agent_state_private": private}), 200)
+	}
+	refused := func(response *httptest.ResponseRecorder, private bool) {
+		t.Helper()
+		body := homeJSON[map[string]any](t, response, 409)
+		require.Equal(t, "privacy_changed", body["code"])
+		require.Equal(t, private, body["private_state"])
+	}
+	revision := m.chat.Revision
+	keepPrivate(true)
+	m.wait(func(c agent.MobileChat) bool { return c.Revision > revision })
+	require.True(t, m.chat.PrivateState)
+
+	prompt := map[string]string{"message": "mock-ask-questions after a break", "request_id": uuid.NewString()}
+	refused(m.call(token, "POST", m.path("/prompt")+"&saved_data=shared", prompt), true)
+	require.Empty(t, m.llm.messagesInRole("user"))
+	require.Equal(t, 202, m.call(token, "POST", m.path("/prompt")+"&saved_data=private", prompt).Code, "the same request can be sent again")
+	m.wait(func(c agent.MobileChat) bool { return c.Pending != nil })
+
+	keepPrivate(false)
+	skip := map[string]any{"id": m.chat.Pending.ID, "revision": m.chat.Pending.Revision, "action": "skip"}
+	refused(m.call(token, "POST", m.path("/answer")+"&saved_data=private", skip), false)
+	m.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	require.Eventually(t, func() bool { return m.router.cfg.Agent.Get(defaultOwnerID, m.chat.SessionID) == nil }, 5*time.Second, 10*time.Millisecond)
+	refused(m.call(token, "POST", m.path("/answer")+"&saved_data=private", skip), false)
+	keepPrivate(true)
+	revision = m.chat.Revision
+	m.wait(func(c agent.MobileChat) bool { return c.Revision > revision && c.PrivateState })
+	require.NotNil(t, m.chat.Pending)
+	reply := map[string]any{"id": m.chat.Pending.ID, "revision": m.chat.Pending.Revision, "action": "answer", "answers": []map[string]any{
+		{"id": "view", "selected": []string{"Simple list"}}, {"id": "goal", "text": "Meals after a break"},
+	}}
+	require.Eventually(t, func() bool {
+		return m.call(token, "POST", m.path("/answer")+"&saved_data=private", reply).Code == 204
+	}, 10*time.Second, 50*time.Millisecond)
+	m.wait(func(c agent.MobileChat) bool { return c.Phase == "ready" && c.Pending == nil })
+}
+
+// A question the person skipped stays in the conversation, and a later restart
+// still tells the agent about it.
+func TestMobileSkippedQuestionIsKept(t *testing.T) {
+	m := newMobileChatHarness(t)
+	m.prompt("mock-ask-questions")
+	m.wait(func(c agent.MobileChat) bool { return c.Pending != nil })
+	skip := map[string]any{"id": m.chat.Pending.ID, "revision": m.chat.Pending.Revision, "action": "skip"}
+	require.Equal(t, 204, m.call(m.device.App.Access, "POST", m.path("/answer"), skip).Code)
+	m.wait(func(c agent.MobileChat) bool { return c.Phase == "ready" && c.Pending == nil })
+	require.True(t, slices.ContainsFunc(m.chat.Messages, func(row agent.TranscriptMessage) bool {
+		return row.Questions != nil && row.Questions.Cancelled
+	}))
+}
+
+func TestMobileAnswersFitAtTheirLongest(t *testing.T) {
+	m := newMobileChatHarness(t)
+	m.prompt("mock-ask-questions-mixed")
+	m.wait(func(c agent.MobileChat) bool { return c.Pending != nil })
+	var answers []map[string]any
+	for _, question := range m.chat.Pending.Questions {
+		answers = append(answers, map[string]any{"id": question.ID, "text": strings.Repeat("🍲", 8000)})
+	}
+	reply := map[string]any{"id": m.chat.Pending.ID, "revision": m.chat.Pending.Revision, "action": "answer", "answers": answers}
+	require.Equal(t, 204, m.call(m.device.App.Access, "POST", m.path("/answer"), reply).Code)
 }

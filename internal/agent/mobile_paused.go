@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -49,11 +50,20 @@ func (s *Session) pausedPhone() *mobileObserver {
 }
 
 // resumed is the view a replacement process continues from.
-func (o *mobileObserver) resumed() *mobileObserver {
+func (o *mobileObserver) resumed(restart *mobileRestart) *mobileObserver {
 	next := o.clone()
 	next.chat.Pending = nil
 	next.chat.Partial = ""
+	if restart != nil {
+		next.begin(restart.turn, restart.reply)
+	}
 	return next
+}
+
+// size is roughly what keeping the paused view costs.
+func (o *mobileObserver) size() int {
+	view, _ := json.Marshal(o.chat)
+	return len(view) + len(o.turn.message) + 128*len(o.prompts)
 }
 
 // questionExchange restates questions and the reply to them for a model that
@@ -140,22 +150,37 @@ func (m *Manager) MobileUpdates(ctx context.Context, ref MobileRef, since uint64
 		return MobileChat{}, ErrMobilePrompt
 	}
 	if chat.Revision == since {
-		// Only this device can change a paused view, so there is nothing to
-		// wake for. The wait only spaces out its polls.
+		// Little changes in a paused view, so the wait only spaces out polls.
 		select {
 		case <-ctx.Done():
 			return MobileChat{}, ctx.Err()
 		case <-time.After(mobileWait):
 		}
+		if now, ok := m.MobilePaused(ref); ok {
+			return now, nil
+		}
 	}
 	return chat, nil
 }
 
+// refreshPausedPhones makes apps read a paused view again after the artifact's
+// saved-data setting changed. The caller holds m.mu.
+func (m *Manager) refreshPausedPhones(owner int64, artifact string) {
+	for id, q := range m.idleQuestions {
+		if q.phone != nil && q.owner == owner && q.artifact == artifact {
+			q.phone = q.phone.clone()
+			q.phone.notify()
+			m.idleQuestions[id] = q
+		}
+	}
+}
+
 // AnswerPausedMobile restarts the request a paused question belongs to, with
 // the reply. account carries the owner's current credential; what the
-// conversation is about comes from the paused copy. Until the replacement
-// starts, a failure leaves the question open for another try.
-func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id string, action QuestionAction, account CreateOpts) error {
+// conversation is about comes from the paused copy. A failure before the reply
+// is written to the agent leaves the question open for another try. held is
+// checked as it is written.
+func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id string, action QuestionAction, account CreateOpts, held func() error) error {
 	m.mu.Lock()
 	q, ok := m.pausedMobile(ref)
 	m.mu.Unlock()
@@ -170,12 +195,7 @@ func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id stri
 	if err != nil {
 		return err
 	}
-	account.ArtifactID = q.artifact
-	account.MobileDeviceID, account.MobileThemes = q.phone.device, q.phone.themes
-	account.ConnectionsEnabled = false
-	account.ResumeSessionID, account.IdleQuestionStream = ref.SessionID, q.stream
-	s, err := m.Create(ctx, account)
-	if err != nil {
+	if err := held(); err != nil {
 		return err
 	}
 	reply := &QuestionRequest{
@@ -183,14 +203,60 @@ func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id stri
 	}
 	turn := q.phone.turn
 	turn.message += "\n\n" + questionExchange(reply)
-	s.mu.Lock()
-	s.mobile.begin(turn, &TranscriptMessage{Role: "questions", Questions: reply})
-	s.mu.Unlock()
-	err = s.PromptIdle(ctx, turn.message, nil, nil, turn.zone)
+	account.ArtifactID = q.artifact
+	account.MobileDeviceID, account.MobileThemes = q.phone.device, q.phone.themes
+	account.ConnectionsEnabled = false
+	account.ResumeSessionID, account.IdleQuestionStream = ref.SessionID, q.stream
+	account.restart = &mobileRestart{turn, &TranscriptMessage{Role: "questions", Questions: reply}}
+	s, err := m.Create(ctx, account)
+	if err != nil {
+		if _, waiting := m.MobilePaused(ref); !waiting {
+			return ErrInteractionClosed
+		}
+		return err
+	}
+	reached := false
+	err = s.prompt(ctx, turn.message, nil, nil, turn.zone, true, func() error {
+		// This is the process's first prompt. Stop can come before it.
+		s.mu.Lock()
+		stopped := s.interactionsStopped
+		s.mu.Unlock()
+		if stopped {
+			return ErrInteractionStopping
+		}
+		if err := held(); err != nil {
+			return err
+		}
+		reached = true
+		return nil
+	})
+	if err != nil && !reached && m.pauseAgain(s, q) {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.mobile.sent(err)
 	return err
+}
+
+// pauseAgain puts back a question whose replacement process never received the
+// reply, unless the person stopped the conversation or signed out meanwhile.
+func (m *Manager) pauseAgain(s *Session, q idleQuestion) bool {
+	m.mu.Lock()
+	s.mu.Lock()
+	again := m.sessions[s.ID] == s && !s.closed && !s.stopping && !s.interactionsStopped
+	if again {
+		s.markStoppingLocked()
+		q.phone = q.phone.clone()
+		q.phone.chat.Revision = s.mobile.chat.Revision + 1 // the app has seen the restart
+		m.holdQuestion(s.ID, q)
+	}
+	s.mu.Unlock()
+	m.mu.Unlock()
+	if again {
+		s.kill()
+	}
+	return again
 }
 
 // ForgetPausedMobile ends a paused conversation the person stopped.

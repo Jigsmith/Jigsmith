@@ -37,16 +37,25 @@ final class ChatModel {
     private let library: LibrarySession
     private let client: DeviceClient
     private let file: AuthorDrafts
-    // Authorization stays in this presentation. Reopening a saved chat
-    // can fetch its history but sharing new text requires another decision.
     enum Submission {
         case message(String)
         case response(Questions, [ChatAnswer]?, String?)
         case theme(ThemeRequest, ThemeRequest.Action)
     }
 
-    private var approved = false
-    var awaitingApproval: Submission?
+    /// What the person is asked to allow: one submission, under the access to
+    /// saved data the question describes.
+    struct Approval {
+        let submission: Submission
+        let savedDataPrivate: Bool
+    }
+
+    // Authorization stays in this presentation. Reopening a saved chat
+    // can fetch its history but sharing new text requires another decision.
+    // So does a change in the agent’s access to saved data.
+    private var approvedPrivacy: Bool?
+    private var approved: Bool { approvedPrivacy == savedDataPrivate }
+    var awaitingApproval: Approval?
     var serviceName: String { client.enrollment.customServer(defaultWebsite: library.defaultWebsite) ?? "Jigsmith" }
     private var draft = ChatDraft()
     private var opened = false
@@ -59,9 +68,9 @@ final class ChatModel {
     private(set) var result: Tool?
     private(set) var availability: AgentStatus?
     private(set) var settings: ArtifactSettings?
-    /// Unknown counts as shared, so the chat never promises more privacy than
-    /// the server confirmed.
-    var savedDataPrivate: Bool { settings?.agentStatePrivate == true }
+    /// What the server last said. Unknown counts as shared, so the chat never
+    /// promises more privacy than the server confirmed.
+    private(set) var savedDataPrivate = false
     private(set) var problem: String?
     private(set) var busy = false
     private(set) var reconnecting = false
@@ -89,8 +98,11 @@ final class ChatModel {
     var running: Bool { update?.running == true }
     var canSend: Bool {
         !busy && !reconnecting && !uncertain && !running && availability == .ready &&
-        !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message.utf8.count <= 16_384
+        hasMessage && message.utf8.count <= 16_384
     }
+    /// The draft can go out as a reply to the open questions.
+    var canReply: Bool { !busy && hasMessage && !QuestionDraft.isTooLong(message) }
+    private var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func enter() async {
         active = true
@@ -130,7 +142,10 @@ final class ChatModel {
         problem = nil
         do {
             if let stream = draft.stream {
-                let snapshot = try await client.updates(stream, after: 0)
+                guard let snapshot = try await latest(stream) else {
+                    availability = try? await client.chatStatus()
+                    return
+                }
                 // A web or widget edit can change data without advancing this chat.
                 let unchanged = update?.saved == snapshot.saved && review != nil
                 try await install(snapshot, for: stream)
@@ -139,11 +154,17 @@ final class ChatModel {
             }
             availability = try await client.chatStatus()
             await loadSettings()
-        } catch {
-            if error as? MobileError == .missing, draft.stream != nil {
-                end()
-                availability = try? await client.chatStatus()
-            } else { fail(error) }
+        } catch { fail(error) }
+    }
+
+    /// Reads the chat, or ends it here when the server no longer has it. Only
+    /// this request says so: the artifact or its preview can be missing while
+    /// the agent still works.
+    private func latest(_ stream: ChatStream, after revision: UInt64 = 0) async throws -> ChatUpdate? {
+        do { return try await client.updates(stream, after: revision) }
+        catch MobileError.missing {
+            if !Task.isCancelled, draft.stream == stream { end() }
+            return nil
         }
     }
 
@@ -159,7 +180,9 @@ final class ChatModel {
     /// Reads the settings of the artifact this chat is about, if it has one.
     func loadSettings() async {
         guard let tool = start.tool ?? result, tool.owned else { return }
-        settings = try? await client.settings(tool)
+        guard let current = try? await client.settings(tool) else { return }
+        settings = current
+        savedDataPrivate = current.agentStatePrivate
     }
 
     private func requestApproval(_ submission: Submission) async {
@@ -167,13 +190,13 @@ final class ChatModel {
         defer { busy = false }
         // The notice says what the agent can see, so read that again first.
         await loadSettings()
-        awaitingApproval = submission
+        awaitingApproval = Approval(submission: submission, savedDataPrivate: savedDataPrivate)
     }
 
-    func allow(_ submission: Submission) async {
+    func allow(_ approval: Approval) async {
         guard active, library.client?.enrollment == client.enrollment else { return }
-        approved = true
-        switch submission {
+        approvedPrivacy = approval.savedDataPrivate
+        switch approval.submission {
         case .message(let value):
             if message == value { await send() }
         case .response(let question, let choices, let redirect):
@@ -208,14 +231,16 @@ final class ChatModel {
             // Persist the identifier before sending. A killed client recovers
             // with a GET and never retries a possibly billable operation.
             try file.save(draft)
-            try await client.submit(request, to: stream)
+            try await client.submit(request, to: stream, savedDataPrivate: savedDataPrivate)
             draft.acknowledge(request.requestId)
             persist()
             observe(stream, force: true)
         } catch {
-            if case MobileError.invalid = error {
+            switch error {
+            case MobileError.invalid, MobileError.savedDataChanged:
                 draft.submitted = nil
                 persist()
+            default: break
             }
             fail(error)
             if let stream = draft.stream { observe(stream, force: true) }
@@ -229,14 +254,15 @@ final class ChatModel {
 
     func answer(_ prompt: Questions, choices: [ChatAnswer]? = nil, redirect: String? = nil) async {
         await respond(.response(prompt, choices, redirect)) { client, stream in
-            try await client.respond(prompt, in: stream, answers: choices, message: redirect)
+            try await client.respond(prompt, in: stream, savedDataPrivate: self.savedDataPrivate,
+                                     answers: choices, message: redirect)
             if redirect != nil { self.message = "" }
         }
     }
 
     func answer(_ card: ThemeRequest, _ action: ThemeRequest.Action) async {
         await respond(.theme(card, action)) { client, stream in
-            try await client.respond(card, in: stream, action: action)
+            try await client.respond(card, in: stream, savedDataPrivate: self.savedDataPrivate, action: action)
         }
         await loadSettings()
     }
@@ -279,7 +305,7 @@ final class ChatModel {
             var since = force ? 0 : update?.revision ?? 0
             do {
                 repeat {
-                    let snapshot = try await client.updates(stream, after: since)
+                    guard let snapshot = try await latest(stream, after: since) else { return }
                     try Task.checkCancellation()
                     try await install(snapshot, for: stream)
                     since = snapshot.revision
@@ -288,8 +314,7 @@ final class ChatModel {
                     try await Task.sleep(for: .milliseconds(120))
                 } while active && !Task.isCancelled
             } catch {
-                if Task.isCancelled { return }
-                if error as? MobileError == .missing, draft.stream == stream { end() } else { fail(error) }
+                if !Task.isCancelled { fail(error) }
             }
         }
     }
@@ -300,6 +325,7 @@ final class ChatModel {
         if let update, ChatStream(update) == stream, incoming.revision < update.revision { return }
         let old = update
         update = incoming
+        if let access = incoming.privateState { savedDataPrivate = access }
         if draft.submitted?.requestId == incoming.lastRequest {
             draft.acknowledge(incoming.lastRequest)
             persist()
@@ -314,22 +340,19 @@ final class ChatModel {
         else { return }
         result = tool
         preview.clear()
-        try await loadReview()
+        await refreshReview()
     }
 
     func refreshReview() async {
-        do { try await loadReview() }
-        catch { fail(error) }
-    }
-
-    private func loadReview() async throws {
         guard let tool = result, tool.hasHomeWidget, draft.stream != nil else { return }
-        try await preview.refresh(tool, using: client, library: library)
+        do { try await preview.refresh(tool, using: client, library: library) }
+        catch { if !Task.isCancelled { fail(error) } }
     }
 
     private func fail(_ error: Error) {
         if error is CancellationError { return }
         library.handleExpiration(error, from: client)
+        if case MobileError.savedDataChanged(let access) = error { savedDataPrivate = access }
         problem = error.localizedDescription
     }
 }

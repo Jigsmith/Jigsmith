@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -117,18 +118,20 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, ref age
 		mobileError(w, r, store.ErrMobileDenied)
 		return false
 	}
-	if !ro.ownsMobileChat(w, r, chat) {
+	tool, ok := ro.mobileChatArtifact(w, r, chat)
+	if !ok {
 		return false
 	}
+	chat.PrivateState = tool != nil && tool.AgentStatePrivate
 	writeJSON(w, status, chat)
 	return true
 }
 
-// ownsMobileChat reports whether the chat's artifact is still in the caller's
-// library, writing the refusal when it is not.
-func (ro *Router) ownsMobileChat(w http.ResponseWriter, r *http.Request, chat agent.MobileChat) bool {
+// mobileChatArtifact reads the artifact the chat is about, nil until it has
+// one. When it has left the caller's library, the refusal is already written.
+func (ro *Router) mobileChatArtifact(w http.ResponseWriter, r *http.Request, chat agent.MobileChat) (*store.Artifact, bool) {
 	if chat.ArtifactID == "" {
-		return true
+		return nil, true
 	}
 	tool, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), chat.ArtifactID)
 	if err == nil && tool == nil {
@@ -137,7 +140,28 @@ func (ro *Router) ownsMobileChat(w http.ResponseWriter, r *http.Request, chat ag
 	if err != nil {
 		mobileError(w, r, err)
 	}
-	return err == nil
+	return tool, err == nil
+}
+
+// savedDataAsShown checks that the agent's access to saved data is still what
+// the app showed when the person sent this request. The app names it in the
+// query, which servers from before the setting ignore; one that names nothing
+// is not held to it.
+func (ro *Router) savedDataAsShown(r *http.Request, artifactID func() string) func() error {
+	shown := r.URL.Query().Get("saved_data")
+	return func() error {
+		if shown == "" {
+			return nil
+		}
+		private, err := ro.cfg.Store.AgentStatePrivate(r.Context(), ownerIDFromCtx(r.Context()), artifactID())
+		if err != nil {
+			return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
+		}
+		if private != (shown == "private") {
+			return agent.ErrPrivacyChanged
+		}
+		return nil
+	}
 }
 
 func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +186,7 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	if err := s.MobilePrompt(r.Context(), in.RequestID, in.Message, in.Zone); err != nil {
+	if err := s.MobilePrompt(r.Context(), in.RequestID, in.Message, in.Zone, ro.savedDataAsShown(r, s.ArtifactID)); err != nil {
 		writeMobilePromptError(w, r, err)
 		return
 	}
@@ -172,6 +196,10 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 func writeMobilePromptError(w http.ResponseWriter, r *http.Request, err error) {
 	var limit *agent.CapRefusal
 	switch {
+	case errors.Is(err, agent.ErrPrivacyUnknown):
+		serverError(w, r, "read agent saved-data privacy", err)
+	case errors.Is(err, agent.ErrPrivacyChanged):
+		writePrivacyChanged(w, r, r.URL.Query().Get("saved_data") != "private", 0)
 	case errors.As(err, &limit):
 		writeError(w, 429, limit.Message())
 	case errors.Is(err, agent.ErrMobilePrompt), errors.Is(err, agent.ErrQuestionPending), errors.Is(err, agent.ErrThemePending), errors.Is(err, agent.ErrPromptWhileRunning), errors.Is(err, agent.ErrInteractionStopping):
@@ -189,7 +217,8 @@ func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	narrowBody(w, r, 64<<10)
+	// Four answers of 8,000 characters each, whatever the script.
+	narrowBody(w, r, 160<<10)
 	var in struct {
 		ID       string                 `json:"id"`
 		Revision uint64                 `json:"revision"`
@@ -202,9 +231,13 @@ func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	action := agent.QuestionAction{Revision: in.Revision, Action: in.Action, Response: agent.QuestionResponse{Answers: in.Answers, Message: in.Message}}
 	if waiting {
-		if ro.ownsMobileChat(w, r, paused) {
-			ro.answerPausedMobile(w, r, in.ID, action)
+		if _, ok := ro.mobileChatArtifact(w, r, paused); ok {
+			ro.answerPausedMobile(w, r, paused, in.ID, action)
 		}
+		return
+	}
+	if err := ro.savedDataAsShown(r, s.ArtifactID)(); err != nil {
+		writeMobilePromptError(w, r, err)
 		return
 	}
 	err := s.RespondQuestions(r.Context(), in.ID, action)
@@ -222,12 +255,13 @@ func (ro *Router) pausedMobileChat(r *http.Request) (agent.MobileChat, bool) {
 
 // answerPausedMobile answers a question whose process reached the idle limit.
 // The request restarts under the owner's current key and allowance.
-func (ro *Router) answerPausedMobile(w http.ResponseWriter, r *http.Request, id string, action agent.QuestionAction) {
+func (ro *Router) answerPausedMobile(w http.ResponseWriter, r *http.Request, paused agent.MobileChat, id string, action agent.QuestionAction) {
 	account, ok := ro.agentSessionOpts(w, r)
 	if !ok {
 		return
 	}
-	err := ro.cfg.Agent.AnswerPausedMobile(r.Context(), mobileRef(r), id, action, account)
+	held := ro.savedDataAsShown(r, func() string { return paused.ArtifactID })
+	err := ro.cfg.Agent.AnswerPausedMobile(r.Context(), mobileRef(r), id, action, account, held)
 	switch {
 	case errors.Is(err, agent.ErrSessionLive):
 		err = agent.ErrInteractionBusy
@@ -250,9 +284,14 @@ func (ro *Router) mobileTheme(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 		themeAction
 	}
-	if decodeStrictJSON(w, r, &in) {
-		ro.applyThemeAction(w, r, s, in.ID, in.themeAction)
+	if !decodeStrictJSON(w, r, &in) {
+		return
 	}
+	if err := ro.savedDataAsShown(r, s.ArtifactID)(); err != nil {
+		writeMobilePromptError(w, r, err)
+		return
+	}
+	ro.applyThemeAction(w, r, s, in.ID, in.themeAction)
 }
 
 func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {

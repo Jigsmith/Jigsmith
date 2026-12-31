@@ -3,6 +3,8 @@ import Foundation
 enum MobileError: LocalizedError, Equatable {
     case incompatible, badCallback, unavailable, expired, denied, missing, conflict, invalid(String)
     case locked, throttled(Int), offline, cancelled, uncertain, review, paused
+    /// The saved-data setting is no longer the one this request was sent under.
+    case savedDataChanged(private: Bool)
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +23,7 @@ enum MobileError: LocalizedError, Equatable {
         case .review: String(localized: "Review this widget and its access before continuing.")
         case .paused: String(localized: "Widget changes are temporarily paused.")
         case .cancelled: String(localized: "Sign-in cancelled.")
+        case .savedDataChanged: String(localized: "The agent’s access to saved data changed. Review it before sending.")
         }
     }
 }
@@ -57,7 +60,20 @@ enum Wire {
     }
 }
 
-private struct Refusal: Decodable { let error: String }
+private struct Refusal: Decodable {
+    let error: String
+    let privateState: Bool?
+
+    init?(_ bytes: URLSession.AsyncBytes) async throws {
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < 8192 else { break }
+            body.append(byte)
+        }
+        guard let refusal = try? Wire.decode(Self.self, from: body) else { return nil }
+        self = refusal
+    }
+}
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -147,16 +163,14 @@ struct MobileAPI: Sendable {
                 throw MobileError.invalid(String(localized: "The agent has reached its allowance or session limit. Check Usage in Jigsmith or try again later."))
             case 503 where path.hasPrefix("/sessions"):
                 throw MobileError.invalid(String(localized: "The agent is unavailable. You can still use a template or edit the widget."))
+            case 409 where path.hasPrefix("/sessions"):
+                if let access = try await Refusal(bytes)?.privateState { throw MobileError.savedDataChanged(private: access) }
+                throw MobileError.conflict
             case 409, 410, 412, 428: throw MobileError.conflict
             case 429: throw MobileError.throttled(max(1, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
             case 300...399: throw MobileError.incompatible
             case 422 where path.contains("/home-widget") || path == "/templates":
-                var reason = Data()
-                for try await byte in bytes {
-                    guard reason.count < 8192 else { break }
-                    reason.append(byte)
-                }
-                if let refusal = try? Wire.decode(Refusal.self, from: reason), !refusal.error.isEmpty {
+                if let refusal = try await Refusal(bytes), !refusal.error.isEmpty {
                     throw MobileError.invalid(String(refusal.error.prefix(600)))
                 }
                 throw MobileError.invalid(String(localized: "Check the widget definition and try again."))

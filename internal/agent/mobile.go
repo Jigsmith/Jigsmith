@@ -27,6 +27,9 @@ type MobileChat struct {
 	Omitted     bool                `json:"omitted,omitempty"`
 	Pending     *MobileQuestions    `json:"pending,omitempty"`
 	Theme       *MobileTheme        `json:"theme,omitempty"`
+	// PrivateState is the artifact's saved-data setting as this view is
+	// delivered. The API reads it from the library then.
+	PrivateState bool `json:"private_state"`
 }
 
 type MobileQuestions struct {
@@ -70,6 +73,13 @@ type mobileObserver struct {
 }
 
 type mobileTurn struct{ message, zone string }
+
+// mobileRestart is a turn that repeats an earlier request. The app shows reply,
+// the part it has not seen.
+type mobileRestart struct {
+	turn  mobileTurn
+	reply *TranscriptMessage
+}
 
 var ErrMobilePrompt = errors.New("check this conversation before sending another request")
 
@@ -197,24 +207,6 @@ func (o *mobileObserver) settled(interaction Interaction) {
 	o.notify()
 }
 
-// showThemeOnPhone finds the card a finished choose_theme call opened. A
-// provider can reuse a tool call ID, so cards already shown are passed over.
-func (s *Session) showThemeOnPhone(toolCallID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mobile == nil {
-		return
-	}
-	for id, interaction := range s.interactions {
-		if interaction.Kind == InteractionTheme && interaction.ToolCallID == toolCallID && !interaction.onPhone {
-			interaction.onPhone = true
-			s.interactions[id] = interaction
-			s.mobile.settled(interaction)
-			return
-		}
-	}
-}
-
 func (o *mobileObserver) notify() {
 	o.chat.Revision++
 	if o.wake != nil {
@@ -284,8 +276,8 @@ func (o *mobileObserver) observe(line []byte) {
 		o.chat.Phase = "blocked"
 	case "jigsmith_spend_cap":
 		o.chat.Phase = "allowance"
-	case "jigsmith_interaction":
-		// Read the current interaction under the same lock at delivery.
+	case "jigsmith_interaction", "jigsmith_privacy":
+		// Both are read again at delivery.
 	case "agent_settled":
 		if o.chat.Phase == "working" || o.chat.Phase == "sending" {
 			o.chat.Phase = "ready"
@@ -341,18 +333,19 @@ func (s *Session) mobileChatLocked() MobileChat {
 	if out.Messages == nil {
 		out.Messages = []TranscriptMessage{}
 	}
+	// One card at a time, in the order the agent opened them.
+	var next *Interaction
 	for _, q := range s.interactions {
-		if !q.Pending() {
-			continue
+		if q.Pending() && (q.Questions != nil || q.Theme != nil) && (next == nil || q.order < next.order) {
+			next = &q
 		}
-		if q.Kind == InteractionQuestions && q.Questions != nil {
-			out.Pending = &MobileQuestions{ID: q.ID, Revision: q.Revision, Questions: cloneQuestionRequest(q.Questions).Questions}
-			break
-		}
-		if q.Kind == InteractionTheme && q.Theme != nil {
-			out.Theme = &MobileTheme{ID: q.ID, Revision: q.Revision, Look: q.Theme.Look}
-			break
-		}
+	}
+	switch {
+	case next == nil:
+	case next.Questions != nil:
+		out.Pending = &MobileQuestions{ID: next.ID, Revision: next.Revision, Questions: cloneQuestionRequest(next.Questions).Questions}
+	default:
+		out.Theme = &MobileTheme{ID: next.ID, Revision: next.Revision, Look: next.Theme.Look}
 	}
 	return out
 }
@@ -360,7 +353,8 @@ func (s *Session) mobileChatLocked() MobileChat {
 // MobilePrompt reserves the request ID before writing Pi's stdin. A repeated
 // accepted ID is a read, including after settlement. An uncertain admission
 // cannot be submitted again. The process ID is separately checked by the API.
-func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string) error {
+// held is checked as the prompt is written; a prompt it refuses was never sent.
+func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string, held func() error) error {
 	digest := sha256.Sum256([]byte(zone + "\x00" + message))
 	s.mu.Lock()
 	o := s.mobile
@@ -382,12 +376,15 @@ func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string) er
 	o.prompts[id] = promptRecord{digest: digest}
 	o.begin(mobileTurn{message, zone}, nil)
 	s.mu.Unlock()
-	err := s.PromptIdle(ctx, message, nil, nil, zone)
+	err := s.prompt(ctx, message, nil, nil, zone, true, held)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {
 		o.prompts[id] = promptRecord{digest: digest, accepted: true}
 		o.chat.LastRequest = id
+	}
+	if errors.Is(err, ErrPrivacyChanged) {
+		delete(o.prompts, id)
 	}
 	o.sent(err)
 	return err
@@ -401,7 +398,14 @@ func (o *mobileObserver) begin(turn mobileTurn, reply *TranscriptMessage) {
 
 func (o *mobileObserver) sent(err error) {
 	if err != nil && o.chat.Phase == "sending" {
-		o.chat.Phase = "failed"
+		switch {
+		case errors.Is(err, ErrPrivacyChanged):
+			o.chat.Phase = "ready"
+		case errors.Is(err, ErrInteractionStopping):
+			o.chat.Phase = "stopped"
+		default:
+			o.chat.Phase = "failed"
+		}
 	}
 	o.notify()
 }

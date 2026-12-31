@@ -85,6 +85,8 @@ struct ChatUpdate: Decodable, Sendable {
     let pending: Questions?
     let theme: ThemeRequest?
     let omitted: Bool?
+    /// Whether the agent is kept from saved data. Older servers don’t say.
+    let privateState: Bool?
     /// The agent can’t go on until the person responds to a card.
     var waiting: Bool { pending != nil || theme != nil }
     var running: Bool { ["working", "sending"].contains(phase) || waiting }
@@ -127,6 +129,12 @@ struct ChatStream: Codable, Equatable, Sendable {
     }
 
     var query: [String: String] { ["stream_id": stream] }
+
+    /// For a request that continues the agent. The server refuses it if the
+    /// saved-data setting is no longer the one the person saw.
+    func query(savedDataPrivate: Bool) -> [String: String] {
+        query.merging(["saved_data": savedDataPrivate ? "private" : "shared"]) { $1 }
+    }
 }
 
 struct ChatRequest: Codable, Sendable {
@@ -183,14 +191,15 @@ extension DeviceClient {
         return try update.checked(for: stream)
     }
 
-    func submit(_ message: ChatRequest, to stream: ChatStream) async throws {
+    func submit(_ message: ChatRequest, to stream: ChatStream, savedDataPrivate: Bool) async throws {
         struct Response: Decodable { let accepted: Bool }
         let response: Response = try await request(stream.path("/prompt"), method: "POST",
-            body: Wire.encode(message), query: stream.query, timeout: 18)
+            body: Wire.encode(message), query: stream.query(savedDataPrivate: savedDataPrivate), timeout: 18)
         guard response.accepted else { throw MobileError.uncertain }
     }
 
-    func respond(_ prompt: Questions, in stream: ChatStream, answers: [ChatAnswer]?, message: String?) async throws {
+    func respond(_ prompt: Questions, in stream: ChatStream, savedDataPrivate: Bool,
+                 answers: [ChatAnswer]?, message: String?) async throws {
         struct Reply: Encodable {
             let id: String
             let revision: UInt64
@@ -201,10 +210,11 @@ extension DeviceClient {
         let action = answers != nil ? "answer" : message != nil ? "message" : "skip"
         let reply = Reply(id: prompt.id, revision: prompt.revision, action: action, answers: answers, message: message)
         let _: EmptyResponse = try await request(stream.path("/answer"), method: "POST",
-            body: Wire.encode(reply), query: stream.query)
+            body: Wire.encode(reply), query: stream.query(savedDataPrivate: savedDataPrivate))
     }
 
-    func respond(_ card: ThemeRequest, in stream: ChatStream, action: ThemeRequest.Action) async throws {
+    func respond(_ card: ThemeRequest, in stream: ChatStream, savedDataPrivate: Bool,
+                 action: ThemeRequest.Action) async throws {
         struct Reply: Encodable {
             let id: String
             let revision: UInt64
@@ -218,7 +228,7 @@ extension DeviceClient {
         case .cancel: break
         }
         let _: EmptyResponse = try await request(stream.path("/theme"), method: "POST",
-            body: Wire.encode(reply), query: stream.query)
+            body: Wire.encode(reply), query: stream.query(savedDataPrivate: savedDataPrivate))
     }
 
     func stop(_ stream: ChatStream, close: Bool = false) async throws {
