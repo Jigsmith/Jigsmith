@@ -842,9 +842,11 @@ Workers scale the agent only. The app and its SQLite database stay on
 Measured with Pi Bolt 1.6.0 on arm64: an idle session uses 84 MB, of which
 about 43 MB is not shared with other sessions on the machine. It starts in
 0.75 seconds. A working session holds the artifact and its conversation too, so
-plan for about 85 MB each: 12 on a 1 GB worker, which is the default. A finished
-turn briefly loads its whole conversation, up to 64 MB. A worker does that for
-two chats at a time, and the rest wait.
+plan for about 85 MB each: 12 on a 1 GB worker, which is the default.
+Resuming a chat or finishing a turn also moves its whole conversation through
+memory, copied more than once. Most are small, but one can reach 64 MB. A worker
+sends back two at a time; resumes have no such limit, so leave room if your
+chats run long.
 
 By the same figures, the default limit of 32 sessions needs about 1.4 GB beside
 the server. On a smaller machine without workers, lower `AGENT_MAX_SESSIONS`.
@@ -911,9 +913,10 @@ as both setups above do, or put TLS in front of the workers and use an
   stop; both configurations do.
 - **Losing a worker, the server or the connection** ends the affected chats,
   as restarting the server always has. Artifact saves are kept, and the
-  conversation continues from its last finished turn. An unfinished turn is
-  never replayed. A connection that goes silent counts as lost after 45 seconds.
-  A turn is announced as finished only once the server holds its conversation.
+  conversation continues from its last saved turn. Saving starts as a turn
+  finishes and is usually done at once, but a turn that finished just before the
+  loss can be missing. An unfinished turn is never replayed. A connection that
+  goes silent counts as lost after 45 seconds.
   A worker that crashes leaves its running chats' files on its disk until it
   starts again and deletes them, or its container is removed.
 - **Updating** works in either order. The server sends its own agent extensions

@@ -2,11 +2,11 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/momja/Jigsmith/internal/agentrun"
-	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -125,128 +124,70 @@ func TestASessionClosesAfterItsLastOutput(t *testing.T) {
 	assert.Contains(t, got[len(got)-1], "jigsmith_session_closed")
 }
 
-// slowHistory answers a settled turn's read with whatever reply yields.
+// slowHistory answers each read of the conversation when told to.
 type slowHistory struct {
 	scratchProcess
-	asked  chan struct{}
-	reply  chan error
-	killed chan struct{}
+	asked chan int64
+	reply chan error
 }
 
-func (p slowHistory) History(context.Context, int64) (string, error) {
-	p.asked <- struct{}{}
-	return "{\"turn\":1}\n", <-p.reply
+func (p slowHistory) History(_ context.Context, size int64) (string, error) {
+	p.asked <- size
+	return fmt.Sprintf("{\"size\":%d}\n", size), <-p.reply
 }
 
-func (p slowHistory) Kill() { p.killed <- struct{}{} }
-
-// readingSession handles whatever is written to the returned pipe as Pi's output.
-func readingSession(t *testing.T) (*Session, slowHistory, *io.PipeWriter) {
+func settlingSession(t *testing.T) (*Session, slowHistory, *capturedTranscriptStore) {
 	t.Helper()
 	s := newDetachedSession(t, "artifact")
-	s.mgr = &Manager{st: &capturedTranscriptStore{}}
-	s.mgr.cfg.Credentials = agentscope.NewRegistry()
-	s.readDone, s.stdin = make(chan struct{}), deadPipe{}
-	process := slowHistory{newScratchProcess(t), make(chan struct{}, 2), make(chan error, 2), make(chan struct{}, 2)}
+	saved := &capturedTranscriptStore{}
+	s.mgr, s.stdin = &Manager{st: saved}, deadPipe{}
+	process := slowHistory{newScratchProcess(t), make(chan int64, 8), make(chan error)}
 	s.process = process
-	output, pi := io.Pipe()
-	go s.readLoop(output)
-	return s, process, pi
+	return s, process, saved
 }
 
-// Only what people see waits for a finished turn's conversation. Stop's reply,
-// the next turn's state and its usage do not, however much is waiting.
-func TestOnlyDeliveryWaitsForATurnToBeReadBack(t *testing.T) {
-	s, process, pi := readingSession(t)
-	events, unsubscribe, _ := s.Subscribe()
-	defer unsubscribe()
+func settleAt(s *Session, size int) {
+	s.handleLine(fmt.Appendf(nil, `{"type":"extension_ui_request","message":"jigsmith_transcript_size:%d"}`, size))
+	s.handleLine([]byte(`{"type":"agent_settled"}`))
+}
+
+// Reading a conversation from another machine can take longer than Stop waits,
+// and several turns can finish meanwhile.
+func TestNothingWaitsForAConversationBeingSaved(t *testing.T) {
+	s, process, saved := settlingSession(t)
 	stop := make(chan rpcResponse, 1)
 	s.pending["stop"] = stop
-	noise := `{"type":"noise","text":"` + strings.Repeat("x", 1<<20) + "\"}\n"
 
-	_, err := io.WriteString(pi, `{"type":"agent_settled","turn":1}
-{"type":"agent_start"}
-`+strings.Repeat(noise, 2+maxEventQueueBytes>>20)+`{"type":"response","id":"stop","command":"abort","success":true}
-`)
-	require.NoError(t, err)
-	select {
-	case <-stop:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the reply waited for the conversation")
-	}
-	s.mu.Lock()
-	assert.True(t, s.streaming, "the next turn is running")
-	assert.LessOrEqual(t, s.heldBytes, maxEventQueueBytes)
-	s.mu.Unlock()
-	assert.Empty(t, events, "nothing overtakes the unfinished turn")
+	settleAt(s, 1)
+	assert.EqualValues(t, 1, <-process.asked)
+	require.Len(t, s.backlog, 1, "the turn is announced at once")
+	s.handleLine([]byte(`{"type":"agent_start"}`))
+	assert.True(t, s.streaming)
+	s.handleLine([]byte(`{"type":"response","id":"stop","success":true}`))
+	assert.Len(t, stop, 1)
+	settleAt(s, 2)
+	settleAt(s, 3)
+	assert.Empty(t, process.asked, "one conversation is read at a time")
 
-	_, err = io.WriteString(pi, `{"type":"agent_settled","turn":2}
-{"type":"last"}
-`)
-	require.NoError(t, err)
-	require.NoError(t, pi.Close())
-	<-s.readDone
-	<-process.asked
-	assert.Empty(t, process.asked, "conversations are read one at a time")
 	process.reply <- nil
+	assert.EqualValues(t, 3, <-process.asked, "the latest turn stands for those before it")
 	process.reply <- nil
-	s.publishing.Wait()
 	s.persisting.Wait()
-
-	var kinds []string
-	for i, event := range s.backlog {
-		assert.EqualValues(t, i+int(s.backlog[0].Sequence), event.Sequence)
-		if !strings.Contains(string(event.Data), `"noise"`) {
-			kinds = append(kinds, string(event.Data))
-		}
-	}
-	require.GreaterOrEqual(t, len(kinds), 2)
-	assert.Equal(t, []string{`{"type":"agent_settled","turn":2}`, `{"type":"last"}`}, kinds[len(kinds)-2:])
-	assert.Zero(t, s.heldBytes)
-	assert.Empty(t, s.held)
+	assert.Empty(t, process.asked)
+	assert.JSONEq(t, `{"size":3}`, saved.saved.SessionFile)
 }
 
-func TestHeldEventsKeepTheirOrder(t *testing.T) {
-	s, process, pi := readingSession(t)
-	_, err := io.WriteString(pi, `{"type":"agent_settled","turn":1}
-{"type":"agent_start"}
-{"type":"agent_settled","turn":2}
-{"type":"last"}
-`)
-	require.NoError(t, err)
-	require.NoError(t, pi.Close())
-	<-s.readDone
-	process.reply <- nil
-	process.reply <- nil
-	s.publishing.Wait()
-	require.Len(t, s.backlog, 4)
-	for i, want := range []string{`"turn":1`, `agent_start`, `"turn":2`, `"last"`} {
-		assert.Contains(t, string(s.backlog[i].Data), want)
-	}
-}
-
-// A slow store must not make each finished turn keep its own copy.
-func TestOnlyTheLatestWaitingConversationIsSaved(t *testing.T) {
-	s, process, pi := readingSession(t)
-	release, err := s.acquirePersist(t.Context())
-	require.NoError(t, err)
-	const turns = 5
-	for range turns {
-		_, err := io.WriteString(pi, "{\"type\":\"agent_settled\"}\n")
-		require.NoError(t, err)
-		<-process.asked
-		process.reply <- nil
-	}
-	require.NoError(t, pi.Close())
-	<-s.readDone
-	s.publishing.Wait()
-	s.mu.Lock()
-	assert.EqualValues(t, turns, s.unsaved.sequence)
-	s.mu.Unlock()
-	release()
+func TestAConversationThatCannotBeReadIsNotSaved(t *testing.T) {
+	s, process, saved := settlingSession(t)
+	settleAt(s, 1)
+	process.reply <- agentrun.ErrLost
 	s.persisting.Wait()
-	assert.Nil(t, s.unsaved)
-	assert.NotNil(t, s.mgr.st.(*capturedTranscriptStore).saved)
+	assert.Nil(t, saved.saved)
+
+	settleAt(s, 2)
+	process.reply <- nil
+	s.persisting.Wait()
+	assert.JSONEq(t, `{"size":2}`, saved.saved.SessionFile)
 }
 
 // Whoever is waiting on Pi learns that its machine is gone, not just that a
@@ -277,23 +218,3 @@ func TestALostWorkerIsReportedToTheCaller(t *testing.T) {
 type lostPipe struct{ deadPipe }
 
 func (lostPipe) Write(b []byte) (int, error) { return len(b), agentrun.ErrLost }
-
-// A turn that cannot be saved is never reported as finished.
-func TestATurnLostWithItsWorkerIsNotAnnounced(t *testing.T) {
-	for _, lost := range []error{agentrun.ErrLost, context.DeadlineExceeded} {
-		s, process, pi := readingSession(t)
-		events, unsubscribe, _ := s.Subscribe()
-		process.reply <- lost
-		_, err := io.WriteString(pi, "{\"type\":\"agent_settled\"}\n")
-		require.NoError(t, err)
-		require.NoError(t, pi.Close())
-		<-s.readDone
-		s.publishing.Wait()
-		<-process.killed
-		s.broadcast([]byte(`{"type":"after"}`))
-		assert.JSONEq(t, `{"type":"after"}`, string((<-events).Data))
-		unsubscribe()
-		s.persisting.Wait()
-		assert.Nil(t, s.mgr.st.(*capturedTranscriptStore).saved)
-	}
-}

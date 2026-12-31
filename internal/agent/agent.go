@@ -563,7 +563,6 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		// What Pi printed last still carries usage and events to record, so
 		// the session closes only after it has been read.
 		<-s.readDone
-		s.publishing.Wait()
 		s.finish()
 	}()
 
@@ -837,9 +836,8 @@ func (m *Manager) reapIdle(cutoff time.Time, only *Session) {
 		// A model waiting on a person is not doing work. If the browser
 		// disappears without delivering pagehide, this session must still
 		// expire instead of holding a subprocess and an owner slot forever.
-		// A prompt still being screened is about to become work, and a finished
-		// turn being read back still needs the process.
-		idle := !s.closed && len(s.held) == 0 && !s.stopping && !s.promptInFlight && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
+		// A prompt still being screened is about to become work.
+		idle := !s.closed && !s.stopping && !s.promptInFlight && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
 		if idle {
 			for _, i := range s.interactions {
 				if i.resolving {
@@ -927,12 +925,10 @@ type Session struct {
 	// Persistence runs off the read loop, one save at a time, and the process
 	// is released after the last.
 	persistGate chan struct{} // persistence admission gate; guarded by mu
-	// Finished turns waiting to be read back and stored (settlement.go). held
-	// and unsaved are guarded by mu.
-	held       []heldEvent
-	heldBytes  int
-	publishing sync.WaitGroup
-	unsaved    *settledTurn
+	// unsaved is the latest finished turn no save has taken up; saving is
+	// whether one is running. Both are guarded by mu.
+	unsaved *settledTurn
+	saving  bool
 	// privacyRevision counts this process's changes to the conversation's
 	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
 	privacyRevision uint64
@@ -1844,15 +1840,14 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
+	sequence := s.broadcast(s.redact(line))
 	if probe.Type == "agent_settled" {
 		size := s.settledFileSize
 		s.settledFileSize = 0
 		if artifactID := s.ArtifactID(); artifactID != "" {
-			s.settle(settledTurn{line: s.redact(line), artifactID: artifactID, size: size})
-			return
+			s.saveLater(settledTurn{artifactID: artifactID, sequence: sequence, size: size})
 		}
 	}
-	s.broadcast(s.redact(line))
 }
 
 // redact applies the platform-mode filter to one event line on its way out of
@@ -1941,6 +1936,62 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 	s.broadcast(ev)
 }
 
+// settledTurn marks where a conversation stood when a turn finished.
+type settledTurn struct {
+	artifactID string
+	sequence   uint64 // of the event that announced it
+	size       int64  // of the session file, or 0 if Pi did not say
+}
+
+// historyLimit bounds one read of the conversation. A lost connection is
+// noticed sooner; this is for a worker that is there and does not answer.
+const historyLimit = 2 * time.Minute
+
+// saveLater stores the conversation off the read loop, because reading it from
+// another machine can take a while. A session reads one at a time, and a newer
+// turn replaces one still waiting: its conversation includes the older one.
+func (s *Session) saveLater(turn settledTurn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unsaved = &turn
+	if !s.saving {
+		s.saving = true
+		s.persisting.Go(s.saveTurns)
+	}
+}
+
+func (s *Session) saveTurns() {
+	for {
+		s.mu.Lock()
+		turn := s.unsaved
+		s.unsaved = nil
+		s.saving = turn != nil
+		s.mu.Unlock()
+		if turn == nil {
+			return
+		}
+		s.saveTurn(turn)
+	}
+}
+
+// saveTurn reads the conversation before taking the persistence gate, so a
+// slow worker does not hold up a privacy or theme choice.
+func (s *Session) saveTurn(turn *settledTurn) {
+	ctx, cancel := context.WithTimeout(context.Background(), historyLimit)
+	defer cancel()
+	file, err := s.process.History(ctx, turn.size)
+	if err != nil {
+		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		return
+	}
+	if file == "" {
+		return // Pi has written nothing yet
+	}
+	releasePersist, _ := s.acquirePersist(context.Background())
+	defer releasePersist()
+	s.persistTranscript(turn.artifactID, turn.sequence, turn.size, file)
+}
+
 // persistTranscript stores the conversation with the artifact, tied to the
 // version the artifact is at (av-y7td). Runs after each settled turn, so what is
 // kept tracks the conversation as it grows, and is exactly what Pi would start
@@ -1984,6 +2035,32 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		s.settledTranscript = snapshot
 		s.mu.Unlock()
 	}
+}
+
+func (s *Session) broadcast(line []byte) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(line) > maxEventLineBytes {
+		return 0
+	}
+	// Own the retained bytes: a trimmed record may otherwise keep a much
+	// larger reader allocation alive than the byte budget accounts for.
+	s.eventSequence++
+	if s.mobile != nil {
+		s.mobile.observe(line)
+	}
+	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
+	s.backlog = append(s.backlog, event)
+	s.backlogBytes += len(line)
+	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
+		s.backlogBytes -= len(s.backlog[0].Data)
+		s.backlog[0] = StreamEvent{}
+		s.backlog = s.backlog[1:]
+	}
+	for sub := range s.subs {
+		sub.enqueue(event)
+	}
+	return event.Sequence
 }
 
 // finish marks the session closed after subprocess exit and tells subscribers.

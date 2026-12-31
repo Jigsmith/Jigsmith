@@ -39,3 +39,7 @@ Workers hold no durable state and never see the database, blobs, instance secret
 **2026-12-31T21:20:08Z**
 
 Measured 2026-12-31 on arm64 with the pinned Pi Bolt 1.6.0: an idle session is 84 MB RSS, 43 MB proportional at eight sessions, ready in 0.75 s, 0.4% CPU. The previous fixed cap of 32 sessions therefore needs about 1.4 GB beside the server, more than the 1 GB production machine has. Pi Durable was considered and rejected for now: it is labelled experimental with an unstable API and would replace the whole Pi RPC adapter.
+
+**2026-12-31T23:50:00Z**
+
+A finished turn is announced at once and saved in the background, as before workers. Holding the announcement until the conversation had been read back was tried and dropped: it put events, turn state and attachment out of step. So acceptance 4 means the last *saved* turn. A turn that finished just before a worker is lost can be missing from History.
