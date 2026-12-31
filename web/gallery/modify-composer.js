@@ -494,6 +494,32 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return visible.length > 0 || activeAttachments.length > 0;
   }
 
+  // A saved file that could not be confirmed stays unavailable until the
+  // person removes it or explicitly reselects it; cached metadata never clears
+  // that review marker.
+  function rememberSavedUnavailable(entry) {
+    if (!entry || entry.file || entry.id === undefined || entry.id === null || entry.id === '') return entry;
+    const known = knownAttachments.get(entry.id);
+    if (!entry.unavailable && !known?.unavailable) return entry;
+    if (!known?.unavailable) {
+      knownAttachments.set(entry.id, { ...(known || entry), id: String(entry.id), unavailable: true });
+    }
+    return entry.unavailable ? entry : { ...entry, unavailable: true };
+  }
+
+  function savedDraftEntry(entry) {
+    const marked = rememberSavedUnavailable(entry);
+    const known = knownAttachments.get(entry.id);
+    if (!known) return marked;
+    return {
+      id: String(entry.id),
+      name: known.name,
+      mime_type: known.mime_type,
+      size: known.size,
+      ...(marked.unavailable || known.unavailable ? { unavailable: true } : {})
+    };
+  }
+
   // Saved files from a process whose outcome stayed unknown cannot be sent
   // into its replacement. Keep what the draft already showed as an explicit
   // selection marked unavailable, so it stays visible until removed or
@@ -501,14 +527,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function markDraftSavedUnavailable() {
     const entries = currentEntries();
     if (!entries.some(entry => !entry.file)) return false;
-    selection = entries.map(entry => {
-      if (entry.file) return entry;
-      const known = knownAttachments.get(entry.id);
-      if (!entry.unavailable || !known?.unavailable) {
-        knownAttachments.set(entry.id, { ...(known || entry), unavailable: true });
-      }
-      return entry.unavailable ? entry : { ...entry, unavailable: true };
-    });
+    selection = entries.map(entry => entry.file ? entry : { ...entry, unavailable: true });
+    for (const entry of selection) rememberSavedUnavailable(entry);
     return true;
   }
 
@@ -520,22 +540,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const lostSaved = source.lost ? markDraftSavedUnavailable() : false;
     activeAttachments = next;
     if (Number.isFinite(revision)) activeRevision = revision;
-    for (const summary of next) knownAttachments.set(summary.id, summary);
+    for (const summary of next) {
+      const known = knownAttachments.get(summary.id);
+      knownAttachments.set(summary.id, known?.unavailable || summary.unavailable
+        ? { ...summary, unavailable: true } : summary);
+    }
     if (selection !== null) {
       // Server state may carry newer metadata or a removal marker, but it never
       // rewrites the person's unsent selection or advances its revision.
-      selection = selection.map(entry => {
-        if (entry.file) return entry;
-        const known = knownAttachments.get(entry.id);
-        if (!known) return entry;
-        return {
-          id: entry.id,
-          name: known.name,
-          mime_type: known.mime_type,
-          size: known.size,
-          ...(known.unavailable ? { unavailable: true } : {})
-        };
-      });
+      selection = selection.map(entry => entry.file ? entry : savedDraftEntry(entry));
     }
     if (lostSaved && Number.isFinite(revision)) selectionRevision = revision;
     renderAttachments();
@@ -1272,12 +1285,16 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
           const id = String(raw.id);
           const known = knownAttachments.get(id);
           const base = known || normalizeSummary(raw) || { id, name: id, mime_type: '', size: 0 };
+          const unavailable = Boolean(base.unavailable || raw.unavailable);
+          if (unavailable && !known?.unavailable) {
+            knownAttachments.set(id, { ...base, id, unavailable: true });
+          }
           restored.push({
             id,
             name: base.name,
             mime_type: base.mime_type,
             size: base.size,
-            ...((base.unavailable || raw.unavailable) ? { unavailable: true } : {})
+            ...(unavailable ? { unavailable: true } : {})
           });
         }
       }

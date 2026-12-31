@@ -25,7 +25,8 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // conversation's foot would be in the document if the stylesheet let them show.
 async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null,
   attachmentsEnabled = false, sessionAttachments = [], sessionRevision = 0,
-  apiFetch: customFetch = null, apiEventSource: customEventSource = null } = {}) {
+  apiFetch: customFetch = null, apiEventSource: customEventSource = null,
+  htmx = { swap() {} } } = {}) {
   const posts = [];
   let revision = 0;
   const defaultFetch = async (apiPath, options = {}) => {
@@ -56,6 +57,7 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
     File,
     ...(storage && { localStorage: storage }),
     AbortController,
+    htmx,
     apiFetch: customFetch || defaultFetch,
     // A send opens the run's stream; this page is not what is being tested here.
     apiEventSource: customEventSource || (() => ({ close() {}, onopen: null, onmessage: null, onerror: null }))
@@ -828,5 +830,208 @@ test("a restored queued mixed file draft keeps saved files unavailable after non
   assert.equal(prompts.length, 3);
   assert.equal(requestOf(prompts[2]).message, "Edited restored");
   assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
+  page.services.dispose();
+});
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+
+test("a queued upload retry waits for a pending failed privacy change and keeps its frozen request", async () => {
+  let promptCalls = 0;
+  const prompts = [];
+  const privacyPut = deferred();
+  const agent = controlledAgent({
+    prompt: call => {
+      promptCalls++;
+      prompts.push(call);
+      if (promptCalls === 1) return reply(202, {});
+      if (promptCalls === 2) return Promise.reject(new Error("network down"));
+      return reply(202, {});
+    },
+    ticket: call => new URLSearchParams(call.query).get("submission_id")
+      ? reply(503, { error: "unavailable" }) : reply(201, { sse_ticket: "ticket-2" })
+  });
+  const apiFetch = async (url, options = {}) => {
+    const [route] = String(url).split("?");
+    if (route.endsWith("/privacy")) {
+      if (options.method === "PUT") return privacyPut.promise;
+      return Promise.reject(new Error("network down"));
+    }
+    return agent.apiFetch(url, options);
+  };
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  page.byId("modify-request").value = "First turn";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  await addDraftFile(page, "notes.txt");
+  page.byId("modify-request").value = "Uploaded change";
+  assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: "First turn", timestamp: 1 } });
+  agent.latest().emit({ type: "agent_settled" });
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  const oldId = prompts[1].headers[submissionHeader];
+  assert.ok(oldId);
+  assert.equal(requestOf(prompts[1]).expect_private_state, false);
+  assert.equal(page.byId("modify-queue").hidden, false);
+
+  const toggling = page.byId("modify-private-toggle").click();
+  await flush();
+  assert.equal(page.services.privacy.intended, true, "a pending Private press means private");
+  const retrying = page.byId("modify-queue-send").click();
+  await flush();
+  assert.equal(prompts.length, 2, "the retry waits for the privacy change to settle");
+  privacyPut.reject(new Error("network down"));
+  await toggling;
+  await retrying;
+  await settleServices();
+  assert.equal(page.services.privacy.intended, true, "a failed change leaves the safe Private intent");
+  assert.equal(prompts.length, 2, "no frozen request under the old privacy leaves");
+  assert.match(page.byId("modify-queue-status").textContent, /private mode changed/);
+  assert.equal(page.byId("modify-queue-send").hidden, true);
+  assert.equal(page.byId("modify-queue-restore").hidden, false);
+
+  await page.byId("modify-queue-restore").click();
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await settleServices();
+  assert.equal(prompts.length, 3);
+  assert.notEqual(prompts[2].headers[submissionHeader], oldId,
+    "only the explicit reviewed send starts a new intent");
+  assert.equal(requestOf(prompts[2]).expect_private_state, true);
+  assert.equal(prompts[2].body.getAll("files")[0].name, "notes.txt");
+  page.services.dispose();
+});
+
+test("a restored queued mixed draft keeps its saved file unavailable across a replacement session", async () => {
+  const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+  const { agent, prompts, creates } = processLossAgent({ firstAttachments: [], failPrompt: 2 });
+  const apiFetch = async (url, options = {}) => {
+    const [route] = String(url).split("?");
+    if (route.endsWith("/privacy")) {
+      const privateState = options.method === "PUT" ? JSON.parse(options.body).private_state : true;
+      return reply(200, { private_state: privateState, privacy_revision: 1 });
+    }
+    return agent.apiFetch(url, options);
+  };
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  page.byId("modify-request").value = "First turn";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  assert.equal(page.services.reuseAttachments("session-1", saved), true);
+  await addDraftFile(page, "local.txt");
+  page.byId("modify-request").value = "Queued mixed";
+  assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: "First turn", timestamp: 1 } });
+  agent.latest().emit({ type: "agent_settled" });
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  await page.byId("modify-queue-restore").click();
+  const list = page.byId("modify-attachment-list");
+  assert.equal(list.children.length, 2);
+  assert.match(list.children[0].className, /is-unavailable/);
+  assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+  page.byId("modify-request").value = "Edited restored";
+
+  await page.byId("modify-private-toggle").click();
+  await settleServices();
+  assert.equal(creates(), 2, "Private opens the replacement session");
+  assert.equal(list.children.length, 2, "the saved and local files survive the reset");
+  assert.match(list.children[0].className, /is-unavailable/,
+    "cached metadata and the session reset never drop the unavailable saved file");
+  assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+  assert.equal(page.byId("modify-send").disabled, true);
+  const blocked = await page.services.composer.sendDraft();
+  assert.equal(blocked.kind, "rejected");
+  assert.match(blocked.message, /no longer available/);
+  assert.equal(prompts.length, 2, "no partial upload of only the local file leaves");
+
+  await list.children[0].children.at(-1).click();
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await settleServices();
+  assert.equal(prompts.length, 3);
+  assert.equal(requestOf(prompts[2]).message, "Edited restored");
+  assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
+  page.services.dispose();
+});
+
+test("a paused waiter recovers an uncertain upload, keeps edits and never posts a duplicate", async () => {
+  let firstId = "";
+  let paused = false;
+  let historyOpened = 0;
+  const prompts = [];
+  const agent = controlledAgent({
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        historyOpened++;
+        return reply(200, {
+          id: "session-1", stream_id: "stream-1", private_state: false, privacy_revision: 0,
+          paused_question: {
+            request_id: "q1", submission_id: firstId,
+            prompt: { message: "Change with file", images: [], snippets: [],
+              attachment_review_required: true },
+            html: "<form></form>", head: 7
+          }
+        });
+      }
+      return reply(201, { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
+        stream_id: "stream-1", attachments: [], attachment_revision: 0,
+        private_state: false, privacy_revision: 0 });
+    },
+    prompt: call => {
+      prompts.push(call);
+      return Promise.reject(new Error("network down"));
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get("submission_id");
+      if (!submissionId) return reply(201, { sse_ticket: "ticket-2" });
+      if (!firstId) firstId = submissionId;
+      if (paused) {
+        return reply(404, { code: "question_paused", stream_id: "stream-1", request_id: "q1",
+          submission_id: firstId });
+      }
+      return reply(201, { sse_ticket: "ticket-2", stream_id: "stream-1", running: false,
+        stream_sequence: 0, submission: { id: submissionId, status: "unknown", sequence: 0 } });
+    }
+  });
+  const swaps = [];
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    htmx: { swap(args) { swaps.push(args); } },
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  await addDraftFile(page, "notes.txt");
+  page.byId("modify-request").value = "Change with file";
+  assert.equal((await page.services.composer.sendDraft()).kind, "held");
+  assert.equal(prompts.length, 1);
+  page.byId("modify-request").value = "Edited while uncertain";
+  paused = true;
+  agent.latest().onerror?.();
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await settleServices();
+  assert.equal(historyOpened, 1, "the matching paused waiter restores its History question");
+  assert.equal(swaps.at(-1)?.text, "<form></form>");
+  assert.equal(page.byId("modify-request").value, "Edited while uncertain",
+    "recovering acceptance clears only the unchanged copy");
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.equal(page.byId("modify-draft-status").textContent, "");
+  assert.equal(prompts.length, 1, "the recovered upload is never posted a second time");
+  page.services.outcome.beforeSend = async () => ({ headSeq: 7, frameCurrent: true });
+  const next = await page.services.composer.sendDraft();
+  assert.equal(next.kind, "held", "a pending paused question holds the edited draft");
+  assert.equal(prompts.length, 1);
   page.services.dispose();
 });

@@ -6277,3 +6277,223 @@ test('a stale ticket for queued A cannot hold the next queued change after B', a
   assert.equal(h.queueRow.hidden(), true);
   h.dispose();
 });
+
+// --- R12 regressions (Exh-b81t) ---------------------------------------------
+
+for (const [from, to] of [[false, true], [true, false]]) {
+  test(`a changed privacy (${from}->${to}) holds an uncertain attached retry without rotating its id`, async () => {
+    let promptCalls = 0;
+    const privacy = privacyStub(from);
+    const h = await harness({ privacy, responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [], attachment_revision: 0, private_state: from, privacy_revision: 0
+      }),
+      prompt: () => {
+        promptCalls++;
+        return promptCalls === 1 ? Promise.reject(new Error('network down')) : acceptedSubmission();
+      },
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        return query.get('submission_id')
+          ? json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+            submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 } })
+          : json(201, { sse_ticket: 'ticket-2' });
+      }
+    } });
+    assert.equal((await h.session.submit(attachedDraft('Changed privacy'))).kind, 'held');
+    const oldId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+    assert.equal(h.api.promptBodies()[0].expect_private_state, from);
+    privacy.intended = to;
+    const held = await h.session.submit(attachedDraft('Changed privacy'));
+    assert.equal(held.kind, 'held');
+    assert.match(held.message, /private mode changed/);
+    assert.equal(h.api.prompts().length, 1, 'the mismatched frozen request is not sent');
+    const reviewed = await h.session.submit(attachedDraft('Changed privacy'));
+    assert.equal(reviewed.kind, 'accepted');
+    assert.equal(h.api.prompts().length, 2);
+    const newId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+    assert.ok(newId && newId !== oldId, 'only the explicitly reviewed send starts a new intent');
+    assert.equal(h.api.promptBodies()[1].expect_private_state, to);
+    h.dispose();
+  });
+}
+
+test('a matching paused waiter recovers an uncertain direct submission before ownership', async () => {
+  let firstId = '';
+  let paused = false;
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'session-1', stream_id: 'stream-1', private_state: false, privacy_revision: 0,
+          paused_question: {
+            request_id: 'q1', submission_id: firstId,
+            prompt: { message: 'Change with file', images: [], snippets: [], attachment_review_required: true },
+            html: '<form></form>', head: 7
+          } });
+      }
+      creates++;
+      return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get('submission_id');
+      if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      if (!firstId) firstId = submissionId;
+      if (paused) {
+        return json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q1',
+          submission_id: firstId });
+      }
+      return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+        submission: { id: submissionId, status: 'unknown', sequence: 0 } });
+    }
+  } });
+  assert.equal((await h.session.submit(attachedDraft('Change with file'))).kind, 'held');
+  assert.equal(h.api.prompts().length, 1);
+  paused = true;
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(creates, 1, 'the paused History snapshot reuses the conversation without a replacement');
+  assert.equal(h.swaps.at(-1)?.text, '<form></form>');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q1']);
+  assert.equal(h.admitted.filter(item => item.id === 'attached-draft-1').length, 1,
+    'the recovered acceptance releases its held direct draft once');
+  assert.equal(h.api.prompts().length, 1, 'recovery never posts a duplicate prompt');
+  h.dispose();
+});
+
+test('a matching paused waiter releases its uncertain queued upload before restoring the question', async () => {
+  let firstId = '';
+  let paused = false;
+  let creates = 0;
+  let promptCalls = 0;
+  const h = await harness({ responses: {
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'session-1', stream_id: 'stream-1', private_state: false, privacy_revision: 0,
+          paused_question: {
+            request_id: 'q1', submission_id: firstId,
+            prompt: { message: 'Queued upload', images: [], snippets: [], attachment_review_required: true },
+            html: '<form>queued</form>', head: 7
+          } });
+      }
+      creates++;
+      return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return acceptedSubmission();
+      return Promise.reject(new Error('network down'));
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get('submission_id');
+      if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      if (!firstId) firstId = submissionId;
+      if (paused) {
+        return json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q1',
+          submission_id: firstId });
+      }
+      return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+        submission: { id: submissionId, status: 'unknown', sequence: 0 } });
+    }
+  } });
+  assert.equal((await h.session.submit({ ...draft('First'), id: 'first-draft' })).kind, 'accepted');
+  const upload = { ...attachedDraft('Queued upload'), id: 'queued-upload' };
+  assert.equal((await h.session.submit(upload)).kind, 'queued');
+  h.echo('First');
+  h.emit({ type: 'agent_settled' });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(h.api.prompts().length, 2);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /may not have reached/);
+  paused = true;
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(creates, 1);
+  assert.equal(h.swaps.at(-1)?.text, '<form>queued</form>');
+  assert.equal(h.queueRow.hidden(), true, 'the recovered queued upload leaves the waiting slot');
+  assert.equal(h.admitted.filter(item => item.id === 'queued-upload').length, 1,
+    'its files and marks are released once');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.api.prompts().length, 2, 'no duplicate upload is posted');
+  h.dispose();
+});
+
+test('a paused waiter for another submission never recovers an uncertain submission', async () => {
+  let firstId = '';
+  let paused = false;
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get('submission_id');
+      if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      if (!firstId) firstId = submissionId;
+      if (paused) {
+        return json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q1',
+          submission_id: 'foreign-submission' });
+      }
+      return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+        submission: { id: submissionId, status: 'unknown', sequence: 0 } });
+    }
+  } });
+  assert.equal((await h.session.submit(attachedDraft('Foreign waiter'))).kind, 'held');
+  paused = true;
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(creates, 1, 'no History restore is attempted for a foreign paused marker');
+  assert.equal(h.swaps.length, 0);
+  assert.equal(h.admitted.length, 0, 'the foreign waiter never releases this submission');
+  assert.equal(h.lastRun().sessionId, null);
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test('a fresh attached send holds when a failed toggle leaves the intended privacy changed', async () => {
+  const privacy = privacyStub(false);
+  privacy.enabled = true;
+  privacy.busy = true;
+  privacy.intended = false;
+  const put = deferred();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [], attachment_revision: 0, private_state: true, privacy_revision: 0 }),
+    privacy: () => put.promise,
+    privacyReport: () => Promise.reject(new Error('network down')),
+    prompt: () => acceptedSubmission()
+  } });
+  const changing = h.session.setPrivate(false);
+  const sending = h.session.submit(attachedDraft('Toggle off privately'));
+  await h.settle();
+  privacy.intended = true;
+  privacy.doubted = true;
+  privacy.busy = false;
+  put.reject(new Error('network down'));
+  await changing;
+  const held = await sending;
+  assert.equal(held.kind, 'held');
+  assert.match(held.message, /private mode changed/);
+  assert.equal(h.api.prompts().length, 0, 'the stale off expectation never leaves under doubt');
+  const retried = await h.session.submit(attachedDraft('Toggle off privately'));
+  assert.equal(retried.kind, 'accepted');
+  assert.equal(h.api.prompts().length, 1);
+  assert.equal(h.api.promptBodies()[0].expect_private_state, true);
+  h.dispose();
+});

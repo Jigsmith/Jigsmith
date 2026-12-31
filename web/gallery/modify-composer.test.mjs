@@ -1363,3 +1363,33 @@ test("hasDraftAttachments reports explicit draft selections, not inherited activ
   assert.equal(f.composer.hasDraftAttachments(), true, "clearing the inherited set is a draft choice");
   f.composer.dispose();
 });
+
+test("a restored unavailable saved file survives cached metadata refreshes until explicitly reselected", async () => {
+  const f = await fixture({ attachments: true });
+  const saved = { id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 };
+  f.composer.setAttachments({ attachments: [saved], revision: 1 });
+  f.composer.restoreDraft({ id: "queued-1", text: "Queued change", marks: [],
+    attachments: [{ ...saved, unavailable: true, file: undefined }], attachmentRevision: 1 });
+  const list = f.list;
+  assert.match(list.children[0].className, /is-unavailable/);
+  f.composer.setAttachments({ attachments: [saved], revision: 2 });
+  f.composer.setAttachments({ attachments: [], revision: 0 });
+  await f.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-replacement", previousSessionId: "session-old" }
+  });
+  assert.equal(list.children.length, 1);
+  assert.match(list.children[0].className, /is-unavailable/,
+    "cached metadata and a session reset never clear the restored marker");
+  assert.equal(f.sendButton.disabled, true);
+  await f.cue("Finish with the saved file");
+  f.composer.setAttachments({ attachments: [saved], revision: 0 });
+  assert.match(list.children[0].className, /is-unavailable/);
+  assert.equal(await f.composer.reuseAttachments([saved]), true);
+  assert.doesNotMatch(list.children[0].className, /is-unavailable/);
+  let captured = null;
+  f.setSubmit(draft => { captured = draft; return { kind: "accepted" }; });
+  assert.equal((await f.composer.sendDraft()).kind, "accepted");
+  assert.equal(captured.attachments[0].id, saved.id);
+  f.composer.dispose();
+});

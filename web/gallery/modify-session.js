@@ -526,8 +526,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
   let admission = null;          // queued admission awaiting its answer: { entry, settled, accepted }
-  let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
+  let uncertainSubmission = null; // { id, signature, baseSignature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
   let heldDirectDraft = null;    // { submissionId, draft } a direct send whose answer stayed unknown
+  let privacyReview = null;      // { submissionId, signature } a changed-privacy retry already held once
   let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
   let uncertainNotice = null;     // that notice's transcript row, taken back once accepted
   let droppingSession = null;     // the session whose final reconciliation is in flight
@@ -756,23 +757,47 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // against and the ordered selection. A saved file is its id; a new file is
   // its immutable browser File identity, so the same filename with another File
   // rotates the id and no file bytes are read or hashed here.
-  function selectionIdentity(entry) {
+  function selectionIdentity(entry, privacyIntent = entry.privacyIntent) {
     return JSON.stringify({
       prompt: entry.request.body,
       revision: entry.attachmentRevision,
       attachments: (entry.attachments || []).map(item => item.file
         ? ['file', fileIdentity(item.file), item.name || '', item.mime_type || '', Number(item.size) || 0]
         : ['saved', item.id]),
-      privacy: typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null
+      privacy: typeof privacyIntent === 'boolean' ? privacyIntent : null
     });
   }
 
   function prepareSubmissionIntent(entry) {
     const signature = entry.hasSelection ? selectionIdentity(entry) : null;
+    const baseSignature = entry.hasSelection ? selectionIdentity(entry, null) : null;
+    entry.submissionBaseSignature = baseSignature;
     const memo = uncertainSubmission;
-    const matchesUncertain = signature !== null && memo && memo.signature === signature
-      && memo.sessionId === sessionId && memo.streamId === streamId;
+    const sameStream = memo && memo.sessionId === sessionId && memo.streamId === streamId;
+    const matchesUncertain = signature !== null && sameStream && memo.signature === signature;
+    const sameDraftDifferentPrivacy = signature !== null && sameStream && !matchesUncertain
+      && memo.baseSignature === baseSignature;
+    if (sameDraftDifferentPrivacy) {
+      if (privacyReview && privacyReview.submissionId === memo.id && privacyReview.signature === signature) {
+        privacyReview = null;
+      } else {
+        privacyReview = { submissionId: memo.id, signature };
+        entry.privacyMismatch = true;
+      }
+      if (entry.privacyMismatch) {
+        entry.submissionId = undefined;
+        entry.submissionWire = null;
+        entry.submissionSignature = undefined;
+        entry.retryOfUncertain = false;
+        return;
+      }
+    }
     if (!entry.multipart && !matchesUncertain) {
+      privacyReview = null;
+      if (sameDraftDifferentPrivacy) {
+        uncertainSubmission = null;
+        heldDirectDraft = null;
+      }
       entry.submissionId = undefined;
       entry.submissionWire = null;
       entry.submissionSignature = undefined;
@@ -780,6 +805,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     if (matchesUncertain) {
+      privacyReview = null;
       entry.multipart = true;
       entry.submissionId = memo.id;
       entry.submissionWire = memo.wire;
@@ -787,6 +813,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       entry.retryOfUncertain = true;
       return;
     }
+    privacyReview = null;
     uncertainSubmission = null;
     heldDirectDraft = null;
     entry.submissionId = newSubmissionId();
@@ -799,7 +826,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // and their names. An unchanged retry sends this exact wire again.
   function freezeSubmissionWire(entry) {
     if (entry.submissionWire) return entry.submissionWire;
-    const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
+    const privacyIntent = typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null;
+    const expected = privacyIntent === null ? {} : { expect_private_state: privacyIntent };
     let fileIndex = 0;
     const files = [];
     const attachments = (entry.attachments || []).map(item => {
@@ -816,9 +844,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         attachment_revision: entry.attachmentRevision,
         attachments
       }),
-      files
+      files,
+      privacyIntent
     };
     return entry.submissionWire;
+  }
+
+  function privacyIntentMismatch(entry) {
+    const intended = privacy?.intended;
+    if (entry.submissionWire) {
+      const expected = entry.submissionWire.privacyIntent;
+      return (typeof entry.privacyIntent === 'boolean' && entry.privacyIntent !== expected)
+        || (typeof intended === 'boolean' && intended !== expected);
+    }
+    return Boolean(privacy?.busy || privacy?.doubted)
+      && typeof intended === 'boolean' && typeof entry.privacyIntent === 'boolean'
+      && intended !== entry.privacyIntent;
   }
 
   function rememberUncertainSubmission(entry, run) {
@@ -826,6 +867,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     uncertainSubmission = {
       id: entry.submissionId,
       signature: entry.submissionSignature,
+      baseSignature: entry.submissionBaseSignature,
       wire: entry.submissionWire,
       sessionId: run.sessionId || sessionId,
       streamId,
@@ -838,7 +880,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function retireUncertainSubmission(submissionId) {
-    if (submissionId && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
+    if (!submissionId) return;
+    if (uncertainSubmission?.id === submissionId) uncertainSubmission = null;
+    if (privacyReview?.submissionId === submissionId) privacyReview = null;
   }
 
   function clearUncertainNotice(submissionId) {
@@ -880,6 +924,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     entry.submissionId = undefined;
     entry.submissionWire = null;
     entry.submissionSignature = undefined;
+    entry.submissionBaseSignature = undefined;
     entry.retryOfUncertain = false;
   }
 
@@ -1179,6 +1224,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return ownsSubmission(submissionOwnerOf(record), run);
   }
 
+  // Match a paused waiter to the run that owns it, including an uncertain
+  // submission whose HTTP answer was lost. A foreign or unowned marker never
+  // creates ownership.
+  function pausedWaiterOwner(record) {
+    if (admitted && !admitted.finished) {
+      return ownsPausedQuestion(record, admitted) ? admitted : null;
+    }
+    if (!admitted && uncertainSubmission?.id && ownsPausedQuestion(record, { submissionId: uncertainSubmission.id })) {
+      return recoverUncertainRun(memo => memo.id === submissionOwnerOf(record));
+    }
+    return null;
+  }
+
   function liveSubmissionId() {
     if (admitted?.submissionId) return admitted.submissionId;
     const memo = uncertainSubmission;
@@ -1302,6 +1360,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const refusal = admissionRefusal();
     if (refusal) return rejectedSwitch(refusal);
     if (observing && !reclaimReloaded()) return { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    if (entry.privacyMismatch) {
+      return { kind: 'held', message: msg("modify.session.privacyChangeHeldThisMessage"), review: true };
+    }
     if (sessionId && staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
     if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
     const run = beginRun(entry, null);
@@ -1379,6 +1440,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       holdQueuedSlot(HELD_STATUS);
       publishRun();
       return { kind: 'held', message: HELD_STATUS, review: true };
+    }
+    if (privacyIntentMismatch(entry)) {
+      const message = msg("modify.session.privacyChangeHeldThisMessage");
+      const intended = typeof privacy?.intended === 'boolean' ? privacy.intended : entry.privacyIntent;
+      if (entry.submissionId && uncertainSubmission?.id === entry.submissionId && entry.hasSelection) {
+        privacyReview = { submissionId: entry.submissionId, signature: selectionIdentity(entry, intended) };
+      }
+      if (admitted === run) {
+        admitted = null;
+        setPhase('idle');
+        if (slotWaitsForRun(entry, run)) holdQueuedSlot(message);
+        publishRun();
+      }
+      return { kind: 'held', message, review: true };
     }
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let requestOptions;
@@ -2004,13 +2079,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!response || !response.ok) {
         // A matching paused waiter outlives its reaped process. Keep the
         // conversation (and any attached submission id) so the answer can
-        // resume it, instead of treating the 404 as process loss.
-        if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id
-            && ownsPausedQuestion(data, admitted)) {
-          if (pauseQuestion(data.request_id) || admitted?.paused === data.request_id) return;
-          if (admitted && !admitted.finished) {
-            await restorePausedWaiter(data, watching);
-            return;
+        // resume it, instead of treating the 404 as process loss. An uncertain
+        // submission is recovered before ownership is checked.
+        if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id) {
+          const owner = pausedWaiterOwner(data);
+          if (owner) {
+            if (pauseQuestion(data.request_id) || owner.paused === data.request_id) return;
+            if (!owner.finished) {
+              await restorePausedWaiter(data, watching);
+              return;
+            }
           }
         }
         if (response?.status === 409 && data?.process_lost === true) {
@@ -3075,6 +3153,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (admitted) {
       if (slot) return { kind: 'rejected', message: msg("modify.session.oneChangeIsAlreadyWaitingRemove") };
       prepareSubmissionIntent(entry);
+      if (entry.privacyMismatch) {
+        return { kind: 'held', message: msg("modify.session.privacyChangeHeldThisMessage"), review: true };
+      }
       if (staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
