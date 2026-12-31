@@ -39,7 +39,10 @@ function build(stage) {
     (() => {
       async function readAsset(path) {
         if (path === 'surface.wasm') {
-          const data = Uint8Array.from(atob('${gzipSync(wasm).toString('base64')}'), c => c.charCodeAt(0));
+          const encoded = '${gzipSync(wasm).toString('base64')}';
+          const data = Uint8Array.fromBase64
+            ? Uint8Array.fromBase64(encoded)
+            : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
           return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip')));
         }
         if (String(path) === 'file:///ui.wgsl') return new Response(${JSON.stringify(shader)});
