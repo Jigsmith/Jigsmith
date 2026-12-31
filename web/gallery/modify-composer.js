@@ -848,7 +848,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
           clearAccepted(submitted);
           draftId = nextDraftId();
         } else {
-          for (const mark of submitted.marks) marks.remove?.(mark.id);
+          removeAcceptedMarks(submitted.marks);
         }
       }
       notice = '';
@@ -890,9 +890,34 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     for (const mark of submitted.marks) marks.remove?.(mark.id);
   }
 
+  // A preview reload only detaches a mark, and its badge number is
+  // presentation. Everything else identifies what the person drew.
+  function markComparisonKey(mark) {
+    if (!mark || typeof mark !== 'object') return '';
+    const { id, note, generation, versionSeq, gesture, rect, elements, image } = mark;
+    return JSON.stringify({
+      id, note: String(note ?? ''), generation, versionSeq, gesture, rect, elements, image
+    });
+  }
+
+  function sameMark(left, right) {
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+    return markComparisonKey(left) === markComparisonKey(right);
+  }
+
   function sameMarkList(left, right) {
     if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
-    return left.every((mark, index) => JSON.stringify(mark) === JSON.stringify(right[index]));
+    return left.every((mark, index) => sameMark(mark, right[index]));
+  }
+
+  // A late acceptance still takes the marks it carried; a mark edited since
+  // belongs to the person and stays.
+  function removeAcceptedMarks(submittedMarks) {
+    const currentById = new Map(currentMarks().map(mark => [mark.id, mark]));
+    for (const mark of Array.isArray(submittedMarks) ? submittedMarks : []) {
+      const current = currentById.get(mark?.id);
+      if (current && sameMark(mark, current)) marks.remove?.(mark.id);
+    }
   }
 
   function sameAttachmentList(left, right) {

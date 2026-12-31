@@ -723,6 +723,88 @@ test("an accepted send clears the submitted marks and keeps a draft written sinc
   assert.equal(f.request.value, "Something else entirely");
 });
 
+for (const [name, prepare] of [
+  ["an ordinary", f => { f.setMarks({ marks: [mark("m1", 1)] }); }],
+  ["a saved", f => {
+    f.composer.setAttachments({ attachments: [], revision: 1 });
+    f.setMarks({ marks: [mark("m1", 1)] });
+    f.composer.reuseAttachments([{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }]);
+  }],
+  ["a local", async f => {
+    f.setMarks({ marks: [mark("m1", 1)] });
+    f.input.files = [fakeFile("new.txt", "text/plain", 5)];
+    await f.input.dispatchEvent({ type: "change" });
+  }]
+]) {
+  test(`${name} draft accepted after a preview reload clears once`, async () => {
+    const f = await fixture({ attachments: true });
+    await prepare(f);
+    await f.cue("Use this");
+    const pending = deferred();
+    f.setSubmit(() => pending.promise);
+    const sending = f.composer.sendDraft();
+    assert.equal(f.submissions.length, 1);
+    // The preview reloaded before the HTTP answer: new generation, no version
+    // yet, and the sent mark detached without any user edit.
+    f.setMarks({ generation: 4, versionSeq: null,
+      marks: f.marks.state.marks.map(item => ({ ...item, detached: true })) });
+    pending.resolve({ kind: "accepted" });
+    assert.equal((await sending).kind, "accepted");
+    assert.equal(f.request.value, "");
+    assert.equal(f.list.children.length, 0);
+    assert.equal(f.composer.hasDraftAttachments(), false);
+    assert.deepEqual(f.marks.removed, ["m1"]);
+    f.setSubmit(async () => ({ kind: "accepted" }));
+    assert.equal((await f.composer.sendDraft()).kind, "skipped");
+    assert.equal(f.submissions.length, 1, "no duplicate request after acceptance");
+    f.composer.dispose();
+  });
+}
+
+test("a late held acceptance clears an unchanged marked draft after a preview reload", async () => {
+  const f = await fixture();
+  f.setMarks({ marks: [mark("m1", 1)] });
+  await f.cue("Use this");
+  f.setSubmit(async () => ({ kind: "held" }));
+  await f.composer.sendDraft();
+  const submitted = f.submissions[0];
+  f.setMarks({ generation: 4, versionSeq: null,
+    marks: f.marks.state.marks.map(item => ({ ...item, detached: true })) });
+  assert.equal(f.composer.acceptDraft(submitted), true);
+  assert.equal(f.request.value, "");
+  assert.deepEqual(f.marks.removed, ["m1"]);
+  f.composer.dispose();
+});
+
+for (const [name, change, remaining] of [
+  ["a newly added mark", f => f.setMarks({
+    marks: [...f.marks.state.marks, mark("m2", 2)]
+  }), ["m2"]],
+  ["a removed mark", f => f.setMarks({ marks: [] }), []],
+  ["an edited mark", f => f.setMarks({
+    marks: [mark("m1", 1, { rect: { x: 4, y: 5, width: 6, height: 7 } })]
+  }), ["m1"]]
+]) {
+  test(`a late acceptance preserves ${name} and the rest of an edited draft`, async () => {
+    const f = await fixture({ attachments: true });
+    f.setMarks({ marks: [mark("m1", 1)] });
+    f.input.files = [fakeFile("new.txt", "text/plain", 5)];
+    await f.input.dispatchEvent({ type: "change" });
+    await f.cue("Use this");
+    const pending = deferred();
+    f.setSubmit(() => pending.promise);
+    const sending = f.composer.sendDraft();
+    change(f);
+    pending.resolve({ kind: "accepted" });
+    await sending;
+    assert.equal(f.request.value, "Use this");
+    assert.equal(f.list.children.length, 1);
+    assert.equal(f.composer.hasDraftAttachments(), true);
+    assert.deepEqual(f.marks.state.marks.map(item => item.id), remaining);
+    f.composer.dispose();
+  });
+}
+
 // ------------------------------------------------------------------ keyboard
 
 test("Enter sends, Shift+Enter and IME composition do not", async () => {
