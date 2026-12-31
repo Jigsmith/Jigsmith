@@ -1643,8 +1643,8 @@
     "description": "Name of the task list artifact template in the library and builder."
   },
   "server.api.starters.checklistBrief": {
-    "message": "Make a checklist where I can add tasks, tick them off and clear completed items. Show my progress and remember the list between visits.",
-    "description": "Editable request to AI for the checklist template."
+    "message": "It should save my checklist and show my progress. I can add tasks, check them off, and clear completed ones.",
+    "description": "Editable answer to “What should it do?” for the checklist in the AI builder. Describe the behavior from the user’s perspective."
   },
   "server.api.starters.checklistSummary": {
     "message": "Add tasks, check them off and see how much you’ve finished. Your list is saved between visits.",
@@ -1655,8 +1655,8 @@
     "description": "Name of the spending chart artifact template in the library and builder."
   },
   "server.api.starters.expensesBrief": {
-    "message": "Let me log expenses by amount, date and category. Show this month’s total and a bar chart by category. Save my entries and let me correct mistakes.",
-    "description": "Editable request to AI for the expense log template."
+    "message": "It should save the amount, date, and category for each expense. I can edit entries and see this month’s total and a bar chart by category.",
+    "description": "Editable answer to “What should it do?” for the expense log in the AI builder. Describe the behavior from the user’s perspective."
   },
   "server.api.starters.expensesSummary": {
     "message": "Record purchases and see your running total and each expense’s share of it.",
@@ -1667,8 +1667,8 @@
     "description": "Name of the timer artifact template in the library and builder."
   },
   "server.api.starters.timerBrief": {
-    "message": "Build a focus timer with 25 minutes of work and a 5-minute break. Show a countdown ring, let me pause or reset it and count my completed sessions today.",
-    "description": "Editable request to AI for the focus timer template."
+    "message": "It should show a countdown ring for 25 minutes of work followed by a 5-minute break. I can pause or reset the timer and see how many sessions I’ve finished today.",
+    "description": "Editable answer to “What should it do?” for the focus timer in the AI builder. Describe the behavior from the user’s perspective."
   },
   "server.api.starters.timerSummary": {
     "message": "Count down 25 minutes with controls to pause, resume and reset.",

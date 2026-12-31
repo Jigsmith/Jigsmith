@@ -3397,15 +3397,15 @@
   },
   "templates.new.descriptionHelp": {
     "message": "You can refine it with AI after the first build.",
-    "description": "Reassurance below the editable request to the AI builder."
+    "description": "Reassurance below the editable artifact description in the AI builder."
   },
   "templates.new.descriptionLabel": {
     "message": "What should it do?",
     "description": "On the page for adding a tool. Label of the description field."
   },
   "templates.new.descriptionPlaceholder": {
-    "message": "I want an app that…",
-    "description": "Hint in the empty request to the AI builder."
+    "message": "It should grow a little garden as I finish tasks.",
+    "description": "Example answer to “What should it do?” shown when the AI builder’s description field is empty."
   },
   "templates.new.heading": {
     "message": "Add artifact",
