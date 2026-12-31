@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -136,16 +137,36 @@ func (m *Manager) PausedMobileRef(owner int64, device, session string) (MobileRe
 	return ref, ok
 }
 
+// mobileView finds what serves the app's view now: a running process or a paused
+// copy. One lookup covers both, so a restart cannot slip between them.
+func (m *Manager) mobileView(ref MobileRef) (*Session, MobileChat, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sessions[ref.SessionID]; s != nil && s.OwnerID == ref.OwnerID && s.ServesStream(ref.DeviceID, ref.StreamID) {
+		s.mu.Lock()
+		running := !s.closed && !s.stopping
+		s.mu.Unlock()
+		if running {
+			return s, MobileChat{}, true
+		}
+	}
+	if q, ok := m.pausedMobile(ref); ok {
+		return nil, q.phone.chat, true
+	}
+	return nil, MobileChat{}, false
+}
+
 // MobileUpdates returns the app's view once it is newer than since, or after a
 // bounded wait, whether or not the conversation has a process at the moment.
 func (m *Manager) MobileUpdates(ctx context.Context, ref MobileRef, since uint64) (MobileChat, error) {
-	if s := m.Get(ref.OwnerID, ref.SessionID); s != nil && s.ServesStream(ref.DeviceID, ref.StreamID) {
-		chat, err := s.MobileUpdates(ctx, since)
+	s, chat, ok := m.mobileView(ref)
+	for s != nil {
+		live, err := s.MobileUpdates(ctx, since)
 		if err == nil || ctx.Err() != nil {
-			return chat, err
+			return live, err
 		}
+		s, chat, ok = m.mobileView(ref) // its process ended; the question may wait
 	}
-	chat, ok := m.MobilePaused(ref)
 	if !ok {
 		return MobileChat{}, ErrMobilePrompt
 	}
@@ -156,8 +177,14 @@ func (m *Manager) MobileUpdates(ctx context.Context, ref MobileRef, since uint64
 			return MobileChat{}, ctx.Err()
 		case <-time.After(mobileWait):
 		}
-		if now, ok := m.MobilePaused(ref); ok {
+		s, now, ok := m.mobileView(ref)
+		switch {
+		case s != nil:
+			return s.MobileUpdates(ctx, since)
+		case ok:
 			return now, nil
+		default:
+			return MobileChat{}, ErrMobilePrompt
 		}
 	}
 	return chat, nil
@@ -215,7 +242,11 @@ func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id stri
 		}
 		return err
 	}
-	reached := false
+	// The question has left the paused copy, so a phone that loses its connection
+	// here must not cost the person their answer.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	admitted := false
 	err = s.prompt(ctx, turn.message, nil, nil, turn.zone, true, func() error {
 		// This is the process's first prompt. Stop can come before it.
 		s.mu.Lock()
@@ -227,10 +258,10 @@ func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id stri
 		if err := held(); err != nil {
 			return err
 		}
-		reached = true
+		admitted = true
 		return nil
 	})
-	if err != nil && !reached && m.pauseAgain(s, q) {
+	if err != nil && (!admitted || errors.Is(err, errNotWritten)) && m.pauseAgain(s, q) {
 		return err
 	}
 	s.mu.Lock()
@@ -240,11 +271,13 @@ func (m *Manager) AnswerPausedMobile(ctx context.Context, ref MobileRef, id stri
 }
 
 // pauseAgain puts back a question whose replacement process never received the
-// reply, unless the person stopped the conversation or signed out meanwhile.
+// reply, unless the person stopped the conversation or signed out meanwhile. The
+// process may already have ended by itself.
 func (m *Manager) pauseAgain(s *Session, q idleQuestion) bool {
 	m.mu.Lock()
 	s.mu.Lock()
-	again := m.sessions[s.ID] == s && !s.closed && !s.stopping && !s.interactionsStopped
+	current := m.sessions[s.ID]
+	again := (current == s || current == nil && !m.starting[s.ID]) && !s.stopping && !s.interactionsStopped
 	if again {
 		s.markStoppingLocked()
 		q.phone = q.phone.clone()

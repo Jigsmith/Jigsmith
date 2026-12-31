@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -54,6 +55,7 @@ var (
 	// distinct on the common, revision-checked interface.
 	ErrInteractionExpired        = ErrInteractionClosed
 	errInteractionDeliveryFailed = errors.New("could not send your response; please try again")
+	errPartialWrite              = fmt.Errorf("%w: part of it was sent", ErrInteractionClosed)
 )
 
 func (interaction Interaction) Pending() bool { return interaction.State == InteractionPending }
@@ -418,7 +420,7 @@ func (s *Session) writePi(ctx context.Context, line []byte, admit func() error) 
 	if err != nil || n != len(line) {
 		if n != 0 {
 			s.kill()
-			return ErrInteractionClosed
+			return errPartialWrite
 		}
 		return errInteractionDeliveryFailed
 	}
@@ -450,7 +452,7 @@ func (s *Session) expireInteractions(toolCallID string) {
 // the person's decision, for History and the app. A skipped card's result does
 // not name its request, so the call identifies it. A provider can reuse a tool
 // call ID: the newest card not yet recorded is the one that finished.
-func (s *Session) recordOutcome(kind, toolCallID string) {
+func (s *Session) recordOutcome(kind, toolCallID string, result json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var finished *Interaction
@@ -464,6 +466,9 @@ func (s *Session) recordOutcome(kind, toolCallID string) {
 		return
 	}
 	finished.recorded = true
+	if kind == InteractionQuestions && finished.State == InteractionExpired {
+		finished.answeredBeforeExpiry(result)
+	}
 	s.interactions[finished.ID] = *finished
 	if kind == InteractionQuestions && finished.State != InteractionExpired {
 		s.historyReplies = append(s.historyReplies, finished.ID)
@@ -471,6 +476,28 @@ func (s *Session) recordOutcome(kind, toolCallID string) {
 	if s.mobile != nil {
 		s.mobile.settled(*finished)
 	}
+}
+
+// answeredBeforeExpiry corrects a card whose tool finished before the writer
+// of its reply could note the delivery. The tool's result has the reply.
+func (interaction *Interaction) answeredBeforeExpiry(result json.RawMessage) {
+	var received struct {
+		Details struct {
+			Answers            []QuestionAnswer
+			Message            string
+			Cancelled, Expired bool
+		}
+	}
+	if json.Unmarshal(result, &received) != nil || received.Details.Expired {
+		return
+	}
+	interaction.State = InteractionCompleted
+	if received.Details.Cancelled {
+		interaction.State = InteractionCancelled
+	}
+	questions := cloneQuestionRequest(interaction.Questions)
+	questions.Answers, questions.Message = received.Details.Answers, received.Details.Message
+	interaction.Questions = questions
 }
 
 func (s *Session) interactionChanged(id string) {

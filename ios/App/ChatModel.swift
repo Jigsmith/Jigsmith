@@ -53,8 +53,10 @@ final class ChatModel {
     // Authorization stays in this presentation. Reopening a saved chat
     // can fetch its history but sharing new text requires another decision.
     // So does a change in the agent’s access to saved data.
-    private var approvedPrivacy: Bool?
-    private var approved: Bool { approvedPrivacy == savedDataPrivate }
+    private var allowedAccess: Bool?
+    /// The saved-data access to send under: what the person allowed, while it is
+    /// still what the server last said. Never the server’s newer value.
+    private var approvedPrivacy: Bool? { allowedAccess == savedDataPrivate ? allowedAccess : nil }
     var awaitingApproval: Approval?
     var serviceName: String { client.enrollment.customServer(defaultWebsite: library.defaultWebsite) ?? "Jigsmith" }
     private var draft = ChatDraft()
@@ -141,11 +143,7 @@ final class ChatModel {
         observer?.cancel()
         problem = nil
         do {
-            if let stream = draft.stream {
-                guard let snapshot = try await latest(stream) else {
-                    availability = try? await client.chatStatus()
-                    return
-                }
+            if let stream = draft.stream, let snapshot = try await latest(stream) {
                 // A web or widget edit can change data without advancing this chat.
                 let unchanged = update?.saved == snapshot.saved && review != nil
                 try await install(snapshot, for: stream)
@@ -195,7 +193,7 @@ final class ChatModel {
 
     func allow(_ approval: Approval) async {
         guard active, library.client?.enrollment == client.enrollment else { return }
-        approvedPrivacy = approval.savedDataPrivate
+        allowedAccess = approval.savedDataPrivate
         switch approval.submission {
         case .message(let value):
             if message == value { await send() }
@@ -212,7 +210,7 @@ final class ChatModel {
 
     func send() async {
         guard canSend else { return }
-        guard approved else { await requestApproval(.message(message)); return }
+        guard let access = approvedPrivacy else { await requestApproval(.message(message)); return }
         let request = ChatRequest(message: message)
         busy = true
         defer { busy = false }
@@ -231,7 +229,7 @@ final class ChatModel {
             // Persist the identifier before sending. A killed client recovers
             // with a GET and never retries a possibly billable operation.
             try file.save(draft)
-            try await client.submit(request, to: stream, savedDataPrivate: savedDataPrivate)
+            try await client.submit(request, to: stream, savedDataPrivate: access)
             draft.acknowledge(request.requestId)
             persist()
             observe(stream, force: true)
@@ -253,27 +251,27 @@ final class ChatModel {
     }
 
     func answer(_ prompt: Questions, choices: [ChatAnswer]? = nil, redirect: String? = nil) async {
-        await respond(.response(prompt, choices, redirect)) { client, stream in
-            try await client.respond(prompt, in: stream, savedDataPrivate: self.savedDataPrivate,
+        await respond(.response(prompt, choices, redirect)) { client, stream, access in
+            try await client.respond(prompt, in: stream, savedDataPrivate: access,
                                      answers: choices, message: redirect)
             if redirect != nil { self.message = "" }
         }
     }
 
     func answer(_ card: ThemeRequest, _ action: ThemeRequest.Action) async {
-        await respond(.theme(card, action)) { client, stream in
-            try await client.respond(card, in: stream, savedDataPrivate: self.savedDataPrivate, action: action)
+        await respond(.theme(card, action)) { client, stream, access in
+            try await client.respond(card, in: stream, savedDataPrivate: access, action: action)
         }
         await loadSettings()
     }
 
-    private func respond(_ submission: Submission, _ deliver: (DeviceClient, ChatStream) async throws -> Void) async {
+    private func respond(_ submission: Submission, _ deliver: (DeviceClient, ChatStream, Bool) async throws -> Void) async {
         guard !busy, let stream = draft.stream else { return }
-        guard approved else { await requestApproval(submission); return }
+        guard let access = approvedPrivacy else { await requestApproval(submission); return }
         busy = true
         defer { busy = false }
         problem = nil
-        do { try await deliver(client, stream) }
+        do { try await deliver(client, stream, access) }
         catch { fail(error) }
         observe(stream, force: true)
     }

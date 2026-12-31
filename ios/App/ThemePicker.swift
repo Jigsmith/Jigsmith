@@ -73,7 +73,7 @@ struct ThemeCard: View {
             if request.look != nil {
                 Text("Your choice is saved. Send it to the agent to continue.").font(.callout)
                 Button("Continue") { Task { await model.answer(request, .reconcile) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(.panel)
             } else {
                 Text("Pick a theme for this artifact. Gallery follows the theme in your settings.").font(.callout)
                 if let settings = model.settings {
@@ -87,7 +87,7 @@ struct ThemeCard: View {
                     Button("Use theme") {
                         Task { await model.answer(request, .choose(choice ?? settings.look)) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(.panel)
                     .accessibilityIdentifier("use-theme")
                 } else {
                     Button("Load themes") { Task { await model.loadSettings() } }

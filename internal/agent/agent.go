@@ -1681,6 +1681,9 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
+// errNotWritten marks a command Pi certainly did not receive.
+var errNotWritten = errors.New("write to pi")
+
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
@@ -1704,8 +1707,11 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 		return rpcResponse{}, err
 	}
 	err = s.writePi(ctx, append(line, '\n'), admit)
-	if err != nil {
+	if errors.Is(err, errPartialWrite) {
 		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
+	}
+	if err != nil {
+		return rpcResponse{}, fmt.Errorf("%w: %w", errNotWritten, err)
 	}
 
 	timeout := time.NewTimer(2 * time.Minute)
@@ -1880,10 +1886,10 @@ func (s *Session) handleLine(line []byte) {
 					requestID, _ := res.Details["requestId"].(string)
 					s.blockQuestionReply(requestID, probe.ToolCallID)
 				} else {
-					s.recordOutcome(InteractionQuestions, probe.ToolCallID)
+					s.recordOutcome(InteractionQuestions, probe.ToolCallID, probe.Result)
 				}
 			case "theme_chosen":
-				s.recordOutcome(InteractionTheme, probe.ToolCallID)
+				s.recordOutcome(InteractionTheme, probe.ToolCallID, probe.Result)
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)
 			case "state_changed":

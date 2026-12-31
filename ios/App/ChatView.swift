@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var guide = false
     @State private var discard = false
     @FocusState private var writing: Bool
+    @FocusState private var answering: Bool
 
     init(_ start: ChatStart, client: DeviceClient, library: LibrarySession) {
         _model = State(initialValue: ChatModel(start, client: client, library: library))
@@ -31,7 +32,7 @@ struct ChatView: View {
                             if let partial = update.partial { Text(verbatim: partial) }
                             if let notice = update.notice { Text(notice).font(.callout.weight(.medium)) }
                             if let questions = update.pending {
-                                QuestionForm(model: model, request: questions, scroll: scroll).id(questions.id)
+                                QuestionForm(model: model, request: questions, scroll: scroll, writing: $answering).id(questions.id)
                             }
                             if let card = update.theme {
                                 ThemeCard(model: model, request: card).id(card.id)
@@ -65,7 +66,11 @@ struct ChatView: View {
                 }
             }
             .background(.paper)
-            .safeAreaInset(edge: .bottom) { composer }
+            .safeAreaInset(edge: .bottom) {
+                // With the keyboard up, a small phone has no room for both this
+                // and the answer being typed.
+                if !answering { composer }
+            }
             .navigationTitle(model.start.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -223,8 +228,10 @@ struct ChatView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(pending == nil ? !model.canSend : !model.canReply)
                 }
-                if pending != nil && QuestionDraft.isTooLong(model.message) {
-                    Text("Shorten your answer to 8,000 characters.").font(.caption)
+                if pending != nil {
+                    if QuestionDraft.isTooLong(model.message) {
+                        Text("Shorten your answer to 8,000 characters.").font(.caption)
+                    }
                 } else if model.message.utf8.count > 16_384 {
                     Text("Shorten the message to 16 KB.").font(.caption)
                 } else if model.update?.messages.isEmpty != false {
@@ -250,7 +257,7 @@ struct ChatView: View {
                     ApprovedInstallation(binding: binding, enrollment: home.client.enrollment, expanded: $guide)
                 } else if review.review.reviewToken != nil {
                     Button("Review access") { approval = review }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("chat-review")
+                        .buttonStyle(.borderedProminent).foregroundStyle(.panel).accessibilityIdentifier("chat-review")
                 } else {
                     Text("Open the artifact to check compatibility and repair the widget before allowing access.")
                         .font(.callout)
@@ -292,8 +299,14 @@ struct ConversationLines: View {
                     .font(.footnote).foregroundStyle(.mutedInk)
             case "questions":
                 if let group = message.questions {
-                    ForEach(group.questions) { item in Text(verbatim: item.question).font(.headline) }
-                    ForEach(group.answers ?? [], id: \.id) { item in Text(verbatim: item.description) }
+                    ForEach(group.questions) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: item.question).font(.headline)
+                            if let answer = group.answers?.first(where: { $0.id == item.id }) {
+                                Text(verbatim: answer.description).textSelection(.enabled)
+                            }
+                        }
+                    }
                     if let reply = group.message { Text(verbatim: reply) }
                     Text(verbatim: group.outcome).font(.footnote).foregroundStyle(.mutedInk)
                 }

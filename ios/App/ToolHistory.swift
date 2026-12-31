@@ -139,7 +139,7 @@ private struct ConversationHistory: View {
                         Text("Continue using the current version and saved data. This won’t restore an older version.")
                             .font(.callout).foregroundStyle(.mutedInk)
                         Button("Continue this conversation") { chat = ChatStart(tool: model.tool, conversation: item) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.borderedProminent).foregroundStyle(.panel)
                     }
                     Button("Start fresh with current version") { chat = ChatStart(tool: model.tool) }
                 }

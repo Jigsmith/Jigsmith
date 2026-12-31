@@ -61,15 +61,17 @@ struct QuestionForm: View {
     let model: ChatModel
     let request: Questions
     let scroll: ScrollViewProxy
+    /// Whether the person is typing an answer.
+    let writing: FocusState<Bool>.Binding
     @State private var draft: QuestionDraft
     @State private var skipping = false
     @AccessibilityFocusState private var reading: Bool
-    @FocusState private var writing: Bool
 
-    init(model: ChatModel, request: Questions, scroll: ScrollViewProxy) {
+    init(model: ChatModel, request: Questions, scroll: ScrollViewProxy, writing: FocusState<Bool>.Binding) {
         self.model = model
         self.request = request
         self.scroll = scroll
+        self.writing = writing
         _draft = State(initialValue: QuestionDraft(request.questions))
     }
 
@@ -91,8 +93,7 @@ struct QuestionForm: View {
             if draft.isWriting {
                 TextField("Your answer…", text: $draft.text, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
-                    .focused($writing)
-                    .id("answer")
+                    .focused(writing)
                     .accessibilityIdentifier("question-answer")
                 if QuestionDraft.isTooLong(draft.text) {
                     Text("Shorten your answer to 8,000 characters.").font(.caption)
@@ -105,9 +106,10 @@ struct QuestionForm: View {
                     if draft.isLast { Task { await model.answer(request, choices: draft.answers) } }
                     else { move(1) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(.panel)
                 .disabled(!draft.answered)
             }
+            .id("next")
             Button("Skip questions") { skipping = true }
                 .confirmationDialog("Skip these questions? Your draft answers won’t be sent.",
                                     isPresented: $skipping, titleVisibility: .visible) {
@@ -118,12 +120,9 @@ struct QuestionForm: View {
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(.panel, in: RoundedRectangle(cornerRadius: 16))
         .disabled(model.busy)
-        .task(id: writing) {
-            guard writing else { return }
-            // The composer sits above the keyboard and would cover the field.
-            // Wait for both to settle before measuring.
-            try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { withAnimation { scroll.scrollTo("answer", anchor: .bottom) } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // Bring the buttons above the keyboard along with the field.
+            if writing.wrappedValue { withAnimation { scroll.scrollTo("next", anchor: .bottom) } }
         }
         .onChange(of: draft.position) { scroll.scrollTo(request.id, anchor: .top) }
         .accessibilityElement(children: .contain)
@@ -131,7 +130,7 @@ struct QuestionForm: View {
     }
 
     private func move(_ step: Int) {
-        writing = false
+        writing.wrappedValue = false
         draft.move(step)
         reading = true
     }
@@ -139,7 +138,7 @@ struct QuestionForm: View {
     @ViewBuilder private func alternative(_ question: ChatQuestion) -> some View {
         Button {
             draft.toggleWriting()
-            writing = draft.isWriting
+            writing.wrappedValue = draft.isWriting
         } label: {
             if question.multiSelect == true {
                 Text(draft.isWriting ? "Remove detail" : "Add a detail")

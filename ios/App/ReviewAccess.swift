@@ -20,7 +20,7 @@ struct ReviewAccess: View {
                         Text(invalidated)
                     } actions: {
                         Button("Back to preview") { dismiss() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.borderedProminent).foregroundStyle(.panel)
                     }
                     .accessibilityIdentifier("review-invalidated")
                 } else {

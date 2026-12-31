@@ -108,7 +108,9 @@ received it, as when a spending limit refuses the restart, the question stays
 open. Stop, sign-out or a server restart discards it, and so does continuing the
 conversation from the web or another device: a forgotten question must not lock
 the person out of their own conversation. Waiting questions share a 64 MiB limit;
-the oldest go first. Only the device that asked can see it.
+the oldest go first. A conversation still ends at the idle limit when more than
+one card is open, or when repeating its request would take over 256 KiB. Only the
+device that asked can see the question.
 
 `private_state` in a snapshot is the artifact's saved-data setting. The app adds
 the setting it last showed, `saved_data=private` or `shared`, to `/prompt`,

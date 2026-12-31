@@ -205,7 +205,7 @@ func TestMobileThemeCardNeedsAnAppThatCanShowIt(t *testing.T) {
 	m := newMobileChatHarness(t)
 	m.modify(createArtifact(t, m.router, map[string]any{"title": "Theme demo", "body": counterBody}), "")
 	m.prompt("mock-choose-theme")
-	m.wait(func(c agent.MobileChat) bool { return c.Phase == "ready" })
+	m.wait(func(c agent.MobileChat) bool { return c.LastRequest != "" && (c.Phase == "ready" || c.Theme != nil) })
 	require.Nil(t, m.chat.Theme)
 }
 

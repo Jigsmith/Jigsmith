@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +68,8 @@ func TestMobileObserverShowsOutcomesOnce(t *testing.T) {
 			"old":  {ID: "old", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCancelled, Theme: &ThemeRequest{Token: "private"}, recorded: true},
 			"open": {ID: "open", ToolCallID: "tool", Kind: InteractionTheme, State: InteractionCompleted, Theme: &ThemeRequest{Look: "tide", Token: "private", ToolCallID: "tool"}, order: 1},
 		}
-		s.recordOutcome(InteractionTheme, "tool")
-		s.recordOutcome(InteractionTheme, "tool")
+		s.recordOutcome(InteractionTheme, "tool", nil)
+		s.recordOutcome(InteractionTheme, "tool", nil)
 		if !themes {
 			require.Empty(t, s.mobile.chat.Messages, "an older app cannot read a theme row")
 			continue
@@ -242,39 +243,60 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 	m := newLimitedManager(t)
 	s, ref := pausedPhone(t, m)
 	m.ReapIdleBefore(time.Now().Add(time.Minute))
-	waitForConversationRelease(t, m, s.ID)
-	before, _ := m.MobilePaused(ref)
-	refuseSecond := func(during func()) func() error {
+	// answer runs during as the reply is about to be written.
+	answer := func(during func(next *Session) error) error {
+		waitForConversationRelease(t, m, s.ID)
 		checks := 0
-		return func() error {
-			if checks++; checks == 1 {
-				return nil
-			}
-			during()
-			return ErrPrivacyChanged
-		}
-	}
-	answer := func(held func() error) error {
 		return m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: 1, Action: "skip"},
-			CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}, held)
+			CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}, func() error {
+				if checks++; checks == 1 {
+					return nil
+				}
+				return during(m.Get(7, s.ID))
+			})
 	}
-	require.ErrorIs(t, answer(refuseSecond(func() {})), ErrPrivacyChanged)
-	after, waiting := m.MobilePaused(ref)
-	require.True(t, waiting)
-	require.Greater(t, after.Revision, before.Revision, "the app may already show the restart")
-	after.Revision = before.Revision
-	require.Equal(t, before, after)
-	waitForConversationRelease(t, m, s.ID)
+	for name, fail := range map[string]func(next *Session) error{
+		"refused":           func(*Session) error { return ErrPrivacyChanged },
+		"nothing written":   func(next *Session) error { return next.stdin.Close() },
+		"nothing published": func(next *Session) error { return os.RemoveAll(next.workDir) },
+		"process died": func(next *Session) error {
+			_ = next.cmd.Process.Kill()
+			<-next.done
+			return next.stdin.Close()
+		},
+	} {
+		before, waiting := m.MobilePaused(ref)
+		require.True(t, waiting, name)
+		require.Error(t, answer(fail), name)
+		after, waiting := m.MobilePaused(ref)
+		require.True(t, waiting, name)
+		require.Greater(t, after.Revision, before.Revision, "the app may already show the restart")
+		after.Revision = before.Revision
+		require.Equal(t, before, after)
+	}
 
 	// A stop during the same window is final.
-	require.ErrorIs(t, answer(refuseSecond(func() {
-		next := m.Get(7, s.ID)
+	require.ErrorIs(t, answer(func(next *Session) error {
 		next.mu.Lock()
 		next.interactionsStopped = true
 		next.mu.Unlock()
-	})), ErrPrivacyChanged)
-	_, waiting = m.MobilePaused(ref)
+		return ErrPrivacyChanged
+	}), ErrPrivacyChanged)
+	_, waiting := m.MobilePaused(ref)
 	require.False(t, waiting)
+}
+
+// Pi can finish the tool before the reply's writer notes that it was sent.
+func TestReplyDeliveredBeforeItIsNoted(t *testing.T) {
+	m := newLimitedManager(t)
+	s, ref := pausedPhone(t, m)
+	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"b","result":{"details":{"jigsmith":"questions_answered","requestId":"second","answers":[{"id":"format","text":"A table"}],"message":"","cancelled":false,"expired":false}}}`))
+	require.Equal(t, []string{"first", "second"}, s.historyReplies)
+	chat, err := m.MobileUpdates(t.Context(), ref, 0)
+	require.NoError(t, err)
+	row := chat.Messages[len(chat.Messages)-1].Questions
+	require.False(t, row.Expired || row.Cancelled)
+	require.Equal(t, "A table", row.Answers[0].Text)
 }
 
 func TestPhoneShowsTheEarliestCard(t *testing.T) {
