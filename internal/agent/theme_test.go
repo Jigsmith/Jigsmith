@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -266,8 +265,8 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 {"type":"custom","customType":"jigsmith_theme_request","data":{"toolCallId":"tool-theme","token":"token-theme-1"}}
 {"type":"message","message":{"role":"toolResult","toolCallId":"tool-theme","details":{"jigsmith":"theme_chosen","status":"cancelled","expired":true}}}
 `
-	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
-	require.NoError(t, os.WriteFile(s.sessionFile, []byte(liveFile), 0o600))
+	s.process = newScratchProcess(t)
+	require.NoError(t, os.WriteFile(historyPath(s), []byte(liveFile), 0o600))
 	s.persistTranscript("artifact-1", 0, 0)
 	require.NotNil(t, capture.saved)
 	assert.Equal(t, liveFile, capture.saved.SessionFile, "Pi's session bytes stay untouched")
@@ -493,7 +492,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
 	require.NoError(t, err)
 	s.grant = grant
-	s.workDir = t.TempDir()
+	s.process = newScratchProcess(t)
 	s.readDone = make(chan struct{})
 	close(s.readDone)
 
@@ -519,7 +518,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 	mgr.mu.Lock()
 	assert.Same(t, s, mgr.sessions[s.ID], "identity stays reserved while the decision is in flight")
 	mgr.mu.Unlock()
-	_, err = os.Stat(s.workDir)
+	_, err = os.Stat(scratchDir(s))
 	require.NoError(t, err)
 
 	close(release)
@@ -527,7 +526,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 	<-removed
 	assert.Equal(t, store.LookGrove, capture.look)
 	assert.Contains(t, capture.choices, `"look":"grove"`, "the committed choice is written before teardown releases the identity")
-	_, err = os.Stat(s.workDir)
+	_, err = os.Stat(scratchDir(s))
 	assert.True(t, os.IsNotExist(err), "scratch is removed only after the decision persisted")
 	mgr.mu.Lock()
 	assert.Nil(t, mgr.sessions[s.ID])

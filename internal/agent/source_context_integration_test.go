@@ -142,7 +142,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 	sourcePair(first, "PRIVATE-SOURCE-r2")
 	assert.NotContains(t, fmt.Sprint(first), "PRIVATE-SOURCE-r1")
 	assert.Equal(t, 2, firstReads, "stale warm snapshot is refreshed")
-	file, err := os.ReadFile(s.sessionFile)
+	file, err := os.ReadFile(historyPath(s))
 	require.NoError(t, err)
 	assert.Contains(t, string(file), `"customType":"jigsmith_source_read"`)
 	assert.NotContains(t, string(file), `"role":"custom"`, "raw data is never a customMessage that becomes a user message")

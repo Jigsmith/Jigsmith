@@ -1,0 +1,43 @@
+# Agent workers on Fly.io: a second app beside the one in fly.toml, holding no
+# data. docs/deployment.md §4.4 has the commands and the sizing.
+#
+#   fly deploy -c fly.agent-worker.toml -a <workers app> --no-public-ips
+#
+# Give the app a private (Flycast) address only. Its one secret is
+# AGENT_WORKER_TOKEN; it needs none of the main app's.
+
+# A stopping worker lets running agent turns finish. This is Fly's maximum.
+kill_signal = "SIGTERM"
+kill_timeout = 300
+
+[build]
+  build-target = "agent-worker"
+
+[env]
+  AGENT_WORKER_SESSIONS = "12"
+
+# Plain TCP: the worker upgrades each connection to its own protocol. One
+# connection is one agent session, so connections are the measure of load.
+[[services]]
+  internal_port = 8092
+  protocol = "tcp"
+  auto_start_machines = true
+  auto_stop_machines = "stop"
+  min_machines_running = 0
+
+  [services.concurrency]
+    type = "connections"
+    soft_limit = 10
+    hard_limit = 12
+
+  [[services.ports]]
+    port = 8092
+
+  [[services.tcp_checks]]
+    interval = "15s"
+    timeout = "2s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

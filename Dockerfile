@@ -41,10 +41,11 @@ COPY . .
 # build — the assets are never served stale.
 COPY --from=assets /app/internal/api/assets/ ./internal/api/assets/
 
-# Build both entrypoints from the same source revision. The optional MCP service
+# Build every entrypoint from the same source revision. The optional MCP service
 # starts with plain jigsmith-mcp; the core server carries no MCP transport.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/server ./cmd/server
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/jigsmith-mcp ./cmd/jigsmith-mcp
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/jigsmith-agent-worker ./cmd/jigsmith-agent-worker
 
 # --- Native Pi download stage ---
 # scripts/install-pi-bolt.sh pins the release and its hashes, and installs the
@@ -79,8 +80,20 @@ RUN ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
 
 COPY --from=builder /bin/server /server
 COPY --from=builder /bin/jigsmith-mcp /jigsmith-mcp
+COPY --from=builder /bin/jigsmith-agent-worker /jigsmith-agent-worker
 # Deployments from before the rename start the MCP service by its old name.
 RUN ln -s /jigsmith-mcp /exhibit-mcp
+
+# --- Agent worker image (docs/deployment.md §4.4) ---
+# The same files, started as a worker. Build it with --target agent-worker.
+FROM runtime AS agent-worker
+
+EXPOSE 8092
+
+ENTRYPOINT ["/jigsmith-agent-worker"]
+
+# --- Server image: the default target, so it stays last ---
+FROM runtime
 
 # Data volume for SQLite and blob storage
 VOLUME ["/data"]

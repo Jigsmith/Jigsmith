@@ -28,9 +28,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/momja/Jigsmith/internal/agentrun"
 	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/store"
 )
@@ -48,8 +49,11 @@ var extFS embed.FS
 
 // Config for the Manager.
 type Config struct {
+	// Runner starts each session's Pi. Nil runs PiBin on this machine, with
+	// one scratch directory per session under WorkRoot.
+	Runner     agentrun.Runner
 	PiBin      string // pi executable, e.g. "pi"
-	WorkRoot   string // scratch root; per-session cwd + the materialized extension
+	WorkRoot   string
 	APIBaseURL string // jigsmith app origin the extension calls back into
 	// Credentials mints each session's scoped API token. Required: the
 	// sidecar authenticates with a per-session grant, never the operator's
@@ -70,6 +74,9 @@ type Config struct {
 	// Guardrail, when set, loads ext/guard.ts into every session to screen
 	// each user message for usage-policy violations on its own model (av-gust).
 	Guardrail *Guardrail
+	// MaxSessions bounds processes across every owner, including startup. Zero
+	// uses DefaultMaxSessions.
+	MaxSessions int
 	// Caps are the operator's spend ceilings (av-99f4), enforced for
 	// platform-paid sessions only. The zero value enforces nothing.
 	Caps SpendCaps
@@ -107,8 +114,8 @@ func KnownProvider(p string) bool { _, ok := providerEnv[p]; return ok }
 // budget. Widget-generate sessions count like any other.
 const MaxOwnerSessions = 10
 
-// MaxInstanceSessions bounds subprocesses across every owner, including startup.
-const MaxInstanceSessions = 32
+// DefaultMaxSessions bounds processes when Config.MaxSessions does not.
+const DefaultMaxSessions = 32
 
 var ErrInstanceSessionLimit = errors.New("this instance has reached its agent process limit — close a conversation or try again shortly")
 
@@ -132,11 +139,9 @@ type agentStore interface {
 
 // Manager owns all live sessions.
 type Manager struct {
-	cfg          Config
-	st           agentStore
-	extPath      string
-	guardPath    string
-	codemodePath string
+	cfg        Config
+	st         agentStore
+	extensions map[string]string // every extension file, by the name Pi's loader resolves
 
 	mu             sync.Mutex
 	idleQuestions  map[string]idleQuestion
@@ -149,8 +154,7 @@ type Manager struct {
 	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
 }
 
-// New materializes the extension and its relative imports
-// under cfg.WorkRoot and starts the idle reaper.
+// New starts the idle reaper.
 func New(cfg Config, st agentStore) (*Manager, error) {
 	if cfg.Credentials == nil {
 		return nil, fmt.Errorf("agent manager needs a credential registry")
@@ -161,62 +165,49 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	if cfg.ThinkingLevel == "" {
 		cfg.ThinkingLevel = DefaultThinkingLevel
 	}
-	if err := os.MkdirAll(cfg.WorkRoot, 0o755); err != nil {
-		return nil, fmt.Errorf("create agent work root: %w", err)
+	if cfg.MaxSessions == 0 {
+		cfg.MaxSessions = DefaultMaxSessions
 	}
-	src, err := extFS.ReadFile("ext/jigsmith.ts")
+	extensions, err := extensionFiles()
 	if err != nil {
 		return nil, err
 	}
-	extPath := filepath.Join(cfg.WorkRoot, "jigsmith.ts")
-	if err := os.WriteFile(extPath, src, 0o644); err != nil {
-		return nil, fmt.Errorf("materialize jigsmith extension: %w", err)
-	}
-	// Relative imports must sit beside the extension for Pi's loader.
-	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "theme.ts", "clock.ts"} {
-		source, err := extFS.ReadFile("ext/" + name)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(cfg.WorkRoot, name), source, 0o644); err != nil {
-			return nil, fmt.Errorf("materialize jigsmith %s: %w", name, err)
-		}
-	}
-	sourceContext, err := extFS.ReadFile("ext/source-context.ts")
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(cfg.WorkRoot, "source-context.ts"), sourceContext, 0o644); err != nil {
-		return nil, fmt.Errorf("materialize source context: %w", err)
-	}
-	// The question tool imports the shared screen from guard.ts. Pi registers
-	// its direct-input hook only when a guardrail is configured (av-gust).
-	guardSrc, err := extFS.ReadFile("ext/guard.ts")
-	if err != nil {
-		return nil, err
-	}
-	guardPath := filepath.Join(cfg.WorkRoot, "guard.ts")
-	if err := os.WriteFile(guardPath, guardSrc, 0o644); err != nil {
-		return nil, fmt.Errorf("materialize guard extension: %w", err)
-	}
-	// guard.ts reads its prompts from prompts/ beside itself.
-	if err := materializeExtPrompts(filepath.Join(cfg.WorkRoot, "prompts")); err != nil {
-		return nil, err
-	}
-	// codemode is Pi's tool registered with its model bridge off (Exh-9sy8): the
-	// sandbox may compute, and may not call a provider. It replaces
-	// `builtin:codemode`, which always exposes `models`.
-	codemodeSrc, err := extFS.ReadFile("ext/codemode.ts")
-	if err != nil {
-		return nil, err
-	}
-	codemodePath := filepath.Join(cfg.WorkRoot, "codemode.ts")
-	if err := os.WriteFile(codemodePath, codemodeSrc, 0o644); err != nil {
-		return nil, fmt.Errorf("materialize codemode extension: %w", err)
-	}
-	m := &Manager{cfg: cfg, st: st, extPath: extPath, guardPath: guardPath, codemodePath: codemodePath, sessions: map[string]*Session{}}
+	m := &Manager{cfg: cfg, st: st, extensions: extensions, sessions: map[string]*Session{}}
 	go m.reap()
 	return m, nil
+}
+
+// runner is where sessions run.
+func (m *Manager) runner() agentrun.Runner {
+	if m.cfg.Runner != nil {
+		return m.cfg.Runner
+	}
+	return agentrun.Local{PiBin: m.cfg.PiBin, Root: m.cfg.WorkRoot}
+}
+
+// The extensions a session can load. Their relative imports, and the prompts
+// guard.ts reads, sit beside them.
+const (
+	jigsmithExtension = "jigsmith.ts"
+	guardExtension    = "guard.ts"
+	// codemodeExtension is Pi's tool registered with its model bridge off
+	// (Exh-9sy8): the sandbox may compute, and may not call a provider. It
+	// replaces `builtin:codemode`, which always exposes `models`.
+	codemodeExtension = "codemode.ts"
+)
+
+// extensionFiles reads every embedded extension file, named relative to ext/.
+func extensionFiles() (map[string]string, error) {
+	files := map[string]string{}
+	err := fs.WalkDir(extFS, "ext", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := extFS.ReadFile(name)
+		files[strings.TrimPrefix(name, "ext/")] = string(content)
+		return err
+	})
+	return files, err
 }
 
 // materializeExtPrompts writes the extension's prompt templates to dir.
@@ -389,22 +380,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 			return nil, fmt.Errorf("read the conversation's recorded usage: %w", err)
 		}
 	}
-	// The scratch directory belongs to this process, not to the conversation.
-	// Every resumed process starts with a fresh working copy of its saved file.
 	streamID := uuid.New().String()
-	workDir := filepath.Join(m.cfg.WorkRoot, streamID)
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create session dir: %w", err)
-	}
-	// Temp files belong to the session too (Exh-9sy8). Pi writes what does not fit
-	// on the wire to os.tmpdir(): a codemode script's oversized output, and an
-	// image a script produced. Those are conversation material, so they land in
-	// the scratch directory and go when it goes, instead of surviving the account
-	// that owned them in the server's shared temp directory.
-	tmpDir := filepath.Join(workDir, tmpDirName)
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create session temp dir: %w", err)
-	}
 
 	// The credential is what actually confines this session: it resolves to
 	// (owner, artifact) and the API refuses everything else. The subprocess
@@ -425,8 +401,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	defer func() {
 		if !spawned {
-			m.cfg.Credentials.Revoke(grant) // no live subprocess ⇒ no live token
-			_ = os.RemoveAll(workDir)       // and nothing to keep the directory for
+			m.cfg.Credentials.Revoke(grant) // no live process ⇒ no live token
 		}
 	}()
 	// A continued conversation is held to the choice it made about saved data
@@ -440,16 +415,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		grant.SetStatePrivate(*interrupted.private)
 	}
 	sysPrompt := buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
-	sessionFile := filepath.Join(workDir, sessionFileName)
-	resumeNotice := ""
+	history, resumeNotice := "", ""
 	if resume != nil && resume.Resumable {
 		// What the database holds is the conversation as of its last settled
 		// turn, which is the right place to resume from: a turn that was still
 		// running when the last session ended never finished, and is not
 		// something to continue.
-		if err := os.WriteFile(sessionFile, []byte(resume.SessionFile), 0o600); err != nil {
-			return nil, fmt.Errorf("restore session file: %w", err)
-		}
+		history = resume.SessionFile
 		resumeNotice = resumedNotice
 	}
 
@@ -457,27 +429,21 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		resumeNotice = interruptedNotice + "\n\n" + resumedNotice
 	}
 
-	args := []string{
-		"--mode", "rpc",
-		// Pi records the conversation in its own session file, which is what
-		// the service keeps (persistTranscript) and what a resumed session
-		// starts from.
-		"--session", sessionFile,
-		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
-		"--no-builtin-tools",
-	}
+	var extensions, args []string
 	if document == "" {
 		// Computation (Exh-9sy8): codemode runs a JavaScript script in a QuickJS
 		// sandbox with no filesystem, network, or timers, so the agent can
 		// convert, hash, sum and parse exactly instead of in its head. The
-		// extension materialized above registers it with `models: false`, so a
+		// extension registers it with `models: false`, so a
 		// script cannot call a provider; --tools activates a tool registered
 		// inactive. Its scripts reach the artifact only through these same
 		// tools, so the single write path and the scoped credential are
 		// unchanged.
-		args = append(args, "-e", m.codemodePath, "--tools", "+codemode")
+		extensions = append(extensions, codemodeExtension)
+		args = append(args, "--tools", "+codemode")
 	}
-	args = append(args, "-e", m.extPath, "--system-prompt", sysPrompt)
+	extensions = append(extensions, jigsmithExtension)
+	args = append(args, "--system-prompt", sysPrompt)
 	// Since Pi 1.0, --provider requires --model. Without a model, omit both:
 	// Pi 0.99.1 ignored --provider in that case and selected its authenticated
 	// default. The isolated environment below still supplies only this key.
@@ -490,85 +456,68 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	args = append(args, "--thinking", thinkingLevel)
 	if m.cfg.Guardrail != nil {
-		args = append(args, "-e", m.guardPath)
+		extensions = append(extensions, guardExtension)
 	}
 
-	cmd := exec.Command(m.cfg.PiBin, args...) //nolint:gosec // args are server-constructed
-	// Every session runs from the same directory, and it is the root. A session
-	// file records the directory it ran in, and Pi refuses to resume one whose
-	// directory no longer exists — which a per-session directory never survives:
-	// it is removed when the session ends (removeScratch), and a conversation is
-	// resumed long after. The session has no use for a working directory of its
-	// own anyway: it has no built-in tools and loads no context files.
-	cmd.Dir = sessionCwd
-	// Minimal environment: enough for node + jiti, the jigsmith callback
-	// contract, and exactly one provider key. Deliberately NOT os.Environ():
-	// the server's own env must not leak other credentials into a session.
-	// HOME is pinned to the session workdir so pi cannot read the operator's
-	// ~/.pi/agent/auth.json — stored logins there would otherwise take
-	// precedence over the BYO key and silently bill the operator's account.
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + workDir,
-		"LANG=" + os.Getenv("LANG"),
-		"TMPDIR=" + tmpDir,
-		"JIGSMITH_API_URL=" + m.cfg.APIBaseURL,
+	// The callback contract and exactly one provider key. The runner adds
+	// nothing of its own machine's but PATH and LANG.
+	env := map[string]string{
+		"JIGSMITH_API_URL": m.cfg.APIBaseURL,
 		// Scoped to this session's artifact, not the service token.
-		"JIGSMITH_TOKEN=" + grant.Token(),
+		"JIGSMITH_TOKEN": grant.Token(),
 		// The tools' target, so none of them needs an id parameter.
-		"JIGSMITH_ARTIFACT_ID=" + opts.ArtifactID,
-		"JIGSMITH_SESSION_ID=" + id,
-		// Where get_selection finds the elements the user picked (Prompt writes
-		// it): one definition of the path, so the two sides cannot disagree.
-		"JIGSMITH_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
-		// Where get_current_time finds the person's time zone (Prompt writes it).
-		"JIGSMITH_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
-		envKey + "=" + opts.APIKey,
+		"JIGSMITH_ARTIFACT_ID": opts.ArtifactID,
+		"JIGSMITH_SESSION_ID":  id,
+		envKey:                 opts.APIKey,
 	}
 	if m.cfg.MockLLMURL != "" {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MOCK_LLM_URL="+m.cfg.MockLLMURL)
+		env["JIGSMITH_MOCK_LLM_URL"] = m.cfg.MockLLMURL
 	}
 	if grant.Scope().Modify {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MODIFY=1")
+		env["JIGSMITH_MODIFY"] = "1"
 	}
 	if opts.MobileDeviceID != "" {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MOBILE=1")
+		env["JIGSMITH_MOBILE"] = "1"
 	}
 	if widget {
-		cmd.Env = append(cmd.Env, "JIGSMITH_WIDGET_ONLY=1", "JIGSMITH_WIDGET_DOCUMENT="+document)
+		env["JIGSMITH_WIDGET_ONLY"] = "1"
+		env["JIGSMITH_WIDGET_DOCUMENT"] = document
 	} else if opts.ThemeUpdate {
-		cmd.Env = append(cmd.Env, "JIGSMITH_THEME_UPDATE=1")
+		env["JIGSMITH_THEME_UPDATE"] = "1"
 	} else if opts.HostedActions {
-		cmd.Env = append(cmd.Env, "JIGSMITH_HOSTED_ACTIONS=1")
+		env["JIGSMITH_HOSTED_ACTIONS"] = "1"
 	}
 	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && document == "" {
-		cmd.Env = append(cmd.Env, "JIGSMITH_CONNECTIONS_ENABLED=1")
+		env["JIGSMITH_CONNECTIONS_ENABLED"] = "1"
 	}
 	if m.cfg.MaxRequestBodyBytes > 0 {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MAX_BODY_BYTES="+strconv.FormatInt(m.cfg.MaxRequestBodyBytes, 10))
+		env["JIGSMITH_MAX_BODY_BYTES"] = strconv.FormatInt(m.cfg.MaxRequestBodyBytes, 10)
 	}
 	if m.cfg.Guardrail != nil {
-		cmd.Env = append(cmd.Env, m.cfg.Guardrail.env()...)
+		for _, entry := range m.cfg.Guardrail.env() {
+			name, value, _ := strings.Cut(entry, "=")
+			env[name] = value
+		}
 	}
 
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	process, err := m.runner().Start(ctx, agentrun.Spec{
+		SessionID:  id,
+		Files:      m.extensions,
+		Extensions: extensions,
+		Args:       args,
+		Env:        env,
+		// Where get_selection and get_current_time find what Prompt writes.
+		FileEnv: map[string]string{
+			"JIGSMITH_SELECTION_FILE": selectionFile,
+			"JIGSMITH_TIME_ZONE_FILE": timeZoneFile,
+		},
+		History: history,
+	})
+	if errors.Is(err, agentrun.ErrBusy) {
+		return nil, ErrInstanceSessionLimit
 	}
-
-	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start pi: %w", err)
 	}
 	spawned = true
 
@@ -580,8 +529,6 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		provider:          opts.Provider,
 		model:             opts.Model,
 		paidBy:            paidByFor(opts.PlatformPaid),
-		workDir:           workDir,
-		sessionFile:       sessionFile,
 		title:             title,
 		resumeNotice:      resumeNotice,
 		usageRecorded:     recorded,
@@ -591,8 +538,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		grant:             grant,
 		hideModelIdentity: m.cfg.HideModelIdentity,
 		mgr:               m,
-		cmd:               cmd,
-		stdin:             stdin,
+		process:           process,
+		stdin:             process.Stdin(),
 		subs:              map[*eventSubscriber]struct{}{},
 		pending:           map[string]chan rpcResponse{},
 		done:              make(chan struct{}),
@@ -606,10 +553,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// Publish the session before its process-exit cleanup can retire it. That
 	// cleanup takes the same mutex, including when Pi exits during startup.
 	m.mu.Lock()
-	go s.readLoop(stdout)
-	go s.drainStderr(stderr)
+	go s.readLoop(process.Stdout())
+	go m.leaveDrainingWorker(s)
 	go func() {
-		_ = cmd.Wait()
+		process.Wait()
 		releaseProcess()
 		close(s.processExited)
 		s.finish()
@@ -743,7 +690,7 @@ func (m *Manager) reserveProcess(ctx context.Context, ownerID int64) (func(), er
 		if m.processOwners == nil {
 			m.processOwners = make(map[int64]int)
 		}
-		if m.processOwners[ownerID] < MaxOwnerSessions && m.processCount < MaxInstanceSessions {
+		if m.processOwners[ownerID] < MaxOwnerSessions && m.processCount < m.cfg.MaxSessions {
 			m.processOwners[ownerID]++
 			m.processCount++
 			m.mu.Unlock()
@@ -837,6 +784,35 @@ func (m *Manager) reap() {
 
 // ReapIdleBefore releases idle processes last active before the cutoff.
 func (m *Manager) ReapIdleBefore(cutoff time.Time) {
+	m.reapIdle(cutoff, nil)
+}
+
+// drainPoll is how often a session on a draining worker is checked for a pause.
+const drainPoll = time.Second
+
+// leaveDrainingWorker ends s at its next pause once its worker is shutting
+// down. The conversation then continues on another worker, as after any idle
+// close, instead of being cut off in the middle of a turn.
+func (m *Manager) leaveDrainingWorker(s *Session) {
+	select {
+	case <-s.process.Draining():
+	case <-s.done:
+		return
+	}
+	ticker := time.NewTicker(drainPoll)
+	defer ticker.Stop()
+	for {
+		m.reapIdle(time.Now(), s)
+		select {
+		case <-ticker.C:
+		case <-s.done:
+			return
+		}
+	}
+}
+
+// reapIdle releases idle processes, or only the given one.
+func (m *Manager) reapIdle(cutoff time.Time, only *Session) {
 	m.mu.Lock()
 	for id, q := range m.idleQuestions {
 		if time.Now().After(q.until) {
@@ -849,11 +825,15 @@ func (m *Manager) ReapIdleBefore(cutoff time.Time) {
 	}
 	var stale []expiredSession
 	for _, s := range m.sessions {
+		if only != nil && s != only {
+			continue
+		}
 		s.mu.Lock()
 		// A model waiting on a person is not doing work. If the browser
 		// disappears without delivering pagehide, this session must still
 		// expire instead of holding a subprocess and an owner slot forever.
-		idle := !s.closed && !s.stopping && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
+		// A prompt still being screened is about to become work.
+		idle := !s.closed && !s.stopping && !s.promptInFlight && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
 		if idle {
 			for _, i := range s.interactions {
 				if i.resolving {
@@ -938,15 +918,8 @@ type Session struct {
 	model    string
 	paidBy   string
 
-	// workDir is the session's private scratch directory — the subprocess's
-	// HOME, its session file, and where the server hands it the one thing that
-	// cannot travel in a prompt: the elements the user selected
-	// (selection.json). It is removed when the session ends.
-	workDir string
-	// sessionFile is where Pi records the conversation, in workDir.
-	sessionFile string
 	// Persistence runs off the read loop. Its gate orders writes by
-	// persistedSequence, and the scratch directory outlives all workers.
+	// persistedSequence, and the process is released after all of them.
 	persistGate       chan struct{} // persistence admission gate; guarded by mu
 	persistedSequence uint64
 	// privacyRevision counts this process's changes to the conversation's
@@ -975,9 +948,9 @@ type Session struct {
 	// (av-siqf, redact.go).
 	hideModelIdentity bool
 
-	mgr   *Manager
-	cmd   *exec.Cmd
-	stdin io.WriteCloser
+	mgr     *Manager
+	process agentrun.Process
+	stdin   io.WriteCloser
 
 	writeMu sync.Mutex // serializes stdin writes; never held by kill/Close
 	abortMu sync.Mutex // serializes Stop requests, not decision work or delivery
@@ -1317,20 +1290,10 @@ func (s *Session) SubscribeFrom(since uint64, attached bool) (events <-chan Stre
 	}, oldest, prefix
 }
 
-// selectionFile is the file, in the session's work directory, that carries the
-// elements the user selected to the subprocess. The extension's get_selection
-// tool is told its path through JIGSMITH_SELECTION_FILE.
+// selectionFile is the session file that carries the elements the user selected
+// to the subprocess. The extension's get_selection tool is told its path
+// through JIGSMITH_SELECTION_FILE.
 const selectionFile = "selection.json"
-
-// sessionFileName is Pi's session file in the work directory.
-const sessionFileName = "session.jsonl"
-
-// tmpDirName is the sidecar's TMPDIR, inside the work directory: whatever Pi
-// spills there is the session's, and leaves with the rest of the scratch.
-const tmpDirName = "tmp"
-
-// sessionCwd is the working directory of every session's subprocess.
-const sessionCwd = "/"
 
 // Prompt sends a user prompt, optionally with images and the elements the user
 // selected in the artifact preview. If the agent is mid-stream the message is
@@ -1558,7 +1521,7 @@ func (s *Session) claimPreparationLocked() {
 	}
 }
 
-// timeZoneFile is the file, in the session's work directory, holding the IANA
+// timeZoneFile is the session file holding the IANA
 // time zone the person's browser last reported. get_current_time reads it
 // (JIGSMITH_TIME_ZONE_FILE); the instant comes from the subprocess's own clock.
 const timeZoneFile = "timezone"
@@ -1584,36 +1547,22 @@ func (s *Session) writeTimeZone(zone string) error {
 	if !ValidTimeZone(zone) {
 		return fmt.Errorf("invalid time zone")
 	}
-	path := filepath.Join(s.workDir, timeZoneFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(zone), 0o600); err != nil {
-		return fmt.Errorf("write time zone: %w", err)
-	}
-	return os.Rename(tmp, path)
+	return s.process.WriteFile(timeZoneFile, []byte(zone))
 }
 
 // writeSelection makes selection.json say exactly what the user selected with
 // this prompt: the file is replaced, or removed when nothing was selected, so
 // get_selection can never return the previous prompt's elements for a prompt
-// that selected none. Written to a temporary name and renamed, so the
-// subprocess never reads half a file.
+// that selected none.
 func (s *Session) writeSelection(selection []string) error {
-	path := filepath.Join(s.workDir, selectionFile)
 	if len(selection) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("clear selection: %w", err)
-		}
-		return nil
+		return s.process.RemoveFile(selectionFile)
 	}
 	b, err := json.Marshal(selection)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return fmt.Errorf("write selection: %w", err)
-	}
-	return os.Rename(tmp, path)
+	return s.process.WriteFile(selectionFile, b)
 }
 
 // Abort asks pi to stop the current run.
@@ -1992,7 +1941,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	file, err := readSessionFile(s.sessionFile, size)
+	file, err := s.process.History(ctx, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return
@@ -2039,54 +1988,6 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	}
 }
 
-// maxSessionFileBytes bounds what is kept of one conversation. A session file
-// holds every tool result in full — each read of the artifact is a copy of it —
-// so it grows with the artifact as well as with the talk, and a conversation
-// that outgrows this stops being kept rather than growing the database without
-// limit. The live session is unaffected.
-const maxSessionFileBytes = 64 << 20
-
-// readSessionFile reads the exact settled prefix when Pi supplied its size.
-// Without a boundary it still saves whole lines, ignoring a partial append.
-func readSessionFile(path string, size int64) (string, error) {
-	if size > maxSessionFileBytes {
-		return "", fmt.Errorf("session file exceeds the %d bytes kept", maxSessionFileBytes)
-	}
-	file, err := os.Open(path)
-	if size == 0 && errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	if size == 0 {
-		return readSessionContents(file, maxSessionFileBytes)
-	}
-	prefix, err := readSessionContents(io.LimitReader(file, size), size)
-	if err == nil && int64(len(prefix)) != size {
-		return "", errors.New("session file does not contain the full settled prefix")
-	}
-	return prefix, err
-}
-
-// Read one overflow byte before inspecting complete lines: an oversized
-// unfinished entry must not bypass the limit or allocate its full contents.
-func readSessionContents(reader io.Reader, limit int64) (string, error) {
-	b, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil {
-		return "", err
-	}
-	if int64(len(b)) > limit {
-		return "", fmt.Errorf("session file exceeds the %d bytes kept", limit)
-	}
-	end := bytes.LastIndexByte(b, '\n')
-	if end < 0 {
-		return "", nil
-	}
-	return string(b[:end+1]), nil
-}
-
 func (s *Session) broadcast(line []byte) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2111,15 +2012,6 @@ func (s *Session) broadcast(line []byte) uint64 {
 		sub.enqueue(event)
 	}
 	return event.Sequence
-}
-
-// drainStderr surfaces pi's stderr in the server log.
-func (s *Session) drainStderr(stderr io.Reader) {
-	sc := bufio.NewScanner(stderr)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		slog.Debug("pi stderr", slog.String("session_id", s.ID), slog.String("line", sc.Text()))
-	}
 }
 
 // finish marks the session closed after subprocess exit and tells subscribers.
@@ -2178,7 +2070,7 @@ func (s *Session) removeScratch() {
 		delete(s.mgr.sessions, s.ID)
 	}
 	s.mgr.mu.Unlock()
-	if err := os.RemoveAll(s.workDir); err != nil {
+	if err := s.process.Release(); err != nil {
 		slog.Warn("remove session scratch directory", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 	}
 }
@@ -2194,8 +2086,8 @@ func (s *Session) kill() {
 	s.expireInteractions("")
 	s.mgr.cfg.Credentials.Revoke(s.grant)
 	_ = s.stdin.Close()
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
+	if s.process != nil {
+		s.process.Kill()
 	}
 }
 

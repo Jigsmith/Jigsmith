@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentrun"
 	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/mockllm"
 	"github.com/momja/Jigsmith/internal/pitest"
@@ -268,8 +270,7 @@ func newPiHarnessWith(t *testing.T, platform bool, guardrail *agent.Guardrail) *
 	creds := agentscope.NewRegistry()
 	workRoot := t.TempDir()
 	mgr, err := agent.New(agent.Config{
-		PiBin:             piBin,
-		WorkRoot:          workRoot,
+		Runner:            pipelineRunner(t, piBin, workRoot),
 		APIBaseURL:        app.URL,
 		Credentials:       creds,
 		MockLLMURL:        llm.URL,
@@ -295,6 +296,21 @@ func newPiHarnessWith(t *testing.T, platform bool, guardrail *agent.Guardrail) *
 	require.Equal(t, http.StatusOK, w.Code)
 
 	return &piHarness{router: r, llm: rec, workRoot: workRoot}
+}
+
+// pipelineRunner runs Pi on this machine, or behind a real worker connection
+// when JIGSMITH_TEST_AGENT_WORKER=1, so the same suite covers both.
+func pipelineRunner(t *testing.T, piBin, workRoot string) agentrun.Runner {
+	t.Helper()
+	local := agentrun.Local{PiBin: piBin, Root: workRoot}
+	if os.Getenv("JIGSMITH_TEST_AGENT_WORKER") != "1" {
+		return local
+	}
+	worker := httptest.NewServer(agentrun.NewWorker(local, "test-token", agent.DefaultMaxSessions))
+	t.Cleanup(worker.Close)
+	remote, err := agentrun.NewRemote(worker.URL, "test-token")
+	require.NoError(t, err)
+	return remote
 }
 
 // artifactBody reads an artifact's stored source back through the API.

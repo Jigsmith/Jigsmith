@@ -131,6 +131,11 @@ and tool operations to the core API.
 
 [Pi](agent.md#pi-scope-one-session-one-artifact) runs one subprocess per
 session. Its credential binds to one artifact.
+[agentrun](../internal/agentrun/agentrun.go) runs it on the server or on a
+pool of [agent workers](deployment.md#44-agent-workers). A remote session is one
+connection, and the connection is its lease: when it ends, the worker kills Pi
+and the core revokes the credential. Workers keep no state, so nothing has to be
+reconciled. The core alone admits sessions, meters spend and stores conversations.
 [External agents](agent.md#external-agents-mcp) get revocable grants over
 one owner's library, excluding incoming shares. They cannot write raw state.
 When hosted actions are enabled both use named operations approved by the owner.

@@ -1,6 +1,6 @@
 ---
 id: Exh-lapy
-status: in_progress
+status: closed
 deps: []
 links: [Exh-i0ll]
 created: 2026-12-31T21:07:02Z
@@ -33,3 +33,9 @@ Workers hold no durable state and never see the database, blobs, instance secret
 6. Per-session memory is measured and recorded, with worker sizing derived from it.
 7. Deployment docs cover rollout, scaling, rollback and the remaining single-machine limits.
 
+
+## Notes
+
+**2026-12-31T21:20:08Z**
+
+Measured 2026-12-31 on arm64 with the pinned Pi Bolt 1.6.0: an idle session is 84 MB RSS, 43 MB proportional at eight sessions, ready in 0.75 s, 0.4% CPU. The previous fixed cap of 32 sessions therefore needs about 1.4 GB beside the server, more than the 1 GB production machine has. Pi Durable was considered and rejected for now: it is labelled experimental with an unstable API and would replace the whole Pi RPC adapter.

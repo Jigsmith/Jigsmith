@@ -1580,7 +1580,14 @@ download bridge is UX and the sandbox is the wall (§4).
   result, whose contents model-supplied arguments shape. The scope only ever
   narrows: the first binding wins, and a second create is refused.
 - The credential is revoked when the session's subprocess exits, so a token
-  never outlives the process that held it.
+  never outlives the process that held it. With
+  [agent workers](deployment.md#44-agent-workers), a lost connection counts as
+  that exit.
+
+A worker holds what its running sessions need: their provider keys, scoped
+credentials and conversations. It never holds the operator token, the instance
+secret, or access to the database and blobs. The worker token lets its holder
+run extension code there, so workers belong on a private network.
 
 The extension's tools take **no artifact id** — a tool with no id parameter
 cannot be talked into a different target — but that is the ergonomic half. The
