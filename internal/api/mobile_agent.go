@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -150,12 +151,13 @@ func (ro *Router) mobileChatArtifact(w http.ResponseWriter, r *http.Request, cha
 // is not held to it.
 func (ro *Router) savedDataAsShown(r *http.Request, artifactID func() string) func() error {
 	shown := r.URL.Query().Get("saved_data")
-	// The agent's writer decides when to stop, not the phone's connection.
-	ctx := context.WithoutCancel(r.Context())
 	return func() error {
 		if shown == "" {
 			return nil
 		}
+		// The phone's connection can end while its reply is being delivered.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
 		private, err := ro.cfg.Store.AgentStatePrivate(ctx, ownerIDFromCtx(ctx), artifactID())
 		if err != nil {
 			return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
@@ -298,10 +300,7 @@ func (ro *Router) mobileTheme(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
-	if ro.forgetPausedMobile(w, r) {
-		return
-	}
-	s := ro.mobileSession(w, r)
+	s := ro.stopMobileChat(w, r)
 	if s == nil {
 		return
 	}
@@ -313,10 +312,7 @@ func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) mobileCloseChat(w http.ResponseWriter, r *http.Request) {
-	if ro.forgetPausedMobile(w, r) {
-		return
-	}
-	s := ro.mobileSession(w, r)
+	s := ro.stopMobileChat(w, r)
 	if s == nil {
 		return
 	}
@@ -325,10 +321,19 @@ func (ro *Router) mobileCloseChat(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (ro *Router) forgetPausedMobile(w http.ResponseWriter, r *http.Request) bool {
-	forgotten := ro.cfg.Agent != nil && ro.cfg.Agent.ForgetPausedMobile(mobileRef(r))
-	if forgotten {
-		w.WriteHeader(http.StatusNoContent)
+// stopMobileChat returns the process still to be stopped. When there is none,
+// it has answered the request.
+func (ro *Router) stopMobileChat(w http.ResponseWriter, r *http.Request) *agent.Session {
+	if ro.cfg.Agent == nil {
+		return ro.mobileSession(w, r)
 	}
-	return forgotten
+	s, found := ro.cfg.Agent.StopMobile(mobileRef(r))
+	switch {
+	case s != nil:
+	case found:
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.notActive"))
+	}
+	return s
 }

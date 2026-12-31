@@ -17,6 +17,9 @@ type idleQuestion struct {
 	until                     time.Time
 	// phone is the app's view of the conversation, nil for a browser's.
 	phone *mobileObserver
+	// restarting is set while one answer from the phone is being delivered. It
+	// outlasts the process that delivers it, so no other can send it again.
+	restarting bool
 }
 
 func (q idleQuestion) device() string {

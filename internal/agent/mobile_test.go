@@ -133,7 +133,8 @@ func TestPhoneQuestionOutlivesItsProcess(t *testing.T) {
 	} {
 		_, err = m.MobileUpdates(t.Context(), other, 0)
 		require.ErrorIs(t, err, ErrMobilePrompt)
-		require.False(t, m.ForgetPausedMobile(other))
+		_, found := m.StopMobile(other)
+		require.False(t, found)
 	}
 
 	account := CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}
@@ -148,7 +149,8 @@ func TestPhoneQuestionOutlivesItsProcess(t *testing.T) {
 	_, waiting := m.MobilePaused(ref)
 	require.True(t, waiting, "a restart that never began keeps the question")
 
-	require.True(t, m.ForgetPausedMobile(ref))
+	_, found := m.StopMobile(ref)
+	require.True(t, found)
 	_, err = m.MobileUpdates(t.Context(), ref, 0)
 	require.ErrorIs(t, err, ErrMobilePrompt)
 }
@@ -223,7 +225,7 @@ func (h restartHook) GetTranscript(ctx context.Context, owner int64, artifact, s
 
 func TestStoppingWhileAPhoneQuestionRestartsEndsIt(t *testing.T) {
 	for name, stop := range map[string]func(*Manager, MobileRef){
-		"stop":     func(m *Manager, ref MobileRef) { m.ForgetPausedMobile(ref) },
+		"stop":     func(m *Manager, ref MobileRef) { m.StopMobile(ref) },
 		"sign out": func(m *Manager, _ MobileRef) { m.CloseDevice(7, "phone") },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -268,6 +270,8 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 			chat, err := m.MobileUpdates(t.Context(), ref, 0)
 			require.NoError(t, err, "the app must not see the conversation end")
 			require.NotNil(t, chat.Pending)
+			require.ErrorIs(t, m.AnswerPausedMobile(t.Context(), ref, "second", QuestionAction{Revision: 1, Action: "skip"},
+				CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"}, asShown), ErrInteractionBusy, "one answer at a time")
 			return next.stdin.Close()
 		},
 	} {
@@ -300,7 +304,11 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 	// process is gone.
 	for _, gone := range []bool{false, true} {
 		for name, stop := range map[string]func(){
-			"stop":     func() { require.Equal(t, gone, m.ForgetPausedMobile(ref), "a running process still has to be stopped") },
+			"stop": func() {
+				running, found := m.StopMobile(ref)
+				require.True(t, found)
+				require.Equal(t, gone, running == nil, "a running process still has to be stopped")
+			},
 			"sign out": func() { m.CloseDevice(7, "phone") },
 		} {
 			require.Error(t, answer(func(next *Session) error {
@@ -379,6 +387,16 @@ func TestReplyDeliveredBeforeItIsNoted(t *testing.T) {
 	}}
 	require.ErrorIs(t, s.RespondQuestions(t.Context(), "second", QuestionAction{Revision: 1, Action: "skip"}), ErrInteractionClosed)
 	require.Equal(t, []string{"first"}, s.historyReplies)
+}
+
+func TestStoppedPhoneQuestionDoesNotWait(t *testing.T) {
+	m := newLimitedManager(t)
+	s, ref := pausedPhone(t, m)
+	running, _ := m.StopMobile(ref)
+	require.Same(t, s, running)
+	m.ReapIdleBefore(time.Now().Add(time.Minute)) // before the caller can abort it
+	_, waiting := m.MobilePaused(ref)
+	require.False(t, waiting)
 }
 
 func TestPhoneShowsTheEarliestCard(t *testing.T) {
