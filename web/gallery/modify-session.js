@@ -100,6 +100,13 @@ const SUBMISSION_REPLAYED_HEADER = 'X-Jigsmith-Submission-Replayed';
 const TERMINAL_SUBMISSION_STATUSES = new Set(['done', 'stopped', 'failed']);
 const ADMITTED_SUBMISSION_STATUSES = new Set(['accepted', 'done', 'stopped', 'failed']);
 const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 403, 413, 415, 422]);
+// Events the server publishes only after Pi has accepted the turn. A stamped
+// reference error or guard block is not acceptance evidence.
+const SUBMISSION_ACCEPTANCE_EVENTS = new Set([
+  'agent_start', 'agent_settled', 'jigsmith_interaction',
+  'jigsmith_artifact_saved', 'jigsmith_widget_saved', 'jigsmith_home_widget_saved',
+  'jigsmith_state_changed', 'jigsmith_connection_requested', 'jigsmith_diagnostics_requested'
+]);
 
 const QUEUED_STATUS = msg("modify.session.sendsWhenThisChangeSettles");
 const ASKING_HELD = msg("modify.session.jigsmithIsWaitingForYourAnswer");
@@ -988,26 +995,43 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return '?' + query;
   }
 
+  function publishInteractionEvent(event) {
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-event', {
+      detail: { sessionId, event }
+    }));
+  }
+
+  // A reconnect snapshot speaks for the interactions the server actually owns.
+  // A missing or empty submission id is an ordinary unowned question, never the
+  // queried submission's, and rendering goes through the interaction renderer
+  // so a question the page has not seen still mounts its card.
   function applyPendingInteractions(submission) {
     if (!submission?.id || !Array.isArray(submission.pending_interactions)) return;
     const wanted = new Map();
     for (const raw of submission.pending_interactions) {
       if (!raw || typeof raw !== 'object' || !raw.requestId || raw.pending === false) continue;
-      const existing = pendingQuestions.get(raw.requestId);
-      const owner = typeof raw.submission_id === 'string' && raw.submission_id
-        ? raw.submission_id : (existing?.submissionId || submission.id);
-      wanted.set(raw.requestId, { ...raw, pending: true, submission_id: owner });
+      const submissionId = typeof raw.submission_id === 'string' && raw.submission_id
+        ? raw.submission_id : null;
+      wanted.set(raw.requestId, {
+        ...raw, type: 'jigsmith_interaction', pending: true, submission_id: submissionId
+      });
     }
-    let changed = false;
+    const removed = [];
     for (const [requestId, info] of [...pendingQuestions]) {
-      if (info.submissionId === submission.id && !wanted.has(requestId)) {
-        pendingQuestions.delete(requestId);
-        stopQuestionPoll(requestId);
-        changed = true;
-      }
+      if (info.submissionId !== submission.id || wanted.has(requestId)) continue;
+      removed.push({
+        type: 'jigsmith_interaction', requestId, kind: info.kind,
+        pending: false, submission_id: submission.id
+      });
     }
-    for (const event of wanted.values()) handleInteraction(event);
-    if (changed) settleQuestionPhase();
+    for (const event of wanted.values()) {
+      publishInteractionEvent(event);
+      handleInteraction(event);
+    }
+    for (const event of removed) {
+      publishInteractionEvent(event);
+      handleInteraction(event);
+    }
   }
 
   async function fetchSubmissionTicket(run) {
@@ -1166,6 +1190,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const failure = promptResult.data || {};
     const uncertain = !response;
     if (disposed || leaving || sessionId !== run.sessionId) {
+      // Process-loss recovery may already have completed this send. Its durable
+      // outcome is authoritative over a late HTTP failure.
+      if (run.finished && run.outcome === 'done') return { kind: 'accepted' };
+      if (run.finished && run.outcome === 'unknown') {
+        return { kind: 'held', message: UNCERTAIN_STATUS, review: true };
+      }
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
     if (failure.attachments !== undefined || failure.attachment_revision !== undefined) {
@@ -1503,7 +1533,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // --- Run completion -------------------------------------------------------
 
-  function finishRun(run, { preserveQuestions = false } = {}) {
+  function finishRun(run) {
     if (!run || run.finished) return;
     run.finished = true;
     if (admitted === run) admitted = null;
@@ -1524,21 +1554,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       anchor: run.anchor || transcript.anchor()
     };
     // The server cancels a settled turn's questions. An attached run only
-    // clears the questions attributed to its own submission; a foreign
-    // question keeps its place and its card (Exh-b81t).
-    if (!preserveQuestions) {
-      if (run.submissionId) {
-        for (const [id, info] of [...pendingQuestions]) {
-          if (info.submissionId && info.submissionId !== run.submissionId) continue;
-          pendingQuestions.delete(id);
-          stopQuestionPoll(id);
-        }
-      } else {
-        for (const [id, info] of [...pendingQuestions]) {
-          if (info.submissionId) continue;
-          pendingQuestions.delete(id);
-          stopQuestionPoll(id);
-        }
+    // clears the questions attributed to its own submission; an ordinary run
+    // only clears unowned questions, so foreign questions keep their cards and
+    // missing ownership is never assumed to be this run's (Exh-b81t).
+    if (run.submissionId) {
+      for (const [id, info] of [...pendingQuestions]) {
+        if (info.submissionId !== run.submissionId) continue;
+        pendingQuestions.delete(id);
+        stopQuestionPoll(id);
+      }
+    } else {
+      for (const [id, info] of [...pendingQuestions]) {
+        if (info.submissionId) continue;
+        pendingQuestions.delete(id);
+        stopQuestionPoll(id);
       }
     }
     // Only a settle this page can prove was its own, clean turn may advance the
@@ -1547,7 +1576,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (slot && !slot.held && (outcome !== 'done' || !complete)) {
       fillSlot(slot, { held: true, reason: heldReason(outcome, complete) });
     }
-    if ((preserveQuestions || run.submissionId) && pendingQuestions.size) setPhase('asking');
+    if (run.submissionId && pendingQuestions.size) setPhase('asking');
     else setPhase('idle');
     publishRun();
     Promise.resolve()
@@ -2018,10 +2047,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     droppingSession = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
-    // A process lost while an interaction is unresolved keeps its question
-    // and draft for review instead of erasing them with the process.
-    if (!unknown) clearQuestions();
-    else for (const id of pendingQuestions.keys()) stopQuestionPoll(id);
+    // Keep any unresolved question card in the conversation for review, but
+    // retire its live blocking state with the process that asked it.
+    clearQuestions();
     if (accepted && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
     const run = admitted;
     if (run) {
@@ -2037,7 +2065,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         run.complete = false;
         run.outcome ||= 'unknown';
       }
-      finishRun(run, { preserveQuestions: unknown });
+      finishRun(run);
     }
     if (accepted) refreshExternalChange();
     if (unknown && uncertainNoticedId !== submissionId) transcript.addNotice(UNCERTAIN_STATUS);
@@ -2053,7 +2081,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
     if (reason) transcript.addNotice(reason);
-    setPhase(unknown && pendingQuestions.size ? 'asking' : 'idle');
+    setPhase('idle');
     publishRun();
   }
 
@@ -2092,7 +2120,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!sessionId) return;
     const echoAttachments = ev?.type === 'jigsmith_attachments' ? ev : userEchoAttachmentState(ev);
     if (echoAttachments) reportAttachments(echoAttachments);
-    if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId) {
+    if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId
+        && submissionAcceptanceEvent(ev)) {
       admitted.submissionPositive = true;
       admitted.submissionSeen = true;
     }
@@ -2104,6 +2133,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (observing) keepQuestionsLast();
     bookkeep(ev, observing && sequence > 0 && sequence <= observedThrough);
     if (admitted && !admitted.finished) admitted.anchor = transcript.anchor() || admitted.anchor;
+  }
+
+  // Acceptance evidence is the accepted echo and the events the server stamps
+  // only after admitting the prompt. An attributed reference failure is an
+  // error report, not an admission.
+  function submissionAcceptanceEvent(ev) {
+    if (!ev || typeof ev !== 'object') return false;
+    if (ev.type === 'message_end') return ev.message?.role === 'user';
+    return SUBMISSION_ACCEPTANCE_EVENTS.has(ev.type);
   }
 
   // Only events the server stamped with this run's submission id belong to an
@@ -2353,7 +2391,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const submissionId = typeof ev.submission_id === 'string' && ev.submission_id ? ev.submission_id : null;
     pendingQuestions.set(requestId, { kind: ev.kind || 'questions', submissionId });
-    const foreign = Boolean(submissionId && admitted && submissionId !== admitted.submissionId);
+    const foreign = Boolean(admitted && (admitted.submissionId
+      ? submissionId !== admitted.submissionId : submissionId));
     if ((admitted || observing) && !foreign) setPhase('asking');
     publishRun();
     watchQuestionMount(requestId);
@@ -2363,7 +2402,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!admitted) return pendingQuestions.size > 0;
     for (const info of pendingQuestions.values()) {
       if (admitted.submissionId) {
-        if (!info.submissionId || info.submissionId === admitted.submissionId) return true;
+        if (info.submissionId === admitted.submissionId) return true;
       } else if (!info.submissionId) {
         return true;
       }
