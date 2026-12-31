@@ -252,35 +252,36 @@ function showBuildRecovery(id) {
 
 agentPanel?.addEventListener('submit', startBuild);
 
-// One in-memory draft per choice. Moving between examples or back to the
-// person's own idea must never discard edits or send an AI request.
+// Keep each template's edits in this tab. The empty key holds the draft
+// from before a template was selected.
 function initializeStarters() {
   const choices = [...document.querySelectorAll('[data-starter]')];
   if (!choices.length) return;
   const title = document.getElementById(agentPanel ? 'agent-title' : 'template-title');
   const description = document.getElementById('agent-description');
-  const ownIdea = choices.find(button => button.dataset.starter === '');
   const drafts = new Map();
   let active = '';
 
   function choose(button) {
     if (buildPending || ingestPending || createdArtifactId) return;
     const { starter, title: name, brief } = button.dataset;
-    if (starter === active) return;
+    const deselect = starter === active;
+    if (deselect && !description) return; // Ready-made artifacts require a template.
     clearFeedback();
     drafts.set(active, { title: title.value, description: description?.value });
-    const draft = drafts.get(starter);
-    title.value = draft?.title ?? name;
-    if (description) {
-      description.value = draft?.description ?? brief;
-      ownIdea.hidden = !starter;
-      if (!starter) description.focus();
+    active = deselect ? '' : starter;
+    const draft = drafts.get(active);
+    if (deselect) {
+      // Undo only what this template filled in. Leave edited fields alone.
+      if (description.value === brief) description.value = draft.description;
+      if (title.value === name) title.value = draft.title;
     } else {
-      document.getElementById('template-summary').textContent = brief;
+      title.value = draft?.title ?? name;
+      if (description) description.value = draft?.description ?? brief;
+      else document.getElementById('template-summary').textContent = brief;
     }
-    active = starter;
     for (const option of choices) {
-      if (option !== ownIdea) option.setAttribute('aria-pressed', String(option === button));
+      option.setAttribute('aria-pressed', String(option.dataset.starter === active));
     }
   }
 

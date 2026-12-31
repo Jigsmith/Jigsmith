@@ -6,7 +6,7 @@
 .starter:is(:hover,:focus-visible){z-index:2}
 .starter:is(:hover,:focus-visible) .starter-face{border-color:var(--color-accent);box-shadow:var(--shadow-panel)}
 .starter:focus-visible{outline:none}
-.starter:focus-visible .starter-face,.own-idea:focus-visible{outline:2px solid var(--color-ink);outline-offset:3px}
+.starter:focus-visible .starter-face{outline:2px solid var(--color-ink);outline-offset:3px}
 .starter[aria-pressed=true] .starter-face{border-color:var(--color-accent);box-shadow:inset 0 0 0 1px var(--color-accent),var(--shadow-card-hover);background:var(--color-accent-tint);color:var(--color-accent-tint-ink);rotate:0deg}
 
 /* The same illustrations are printed on the welcome cards and their smaller

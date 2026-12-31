@@ -4,7 +4,10 @@ for (const [key, title] of [['checklist', 'Checklist'], ['timer', 'Focus timer']
   test(`create and use the ${title} template without AI`, async ({ page, api, artifacts }) => {
     await page.setViewportSize({ width: 320, height: 740 });
     await page.goto('/new?template=' + key);
-    await expect(page.getByRole('button', { name: title, pressed: true })).toBeVisible();
+    // A ready-made artifact always needs a source, even on a second tap.
+    const selected = page.getByRole('button', { name: title, pressed: true });
+    await selected.click();
+    await expect(selected).toBeVisible();
     await expect(page.locator('#template-title')).toHaveValue(title);
     const name = key === 'timer' ? 'Writing <today> & $&' : title;
     if (name !== title) await page.locator('#template-title').fill(name);

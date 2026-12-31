@@ -3343,10 +3343,6 @@
     "message": "Use a ready-made artifact without AI.",
     "description": "Explanation for the template creation method."
   },
-  "templates.starters.own": {
-    "message": "My own idea",
-    "description": "Button to return to the custom description draft after choosing a template."
-  },
   "templates.starters.pause": {
     "message": "Pause",
     "description": "Button to pause the focus timer."

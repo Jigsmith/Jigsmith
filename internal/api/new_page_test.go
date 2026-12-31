@@ -162,6 +162,7 @@ func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
 	r.cfg.Agent = &agent.Manager{}
 	page = getPage(t, r, "/new")
 	assert.Contains(t, page, `id="agent-panel"`)
+	assert.Equal(t, 3, strings.Count(page, `data-starter="`))
 	assert.NotContains(t, page, `data-source=`)
 }
 

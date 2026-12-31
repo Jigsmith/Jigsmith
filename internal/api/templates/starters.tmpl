@@ -16,10 +16,7 @@
 
 {{define "starterPicker"}}
 <div class="starter-picker">
-  <div class="starter-heading">
-    <h3 class="ingest-label">{{msg "templates.starters.label"}}</h3>
-    {{if not .AgentUnavailable}}<button type="button" class="own-idea" data-starter="" hidden>{{msg "templates.starters.own"}}</button>{{end}}
-  </div>
+  <h3 class="ingest-label">{{msg "templates.starters.label"}}</h3>
   <div class="starters">
     {{range .Starters}}
     <button type="button" class="starter" data-starter="{{.Key}}" data-title="{{.Title}}" aria-pressed="false"
