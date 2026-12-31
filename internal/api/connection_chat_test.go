@@ -174,6 +174,7 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 			run(chromedp.Click(chromedp.CSS(".connection-grant summary")), chromedp.Click(chromedp.CSS(`[data-action="connections#ungrant"]`)))
 		}
 		wait(`!document.querySelector('.connection-grant') && !!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
+		run(chromedp.Evaluate[chromedp.Void](`sessionStorage.clear()`)) // the tab keeps the unsent draft
 		require.NoError(t, ro.cfg.Store.DeleteOriginDecision(ctx, 1, id, "https://api.linear.app"))
 	}
 

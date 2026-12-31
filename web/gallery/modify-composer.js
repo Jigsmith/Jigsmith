@@ -614,6 +614,8 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
 
   function restoreDraft(incoming) {
     if (!incoming || typeof incoming !== 'object') return false;
+    // After a reload the page may have kept the same words itself (unsent.js).
+    if (incoming.text && incoming.text === request?.value && !incoming.marks?.length && !incoming.connectionId) return true;
     // Never overwrite a draft the person is writing; restoring is for a draft
     // this composer itself lost (a held request, a failure, a surface swap).
     if (!draftIsEmpty() && incoming.id !== draftId) return false;

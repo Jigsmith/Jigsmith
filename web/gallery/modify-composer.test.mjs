@@ -712,8 +712,9 @@ test("restoreDraft restores the words but never overwrites an unrelated draft", 
   await f.cue("Something I am writing now");
   assert.equal(f.composer.restoreDraft({ ...held, id: "draft-10", text: "Older held text" }), false);
   assert.equal(f.request.value, "Something I am writing now");
-  // The same draft may be restored over itself.
+  // The same draft may be restored over itself, and so may the same words.
   assert.equal(f.composer.restoreDraft({ ...held, id: "draft-9" }), true);
+  assert.equal(f.composer.restoreDraft({ text: "Rename the heading", marks: [] }), true);
 });
 
 // ----------------------------------------------------------------- dictation

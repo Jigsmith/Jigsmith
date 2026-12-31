@@ -56,6 +56,9 @@
 @media (max-height:700px){
   .mobile-authorization .login-content{align-items:flex-start;padding-block:var(--space-6)}
   .mobile-authorization .login{padding-block:var(--space-6)}
+  /* The terms scroll behind the decisions, and end above the toolbar. */
+  .mobile-authorization .login-form{position:sticky;bottom:76px;flex-direction:row;padding-block:var(--space-4);background:var(--color-panel);box-shadow:0 76px 0 var(--color-panel)}
+  .mobile-authorization .login-submit{flex:1;margin-top:0}
 }
 
 /* A public link opened after sign-in lapsed (mct-r8if) shares the card too. */
