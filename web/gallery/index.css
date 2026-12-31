@@ -111,8 +111,7 @@ main{padding:var(--page-top) var(--page-gutter)}
 .empty a:hover{color:var(--color-link-hover)}
 
 .gallery-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:56px 20px;background:var(--color-panel);border:1px dashed var(--color-card-border);border-radius:var(--radius-lg)}
-/* The welcome illustration is a hand of playable examples. The front card
- * covers just the edges of its neighbours, leaving all three titles clear. */
+/* Fan out the template buttons, leaving every title clear of the front card. */
 .gallery-empty.gallery-welcome{padding:clamp(48px,10vh,108px) 0 36px;background:none;border:0}
 .gallery-welcome h2.empty{font:600 1.375rem/1.35 var(--font-display);color:var(--color-ink);text-wrap:balance}
 .gallery-welcome .btn{gap:8px;max-width:100%;overflow-wrap:anywhere}

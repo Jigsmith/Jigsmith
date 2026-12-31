@@ -306,6 +306,11 @@ func TestArtifactStartersBrowser(t *testing.T) {
 			b.wait(`location.search === '?template=timer' && document.querySelector('#agent-title')?.value === 'Focus timer'`)
 			b.run(chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise))
 			b.capture("timer", width)
+			if width == 320 {
+				b.eval(`document.documentElement.style.fontSize = '200%'`)
+				b.check(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.route b')].every(label => label.getBoundingClientRect().height <= parseFloat(getComputedStyle(label).lineHeight) + 1)`)
+				b.eval(`document.documentElement.style.fontSize = ''`)
+			}
 			b.eval(`window.titleField = document.querySelector('#agent-title'); window.brief = document.querySelector('#agent-description')`)
 			b.check(`brief.value.includes('25 minutes') && document.querySelector('[data-starter=timer]').ariaPressed === 'true'`)
 			b.eval(`titleField.value = 'Writing'; brief.value = 'Give me 40 minutes'`)

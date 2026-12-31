@@ -36,7 +36,7 @@
   .starter:is(:hover,:focus-visible) .starter-bars span:nth-child(2){height:100%}
 }
 /* Make room for enlarged labels by laying the cards out as a list. */
-@container (width < 16rem){
+@container (width < 15rem){
   .starters .starter{grid-column:1/-1}
   .starters .starter .starter-face{--tilt:0deg;--deal:0;flex-direction:row;justify-content:start;gap:12px;margin:0;min-height:44px;padding:8px 12px;text-align:left}
   .starters .starter .starter-art{font-size:9px}

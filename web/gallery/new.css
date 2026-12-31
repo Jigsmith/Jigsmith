@@ -7,7 +7,7 @@
  * to its own page (av-qo0j); the library sheet keeps search, grid and tags. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
-main{padding:var(--page-top) var(--page-gutter);max-width:880px;margin:0 auto}
+main{container-type:inline-size;padding:var(--page-top) var(--page-gutter);max-width:880px;margin:0 auto}
 
 .lede h2{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em}
 
@@ -23,9 +23,9 @@ main{padding:var(--page-top) var(--page-gutter);max-width:880px;margin:0 auto}
 .route b{font-size:.9375rem;font-weight:600}
 .route-note{text-wrap:balance;font-size:.8125rem;line-height:1.45;color:var(--color-muted)}
 .starter-picker{margin:0 auto 24px;max-width:436px}
-.starter-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:-12px 0 8px;overflow-wrap:anywhere}
+.starter-heading{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:-12px 0 8px;overflow-wrap:anywhere}
 .starter-heading .ingest-label{margin:0}
-.starter-heading:not(:has(.own-idea:not([hidden]))){justify-content:center}
+.starter-heading:has(.own-idea:not([hidden])){justify-content:space-between}
 .own-idea{min-height:44px;border:0;background:none;color:var(--color-link);font:500 .875rem var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .starter-picker .starters{gap:clamp(8px,2vw,18px)}
 .starter-picker .starter:first-child{--tilt:-5deg}
@@ -130,6 +130,14 @@ a.btn{text-decoration:none}
   .lede p,.route b{font-size:var(--text-primary);line-height:1.5}
   .route-note,.ingest-label,.snapshot-row,#status,#agent-status,#scan-result{font-size:var(--text-secondary);line-height:1.5}
   .lede,.route,.ingest-label,#status,#agent-status,#scan-result{overflow-wrap:anywhere;min-width:0}
+}
+
+/* At larger text sizes, leave enough room for a whole method name. */
+@container (width < 16rem){
+  .routes{grid-template-columns:1fr 1fr;margin-bottom:8px}
+  .route{border-radius:var(--radius-lg)}
+  .route:first-child{grid-column:1/-1}
+  .starter-heading{flex-direction:column;text-align:center;gap:0;margin-top:0}
 }
 
 .snapshot-row small{display:block;margin-top:4px}
