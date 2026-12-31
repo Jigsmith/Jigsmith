@@ -1382,7 +1382,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (entry.privacyMismatch) {
       return { kind: 'held', message: msg("modify.session.privacyChangeHeldThisMessage"), review: true };
     }
-    if (sessionId && staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
+    if (sessionId && staleSelection(entry)) {
+      return { kind: 'held', message: HELD_STATUS, review: true, selectionReview: true };
+    }
     if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
     const run = beginRun(entry, null);
     setPhase('sending');
@@ -1465,7 +1467,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       setPhase('idle');
       holdQueuedSlot(HELD_STATUS);
       publishRun();
-      return { kind: 'held', message: HELD_STATUS, review: true };
+      return { kind: 'held', message: HELD_STATUS, review: true, selectionReview: true };
     }
     if (privacyIntentMismatch(entry)) {
       const message = msg("modify.session.privacyChangeHeldThisMessage");
@@ -3229,7 +3231,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (entry.privacyMismatch) {
         return { kind: 'held', message: msg("modify.session.privacyChangeHeldThisMessage"), review: true };
       }
-      if (staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
+      if (staleSelection(entry)) {
+        return { kind: 'held', message: HELD_STATUS, review: true, selectionReview: true };
+      }
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }

@@ -15,6 +15,7 @@ import { connectModifyPrivacy } from './modify-privacy.js';
 import { diagnosticsTime } from './modify-diagnostics.js';
 
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
+const composerPath = fileURLToPath(new URL('./modify-composer.js', import.meta.url));
 
 const json = (status, body = {}, headers = {}) => {
   const values = Object.fromEntries(Object.entries(headers)
@@ -218,7 +219,10 @@ async function harness(options = {}) {
     privacy: options.privacy,
     readDiagnostics: options.readDiagnostics,
     onQuestionReady: question => ready.push(question),
-    onAdmitted: draft => admitted.push(draft),
+    onAdmitted: (draft, meta) => {
+      admitted.push(draft);
+      options.onAdmitted?.(draft, meta);
+    },
     onAttachments: state => {
       attachmentStates.push(state);
       options.onAttachments?.(state);
@@ -266,6 +270,24 @@ async function harness(options = {}) {
 
 function draft(text, marks = []) {
   return { id: 'draft-1', text, marks, frameGeneration: 1, frameVersionSeq: 7 };
+}
+
+async function attachComposer(h) {
+  const { connectModifyComposer } = await h.page.loadModule(composerPath);
+  h.page.byId('modify-mode').dataset.attachmentsEnabled = 'true';
+  let state = { generation: 1, versionSeq: 7, resolving: false, marks: [] };
+  const marks = {
+    getState: () => state,
+    hold() {}, release() {}, highlight() {}, remove(id) {
+      state = { ...state, marks: state.marks.filter(mark => mark.id !== id) };
+    }
+  };
+  const composer = connectModifyComposer({
+    root: h.page.byId('modify-mode'), marks,
+    submit: draft => h.session.submit(draft)
+  });
+  composer.setAttachments(h.attachmentStates.at(-1) || { attachments: [], revision: 0 });
+  return composer;
 }
 
 function attachedDraft(text, attachments = [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }]) {
@@ -6888,5 +6910,130 @@ for (const wait of ['prompt', 'ticket']) {
         });
       }
     }
+  }
+}
+
+
+// --- R20 lifecycle regressions (Exh-b81t): user edits vs active updates -------
+
+for (const change of ['replacement', 'clear']) {
+  for (const delivery of ['delayed-http', 'terminal-ticket']) {
+    test(`a late accepted saved follow-up clears after a foreign ${change} (${delivery})`, async () => {
+      const promptGate = deferred();
+      const saved = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+      const replacement = { id: 'saved-2', name: 'other.csv', mime_type: 'text/csv', size: 8 };
+      let composer;
+      const h = await harness({
+        onAttachments: state => composer?.setAttachments?.(state),
+        responses: {
+          create: () => json(201, {
+            id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+            attachments: [saved], attachment_revision: 1
+          }),
+          prompt: () => delivery === 'delayed-http'
+            ? promptGate.promise : Promise.reject(new Error('network down')),
+          ticket: call => {
+            const query = new URLSearchParams(call.query);
+            if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+            return json(201, {
+              sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+              attachments: change === 'replacement' ? [replacement] : [],
+              attachment_revision: 2,
+              submission: { id: query.get('submission_id'), status: 'done', sequence: 0 }
+            });
+          }
+        }
+      });
+      assert.equal(await h.session.prepare(), true);
+      composer = await attachComposer(h);
+      h.page.byId('modify-request').value = 'Follow up';
+      const sending = composer.sendDraft();
+      await h.settle();
+      const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+      if (delivery === 'delayed-http') {
+        h.emit({ type: 'message_end', message: { role: 'user', content: 'Follow up', timestamp: 1 }, submission_id: id });
+        h.emit({ type: 'agent_settled', submission_id: id });
+        h.emit({ type: 'jigsmith_attachments',
+          attachments: change === 'replacement' ? [replacement] : [], attachment_revision: 2 });
+        promptGate.resolve(acceptedSubmission());
+      }
+      assert.equal((await sending).kind, 'accepted');
+      await h.settle();
+      assert.equal(h.page.byId('modify-request').value, '', 'the accepted words clear once');
+      assert.equal(await composer.sendDraft().then(result => result.kind), 'skipped');
+      assert.equal(h.api.prompts().length, 1, 'no duplicate prompt is offered');
+      composer.dispose();
+      h.dispose();
+    });
+  }
+}
+
+for (const [name, active, prepare] of [
+  ['ordinary', null, composer => composer.restoreDraft({
+    id: 'ordinary-draft', text: 'Retry ordinary', marks: []
+  })],
+  ['local', null, composer => composer.restoreDraft({
+    id: 'local-draft', text: 'Retry local', marks: [],
+    attachments: [{ file: new File(['hello'], 'local.txt', { type: 'text/plain' }),
+      name: 'local.txt', mime_type: 'text/plain', size: 5 }],
+    attachmentRevision: 0
+  })],
+  ['saved inherited', { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 },
+    composer => composer.restoreDraft({
+      id: 'saved-draft', text: 'Retry saved', marks: []
+    })],
+  ['explicit clear', { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 },
+    composer => composer.restoreDraft({
+      id: 'clear-draft', text: 'Retry clear', marks: [], attachments: [], attachmentRevision: 1
+    })]
+]) {
+  for (const change of ['replacement', 'clear']) {
+    test(`${name} uncertain upload retry through the composer keeps its id and wire after foreign ${change}`, async () => {
+      const replacement = { id: 'saved-2', name: 'other.csv', mime_type: 'text/csv', size: 8 };
+      let promptCalls = 0;
+      let composer;
+      const h = await harness({
+        onAttachments: state => composer?.setAttachments?.(state),
+        responses: {
+          create: () => json(201, {
+            id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+            attachments: active ? [active] : [], attachment_revision: active ? 1 : 0
+          }),
+          prompt: () => {
+            promptCalls++;
+            return promptCalls === 1 ? Promise.reject(new Error('network down')) : acceptedSubmission();
+          },
+          ticket: call => {
+            const query = new URLSearchParams(call.query);
+            if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+            return json(201, {
+              sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+              attachments: change === 'replacement' ? [replacement] : [],
+              attachment_revision: active ? 2 : 1,
+              submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+            });
+          }
+        }
+      });
+      assert.equal(await h.session.prepare(), true);
+      composer = await attachComposer(h);
+      assert.equal(prepare(composer), true);
+      const first = await composer.sendDraft();
+      assert.equal(first.kind, 'held');
+      const firstCall = h.api.prompts()[0];
+      const firstId = firstCall.headers['X-Jigsmith-Submission-ID'];
+      const firstWire = firstCall.body?.get?.('request') ?? firstCall.body;
+      const retry = await composer.sendDraft();
+      assert.equal(retry.kind, 'accepted');
+      assert.equal(h.api.prompts().length, 2);
+      const secondCall = h.api.prompts()[1];
+      assert.equal(secondCall.headers['X-Jigsmith-Submission-ID'], firstId,
+        'the unchanged retry keeps its submission id');
+      assert.equal(secondCall.body?.get?.('request') ?? secondCall.body, firstWire,
+        'the unchanged retry keeps its frozen wire or ordinary body');
+      if (name === 'ordinary') assert.equal(typeof secondCall.body, 'string');
+      composer.dispose();
+      h.dispose();
+    });
   }
 }
