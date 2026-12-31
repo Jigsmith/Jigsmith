@@ -2,7 +2,7 @@
   <h3 class="question-heading">{{msg "templates.agentTheme.heading"}}</h3>
   {{if .Pending}}
     {{if .DeliveryPending}}
-      {{if .Theme.Look}}{{template "agentThemeChosen" .Theme.Look}}{{else}}{{template "agentThemeChosen" .CurrentTheme}}{{end}}
+      {{template "agentThemeChosen" .Theme.Look}}
       <p class="question-help">{{msg "templates.agentTheme.deliveryPending"}}</p>
       <form data-controller="agent-theme" data-action="submit->agent-theme#resume">
         <div class="question-actions"><button type="submit" class="btn">{{msg "templates.common.continue"}}</button></div>
@@ -10,12 +10,17 @@
       </form>
     {{else}}
       <p class="question-help">{{msg "templates.agentTheme.help"}}</p>
+      {{if not .ThemeCard.SupportsThemes}}<p class="question-help">{{msg "templates.agentTheme.noThemeSupport"}}</p>{{end}}
       <form data-controller="agent-theme" data-action="submit->agent-theme#choose">
-        <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
+        <div class="appearance-strip artifact-theme-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
           <div class="appearance-choices" role="radiogroup" aria-label="{{msg "templates.agentTheme.themeLabel"}}">
+            <label class="appearance-choice library-choice">
+              <input type="radio" name="theme" value="library" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name-{{.ID}}"{{if eq .ThemeCard.Look "library"}} checked{{end}}>
+              {{template "librarySwatch" (librarySwatchView (printf "library-theme-name-%s" .ID) .ThemeCard.LibraryLook)}}
+            </label>
             {{range themeChoices}}
             <label class="appearance-choice">
-              <input type="radio" name="theme" value="{{.ID}}" aria-label="{{.Name}}" data-chrome-light="{{.Chrome.Light}}" data-chrome-dark="{{.Chrome.Dark}}"{{if eq .ID $.CurrentTheme}} checked{{end}}>
+              <input type="radio" name="theme" value="{{.ID}}" aria-label="{{.Name}}"{{if eq .ID $.ThemeCard.Look}} checked{{end}}>
               {{template "themeSwatch" .}}
             </label>
             {{end}}
@@ -33,7 +38,7 @@
   {{end}}
 {{end}}
 
-{{define "agentThemeChosen"}}<p class="question-completed" role="status"><i class="ph ph-check-circle" aria-hidden="true"></i> {{if eq . "folio"}}{{msg "templates.agentTheme.setFolio"}}{{else if eq . "studio"}}{{msg "templates.agentTheme.setStudio"}}{{else if eq . "grove"}}{{msg "templates.agentTheme.setGrove"}}{{else if eq . "tide"}}{{msg "templates.agentTheme.setTide"}}{{else if eq . "kiln"}}{{msg "templates.agentTheme.setKiln"}}{{else if eq . "iris"}}{{msg "templates.agentTheme.setIris"}}{{else if eq . "nightshade"}}{{msg "templates.agentTheme.setNightshade"}}{{else}}{{msg "templates.agentTheme.saved"}}{{end}}</p>{{end}}
+{{define "agentThemeChosen"}}<p class="question-completed" role="status"><i class="ph ph-check-circle" aria-hidden="true"></i> {{if eq . "library"}}{{msg "templates.agentTheme.setLibrary"}}{{else if eq . "folio"}}{{msg "templates.agentTheme.setFolio"}}{{else if eq . "studio"}}{{msg "templates.agentTheme.setStudio"}}{{else if eq . "grove"}}{{msg "templates.agentTheme.setGrove"}}{{else if eq . "tide"}}{{msg "templates.agentTheme.setTide"}}{{else if eq . "kiln"}}{{msg "templates.agentTheme.setKiln"}}{{else if eq . "iris"}}{{msg "templates.agentTheme.setIris"}}{{else if eq . "nightshade"}}{{msg "templates.agentTheme.setNightshade"}}{{else}}{{msg "templates.agentTheme.saved"}}{{end}}</p>{{end}}
 
 {{define "agentThemeSummary"}}{{if .Cancelled}}<p class="question-skipped" role="status">{{if .Expired}}{{msg "templates.agentTheme.closed"}}{{else}}{{msg "templates.agentTheme.unchanged"}}{{end}}</p>{{else if .Look}}{{template "agentThemeChosen" .Look}}{{else}}<p class="question-skipped" role="status">{{msg "templates.agentTheme.closed"}}</p>{{end}}{{end}}
 

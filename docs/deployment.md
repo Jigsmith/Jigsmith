@@ -88,10 +88,10 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `OIDC_ISSUER` | *(unset)* | Identity provider to delegate login to. Unset = no OIDC |
 | `OIDC_CLIENT_ID` | *(unset)* | Client id registered at that provider — required when `OIDC_ISSUER` is set |
 | `OIDC_CLIENT_SECRET` | *(unset)* | Client secret, if your provider issues one |
-| `PUBLIC_MODE_ENABLED` | `false` | Publishes this instance's library for reading without a credential. Accepts `true`/`1`/`yes`/`on`; anything unrecognized is read as off |
+| `PUBLIC_MODE_ENABLED` | `false` | Publishes this instance's gallery for reading without a credential. Accepts `true`/`1`/`yes`/`on`; anything unrecognized is read as off |
 | `PUBLIC_INSTANCE_NAME` | *(unset)* | What this instance calls itself |
 | `PUBLIC_INSTANCE_DESCRIPTION` | *(unset)* | One line about it |
-| `PUBLIC_OWNER_ID` | `1` | Whose library the instance publishes — every artifact query filters on an owner, so a public instance has to name one. `1` is the owner a single-user library is already filed under |
+| `PUBLIC_OWNER_ID` | `1` | Whose gallery the instance publishes — every artifact query filters on an owner, so a public instance has to name one. `1` is the owner a single-user gallery is already filed under |
 | `EMBED_ORIGINS` | *(unset)* | Restricts who may put a **share** in an iframe to `APP_ORIGIN` plus these. Origins separated by commas or spaces; an entry that is not an origin is a startup failure rather than a silent drop. Unset = any site may frame a share, which is what a public link is for; `/a/:id` and `/w/:id` are framed by your gallery alone either way |
 | `SHARE_ATTRIBUTION_ENABLED` | `false` | Opt-in top bar on anonymous `/s/:shareID` artifact pages. Fail-closed boolean (`true/1/yes/on` enable; unset, false or invalid values disable). Owners override per artifact with `share_attribution`: `inherit`, `show`, `hide` in the share panel or PATCH API. |
 | `CHROMIUM_CDP_URL` | *(unset)* | DevTools endpoint of a headless Chromium (`ws://chrome:9222`, or `https://`/`wss://` behind a TLS proxy) that server features share. Today it draws each share link's preview image from its widget. Unset = no browser, and every link preview shows the Jigsmith logo card. A value that is not a `ws(s)://` or `http(s)://` URL is a startup failure (below) |
@@ -112,7 +112,7 @@ instance that has not opted in does not name itself to a stranger.
 
 **What turning it on actually opens.** Exactly two reads, to a request carrying
 no credential at all: `GET /api/artifacts` and `GET /api/artifacts/:id`, scoped
-to `PUBLIC_OWNER_ID`'s library. Nothing else changes. Every mutating method
+to `PUBLIC_OWNER_ID`'s gallery. Nothing else changes. Every mutating method
 still requires the token or a session — a visitor cannot create, edit, or delete
 anything — and so does every other read, including artifact state, agent
 transcripts, tags, collections, shares, and the agent's provider key.
@@ -122,8 +122,8 @@ by an unauthenticated visitor renders with **no state inlined and no state
 saved** — it boots empty, and anything it stores lives only until they close the
 tab. A tool of yours that tracks runs shows a stranger an empty tracker, not
 your runs, and its gallery tile shows its empty state. This is the conservative
-default, not a per-artifact choice: publishing a library is one environment
-variable, and it should not also publish everything the library's tools hold.
+default, not a per-artifact choice: publishing a gallery is one environment
+variable, and it should not also publish everything the gallery's tools hold.
 If you *want* a link that carries your data with it, that is what a share
 (`/s/:id`) is — a decision you make one artifact at a time, and it still renders
 as you see it.
@@ -220,8 +220,8 @@ none of them leaves the instance as it has always been: no login, no gate,
 `AUTH_TOKEN` and a single owner.
 
 Proxy auth ([§3.1](#31-authenticate-at-your-proxy)) secures a **single-user**
-library — it is one door in front of one owner. The other two each give you as
-many people with separate libraries as you like: accounts Jigsmith issues itself
+gallery — it is one door in front of one owner. The other two each give you as
+many people with separate galleries as you like: accounts Jigsmith issues itself
 ([§3.2](#32-log-in-with-a-username-and-password)) or identities from your
 provider ([§3.3](#33-delegate-login-to-an-oidc-provider)). Read
 [§3.4](#34-running-it-for-more-than-one-person) before you offer anyone an
@@ -235,7 +235,7 @@ the same proxy is a perfectly good place to put authentication: Authelia,
 Tailscale (or `tailscale serve`), oauth2-proxy, or plain HTTP basic auth all
 work, because they gate the request before it ever reaches the app. Nothing
 needs configuring in Jigsmith for this — leave `OIDC_ISSUER` unset and the
-instance stays a single-user library behind whatever door you put on it.
+instance stays a single-user gallery behind whatever door you put on it.
 
 Gate the **app origin**. The render origin serves artifacts and share links,
 which are meant to be openable by people who have no account. With no login in
@@ -271,11 +271,11 @@ password: changeme
 > **This also happens when you upgrade an instance that never had a login.**
 > "No other way in" means no `OIDC_ISSUER`, no `LOGIN_USERNAME` pair, and no
 > account in the database — which is exactly the state of every single-user
-> library from before this feature existed. So the first boot on the new image
+> gallery from before this feature existed. So the first boot on the new image
 > seeds `admin` / `changeme` and starts sending your gallery pages to
 > `/auth/login`, where they were previously open. Nothing is lost: the seeded
-> account is user 1, the id your library is already filed under, so it *is*
-> your library and your artifacts, state and shares are all still there.
+> account is user 1, the id your gallery is already filed under, so it *is*
+> your gallery and your artifacts, state and shares are all still there.
 > Two things to know before you upgrade:
 >
 > - **Change the password in the same sitting.** Your instance is reachable now,
@@ -330,8 +330,8 @@ there until you sign in, and `/auth/logout` revokes the session server-side.
 
 **The first account on an instance is its admin.** That is the same rule as
 §3.4's callout below, seen from the other side: user ids start at 1, which is
-the id everything in an existing single-user library is already filed under, so
-the first account adopts that library. Create yours first. The admin flag is
+the id everything in an existing single-user gallery is already filed under, so
+the first account adopts that gallery. Create yours first. The admin flag is
 what the **Accounts** screen checks (§3.5), so the first account is the one that
 can create the rest.
 
@@ -363,7 +363,7 @@ Single-quote the hash: it contains `$`, which your shell will otherwise eat.
   `LOGIN_PASSWORD_HASH` is an *additional* password accepted for it. On an empty
   instance that creates the account (and by the rule above, makes it the admin).
   On a populated one it lets you into the existing account of that name — your
-  own library, not a separate rescue account. The stored password keeps working
+  own gallery, not a separate rescue account. The stored password keeps working
   alongside it, so you can log in, run `user passwd`, and be back to normal
   without another restart.
 - **It stays live for as long as it is set** — it does not stop working once
@@ -447,7 +447,7 @@ browser sessions and scoped agent credentials authenticate private API requests.
 
 The project uses Clerk's Go SDK and the JavaScript SDK, without introducing a
 frontend bundler. `/auth/login` and `/auth/signup` mount Clerk's account controls;
-the library header adds the signed-in user menu. Clerk's scripts load from the
+the gallery header adds the signed-in user menu. Clerk's scripts load from the
 application's Frontend API domain only in hosted mode. Self-hosters do not load
 Clerk scripts or contact Clerk.
 
@@ -470,7 +470,7 @@ domain. Production configuration remains a separate deployment step.
 Clerk verifies browser sessions and refreshes its short-lived `__session` cookie.
 The backend validates signatures, expiry, issuer, authorized party, and session
 status, then maps `clerk:<user-id>` to Jigsmith's local user ID. Emails do not link
-identities. Jigsmith still owns library access, administrator roles, entitlements,
+identities. Jigsmith still owns gallery access, administrator roles, entitlements,
 and disabled-account checks. Local disabling takes effect on the next request;
 Clerk session revocation takes effect within the short-lived JWT/cache window
 (the profile/session cache lasts at most 30 seconds).
@@ -497,15 +497,15 @@ never historical email labels in the local database.
 
 As with the existing identity-provider path, the first local user becomes the
 instance administrator. Complete that first sign-up before opening registration
-to other people. Library deletion removes Jigsmith data, not the Clerk identity;
+to other people. Gallery deletion removes Jigsmith data, not the Clerk identity;
 all provider sessions are revoked before erasure. A durable deletion fence rejects
 sessions created at or before deletion, including after a restart or a subsequent
 fresh login. The fence includes the latest provider session timestamp to tolerate
-clock skew. A fresh login starts an empty library.
+clock skew. A fresh login starts an empty gallery.
 
 Jigsmith disables Clerk self-deletion for each user before admitting them, enforcing
-it through the Backend API so the account panel cannot bypass library cleanup or
-last-admin protection. Use Jigsmith's profile page to erase a library. Hosted admin
+it through the Backend API so the account panel cannot bypass gallery cleanup or
+last-admin protection. Use Jigsmith's profile page to erase a gallery. Hosted admin
 screens cannot create local accounts, reset their passwords, or promote non-Clerk
 identities; admin succession counts only enabled Clerk identities. Operators who
 delete identities directly in the Clerk Dashboard remain responsible for local
@@ -552,23 +552,23 @@ docker compose up
 
 > [!IMPORTANT]
 > A user row is created the first time an identity logs in, and user ids start
-> at 1 — the same id everything in an existing single-user library is already
+> at 1 — the same id everything in an existing single-user gallery is already
 > filed under. So on an instance you are upgrading, **complete the first login
 > yourself** before letting anyone else in: that first identity adopts the
-> existing library, and is also the instance's admin. The same is true of §3.2's
+> existing gallery, and is also the instance's admin. The same is true of §3.2's
 > accounts — the two kinds of user share one table and one id space, and
 > whichever arrives first is first.
 
 When both this and §3.2 are configured, `/auth/login` presents both and either
 lands the same kind of session. They are two identities, so they are two owners:
-sign in the way you intend to keep using before you fill the library.
+sign in the way you intend to keep using before you fill the gallery.
 
 ### 3.4 Running it for more than one person
 
 **Two of the three give you multiple users**, and they are not exclusive — an
 instance can run both at once, and a person who signs in each way is two
 accounts, not one. Proxy auth (§3.1) is the exception: it is one door in front
-of one library.
+of one gallery.
 
 - **§3.2, accounts Jigsmith issues.** You are the user directory. You create
   accounts and reset passwords from the **Accounts** screen (§3.5) or the `user`
@@ -587,9 +587,9 @@ of *either* kind is the instance's admin.
 
 **How people get accounts.** Either an admin creates one (§3.5), or they
 complete their first login at your provider. In both cases a `users` row is
-written and that person's library starts empty.
+written and that person's gallery starts empty.
 
-**What each person gets.** Their own library, isolated in the database rather
+**What each person gets.** Their own gallery, isolated in the database rather
 than in the interface: listing, reading, editing, deleting, artifact state,
 widgets, tags, collections and shares are all scoped to the owner behind the
 session. Another user's artifact id answers exactly as an id that never existed
@@ -600,10 +600,10 @@ people have.
 setting, so read them before offering accounts to anyone:
 
 - **No sharing between accounts.** A share link (§7 of `architecture.md`) is the
-  only path from one library to another, and it is anonymous by design: anyone
+  only path from one gallery to another, and it is anonymous by design: anyone
   holding the link can open it, account or not. There is no "share with this
   user".
-- **No per-user quotas, and no window into anyone else's library.** An admin
+- **No per-user quotas, and no window into anyone else's gallery.** An admin
   administers *accounts* (§3.5) — who exists, who may sign in, who is an admin.
   There is nothing that shows what another person holds, and nothing that limits
   how much of it they hold.
@@ -613,11 +613,11 @@ setting, so read them before offering accounts to anyone:
   else: an admin can disable an account (§3.5), which stops the person signing
   in and signs them out at once, but their artifacts remain in the database
   under their owner id with no way to reassign or delete them from the product.
-  Erasing a departed user's library still means SQL. Plan for that before you
+  Erasing a departed user's gallery still means SQL. Plan for that before you
   depend on it.
 - **Deleting here does not delete the identity.** Jigsmith erases what it holds;
   it has no authority over the identity provider that issued the login. The same
-  person signing in again is a *new* account with an empty library, because
+  person signing in again is a *new* account with an empty gallery, because
   `users.external_id` is unique and the row is created at first login. The
   confirmation on `/profile` says so, and anyone offering accounts to other
   people should know it before they are asked.
@@ -626,7 +626,7 @@ setting, so read them before offering accounts to anyone:
   entirely — no SMTP to configure, no reset links, nothing to verify.
 
 **Upgrading an existing single-user instance.** User ids start at 1, which is
-the id a single-user library is already filed under, so the first account in
+the id a single-user gallery is already filed under, so the first account in
 adopts everything already there: **create your own account first, or complete
 the first login yourself**, before anyone else. Everyone after starts empty.
 (Same caution as §3.3's callout, same reason.)
@@ -683,18 +683,18 @@ docker compose exec app /server user enable partner@example.com
 refuses the last admin for the same reason.
 
 **What is not here.** Managing your own account is `/settings` (`/profile` alias), not this CLI and
-not the admin screen: deleting your account and the library it owns lives there
+not the admin screen: deleting your account and the gallery it owns lives there
 (and only there — nothing lets an admin delete somebody else's). Self-service
 password change and "sign out my other devices" do not exist yet on either
 surface.
 
 Hosted Clerk accounts use one account button. Its Profile and Security controls
 remain Clerk's own; a Settings menu item opens `/settings`, where storage usage
-and deletion of both the Jigsmith library and Clerk sign-in account live.
+and deletion of both the Jigsmith gallery and Clerk sign-in account live.
 The server owns that operation through Clerk's backend
 SDK; direct Clerk self-deletion remains disabled. If Clerk cannot finish removal,
 Jigsmith reports that deletion is pending and retries on startup and every minute.
-The deleted identity cannot reopen its library while that work is pending. This
+The deleted identity cannot reopen its gallery while that work is pending. This
 removes the Clerk account, not an upstream Google, Apple, or other provider account.
 Self-hosted OIDC deletion still leaves the external identity untouched.
 
@@ -708,7 +708,7 @@ The agent is how most artifacts get built and changed, and the Docker image
 ships everything it needs. Nothing to configure for the default: each user
 brings their own provider key, entered in the UI and
 encrypted at rest under `JIGSMITH_SECRET`. That is the right shape for a
-self-hosted library, where the operator is the user and the key is theirs.
+self-hosted gallery, where the operator is the user and the key is theirs.
 
 Set `AGENT_THINKING_LEVEL` for the instance's thinking baseline, for example
 `AGENT_THINKING_LEVEL=high docker compose up -d`. The default is `medium`.
@@ -916,7 +916,7 @@ fly scale count 1 -a "$APP"            # confirm; never raise this
 ```
 
 The first boot creates an `admin` account with a default password and logs a
-warning about it. Change it before you put anything in the library:
+warning about it. Change it before you put anything in the gallery:
 
 ```bash
 fly ssh console -a "$APP" -C "/server user passwd admin"
@@ -959,14 +959,14 @@ secret cannot decrypt anything the old one sealed, which means every stored
 agent provider key is gone with no way to recover it.
 
 Setting it as a Fly secret moves it off the volume, so a rebuilt volume is an
-empty library rather than a broken one. Rotate it and you invalidate stored
+empty gallery rather than a broken one. Rotate it and you invalidate stored
 agent keys, so treat it as permanent once the instance holds anything.
 
 #### One machine, and only one
 
 SQLite in WAL mode is a single writer against a local volume, and a Fly volume
 attaches to one machine. A second machine would get its own volume and its own
-database, so you would have two libraries that never converge, and each would
+database, so you would have two galleries that never converge, and each would
 serve half your requests. Keep `fly scale count 1` and do not add a second
 volume.
 
@@ -987,7 +987,7 @@ and none of the files.
 
 #### Upgrading from Exhibit
 
-Jigsmith was called Exhibit. An existing deployment, its library and its saved
+Jigsmith was called Exhibit. An existing deployment, its gallery and its saved
 artifacts keep working after the upgrade without edits. New names win when
 both are present.
 
@@ -1006,7 +1006,7 @@ Four things need care:
   the saved connections and agent keys.
 - **Volumes.** Keep the volume you have, including a Fly volume named
   `exhibit_data`. Docker Compose names volumes after the checkout directory, so
-  renaming that directory starts an empty library beside the old one. Set
+  renaming that directory starts an empty gallery beside the old one. Set
   `COMPOSE_PROJECT_NAME` to the old directory name (in lower case) to keep
   using the same volume.
 - **Open tabs.** Reload tabs that were open during the upgrade. Until then,
@@ -1025,7 +1025,7 @@ Four things need care:
 
 ### 5.3 Optional remote MCP service
 
-`jigsmith-mcp` connects a person's own agent to their library over Streamable
+`jigsmith-mcp` connects a person's own agent to their gallery over Streamable
 HTTP. It is an optional satellite, with no database, operator token or secrets
 of its own. Every request carries the caller's library grant and is checked
 with the core; revocation takes effect on the next request. The core never
@@ -1058,7 +1058,7 @@ Compose supplies `APP_ORIGIN` (or its local default) unless explicitly overridde
 Outside Compose, an omitted `JIGSMITH_PUBLIC_URL` leaves OAuth discovery using
 `JIGSMITH_URL`. For artifact links the service then relies on the current core’s
 `artifact_url` from `APP_ORIGIN`. If neither supplies a public address, clients
-must open the library. Artifact links always use the app route
+must open the gallery. Artifact links always use the app route
 `/artifacts/{id}` and contain no grant or share token.
 
 Without `MCP_URL`, the instance offers no MCP connection:
@@ -1133,7 +1133,7 @@ the `app` service. The built-in chat can stay off throughout artifact setup.
 
 The core supplies OAuth for local, OIDC and Clerk logins; no separate
 authorization server is needed. Clients register without operator setup, then
-the person signs in and approves their whole library. Authorization uses PKCE
+the person signs in and approves their whole gallery. Authorization uses PKCE
 S256 and binds the request to `MCP_URL`. The result is a library grant named
 after the client, with no expiry or refresh token, listed and revocable in
 **Settings → Connected agents**. Clients without browser sign-in can issue a
@@ -1267,8 +1267,8 @@ is fine until you need it.
 > **Litestream backs up the database, and nothing else.** It streams the SQLite
 > WAL, which holds your titles, tags, collections, shares, state and the *ids*
 > of your artifact bodies — not the bodies. Restoring from Litestream alone
-> gives you a library whose every row survives and whose files do not, which is
-> not a recovered library. Back up your blobs too: the `blobs/` directory under
+> gives you a gallery whose every row survives and whose files do not, which is
+> not a recovered gallery. Back up your blobs too: the `blobs/` directory under
 > `DATA_DIR`, or (if you moved them to a bucket, §7) that bucket.
 
 ## 7. Where artifact bodies live
@@ -1338,7 +1338,7 @@ AI agent sidecar).
 
 Jigsmith records how many bytes each stored blob is when it writes it, so
 "what is actually using my disk" has an answer that does not involve
-`du` and does not involve guessing whose library a file belongs to:
+`du` and does not involve guessing whose gallery a file belongs to:
 
 ```
 docker compose exec app /server storage usage
@@ -1362,7 +1362,7 @@ answers "what is on this volume".
 **Upgrading an existing instance needs no action.** The first start after the
 upgrade measures the files already stored and records their lengths, logging
 `backfilled blob sizes` when it does. It reads each file once, so a large
-library makes that start slower; every later start skips it entirely.
+gallery makes that start slower; every later start skips it entirely.
 
 If the numbers look wrong — a crash between writing a file and recording its
 length, a restore from a backup, a file replaced by hand — re-measure them:
@@ -1428,10 +1428,10 @@ not be a gate.
 refetches and widget saves, including writes from the agent, check the projected
 storage total before writing any bytes. The number is the one in §8: version
 history counts, so replacing a document with a smaller one still adds the new
-document's full size. Shared assets count once within an owner's library.
+document's full size. Shared assets count once within an owner's gallery.
 Snapshots are checked after vendoring, against the assembled document and its
 assets. A refusal returns `413` with the limit, current usage, assembled write
-size and additional bytes; the library is unchanged.
+size and additional bytes; the gallery is unchanged.
 
 Lowering an allowance below current usage is accepted. It never deletes data,
 and the owner can still list, open, render, export and delete their artifacts.

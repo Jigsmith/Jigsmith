@@ -496,8 +496,8 @@
     "description": "The product name, shown as the app header's title. Usually not translated."
   },
   "server.api.appheader.library": {
-    "message": "Library",
-    "description": "Title of the app header on the library (gallery) pages."
+    "message": "Gallery",
+    "description": "Title of the app header on the gallery pages."
   },
   "server.api.appheader.save": {
     "message": "Save",
@@ -545,7 +545,7 @@
   },
   "server.api.artifacts.lookUnsupported": {
     "message": "look must be a supported theme or empty to inherit",
-    "description": "API error when a theme name is not one Jigsmith offers. Empty means the tool follows the library’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
+    "description": "API error when a theme name is not one Jigsmith offers. Empty means the tool follows the gallery’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.artifacts.networkAllowlistArrayStrings": {
     "message": "network_allowlist must be an array of strings",
@@ -921,7 +921,7 @@
   },
   "server.api.gallery.invalidFilter": {
     "message": "invalid gallery filter",
-    "description": "Error when a library page’s address asks to filter by a tag or collection that does not exist."
+    "description": "Error when a gallery page’s address asks to filter by a tag or collection that does not exist."
   },
   "server.api.gallery.shareGrantsOwnData": {
     "one": "{count} person can open this artifact with their own saved data.",
@@ -985,19 +985,19 @@
   },
   "server.api.galleryfilters.collections": {
     "message": "Collections",
-    "description": "Heading of the collection filters in the library's filter panel."
+    "description": "Heading of the collection filters in the gallery's filter panel."
   },
   "server.api.galleryfilters.owners": {
     "message": "Owners",
-    "description": "Heading of the owner filters in the library's filter panel (who shared a tool with you)."
+    "description": "Heading of the owner filters in the gallery's filter panel (who shared a tool with you)."
   },
   "server.api.galleryfilters.tags": {
     "message": "Tags",
-    "description": "Heading of the tag filters in the library's filter panel."
+    "description": "Heading of the tag filters in the gallery's filter panel."
   },
   "server.api.gallerygrid.clearFilters": {
     "message": "Clear filters",
-    "description": "Button in the empty library state that removes all filters."
+    "description": "Button in the empty gallery state that removes all filters."
   },
   "server.api.gallerygrid.clearSearch": {
     "message": "Clear search",
@@ -1009,19 +1009,19 @@
   },
   "server.api.gallerygrid.emptyGallery": {
     "message": "No artifacts in this gallery.",
-    "description": "Shown when a library page has no tools. 'Artifacts' is Jigsmith's name for saved tools."
+    "description": "Shown when a gallery page has no tools. 'Artifacts' is Jigsmith's name for saved tools."
   },
   "server.api.gallerygrid.invalidGalleryOffset": {
     "message": "Invalid gallery offset",
-    "description": "Error when the library is asked for a page position that is not valid."
+    "description": "Error when the gallery is asked for a page position that is not valid."
   },
   "server.api.gallerygrid.noFilterMatches": {
     "message": "No artifacts match your filters.",
-    "description": "Empty library state when the chosen filters match no tools."
+    "description": "Empty gallery state when the chosen filters match no tools."
   },
   "server.api.gallerygrid.noSearchMatches": {
     "message": "No artifacts match your search.",
-    "description": "Empty library state when a search matches no tools."
+    "description": "Empty gallery state when a search matches no tools."
   },
   "server.api.gallerygrid.searchHint": {
     "message": "Search for a different title, keyword, or tag.",
@@ -1037,19 +1037,19 @@
   },
   "server.api.galleryspaces.activity": {
     "message": "Activity",
-    "description": "Library tab (desktop sidebar and phone tab bar) listing recent changes."
+    "description": "Gallery tab (desktop sidebar and phone tab bar) listing recent changes."
   },
   "server.api.galleryspaces.search": {
     "message": "Search",
-    "description": "Library tab for searching and browsing all tools."
+    "description": "Gallery tab for searching and browsing all tools."
   },
   "server.api.galleryspaces.shared": {
     "message": "Shared",
-    "description": "Library tab listing tools shared with you or by you."
+    "description": "Gallery tab listing tools shared with you or by you."
   },
   "server.api.galleryspaces.starred": {
     "message": "Starred",
-    "description": "Library tab listing the tools you starred. The home page."
+    "description": "Gallery tab listing the tools you starred. The home page."
   },
   "server.api.import.assetArchiveHasTooManyEntries": {
     "one": "assets ZIP has too many files (maximum {count} file)",
@@ -1227,7 +1227,7 @@
   },
   "server.api.oauth.connectAgent": {
     "message": "Connect an agent",
-    "description": "Heading of the page where you approve an external AI agent's access to your library."
+    "description": "Heading of the page where you approve an external AI agent's access to your gallery."
   },
   "server.api.oauth.crossOriginConsentNotAccepted": {
     "message": "cross-origin consent is not accepted",
@@ -1243,15 +1243,15 @@
   },
   "server.api.oauth.parameterTooLong": {
     "message": "{parameter} is too long",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. {parameter} is the name of an OAuth request parameter, such as redirect_uri; keep it as is."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. {parameter} is the name of an OAuth request parameter, such as redirect_uri; keep it as is."
   },
   "server.api.oauth.pkceRequired": {
     "message": "PKCE is required: send code_challenge with code_challenge_method=S256",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “PKCE”, “code_challenge” and “code_challenge_method=S256” are OAuth protocol terms; keep them as is."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. “PKCE”, “code_challenge” and “code_challenge_method=S256” are OAuth protocol terms; keep them as is."
   },
   "server.api.oauth.redirectNotRegistered": {
     "message": "redirect_uri is not one this client registered",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “redirect_uri” is an OAuth parameter name; keep it as is."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. “redirect_uri” is an OAuth parameter name; keep it as is."
   },
   "server.api.oauth.redirectURIAbsoluteURI": {
     "message": "redirect URI {uri} is not an absolute URI",
@@ -1275,11 +1275,11 @@
   },
   "server.api.oauth.responseTypeCode": {
     "message": "response_type must be code",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. “response_type” and “code” are OAuth protocol values; keep them as is."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. “response_type” and “code” are OAuth protocol values; keep them as is."
   },
   "server.api.oauth.signInToConnect": {
-    "message": "Sign in to connect an agent to your library.",
-    "description": "Shown on the agent consent page when the person is not signed in. 'Gallery' is the person's library."
+    "message": "Sign in to connect an agent to your gallery.",
+    "description": "Shown on the agent consent page when the person is not signed in. 'Gallery' is the person's collection of artifacts."
   },
   "server.api.oauth.tooManyPendingAuthorizations": {
     "message": "Too many unfinished agent connections. Finish one, or wait five minutes and try again.",
@@ -1287,11 +1287,11 @@
   },
   "server.api.oauth.unknownClient": {
     "message": "unknown client; register at {url}",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. The agent is not registered with this server. {url} is the address where it can register."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. The agent is not registered with this server. {url} is the address where it can register."
   },
   "server.api.oauth.wrongResource": {
     "message": "this server issues tokens only for {url}",
-    "description": "On the page where you approve an external AI agent’s access to your library, when the agent’s connection request is invalid. The agent asked for access to another server. {url} is the address of this server’s agent endpoint."
+    "description": "On the page where you approve an external AI agent’s access to your gallery, when the agent’s connection request is invalid. The agent asked for access to another server. {url} is the address of this server’s agent endpoint."
   },
   "server.api.origins.decisionAllowOrBlock": {
     "message": "decision must be \"allow\" or \"block\"",
@@ -1306,8 +1306,8 @@
     "description": "API error: deleting an account requires being signed in."
   },
   "server.api.profile.accountDeletionPending": {
-    "message": "Jigsmith deleted your account and library. Jigsmith will keep trying to delete your sign-in account. You can sign out now.",
-    "description": "Confirmation after deleting an account: the Jigsmith data is gone, and the sign-in account at the provider is still being deleted. 'Gallery' is the person's library."
+    "message": "Jigsmith deleted your account and gallery. Jigsmith will keep trying to delete your sign-in account. You can sign out now.",
+    "description": "Confirmation after deleting an account: the Jigsmith data is gone, and the sign-in account at the provider is still being deleted. 'Gallery' is the person's collection of artifacts."
   },
   "server.api.profile.artifactCount": {
     "=0": "no artifacts",
@@ -1325,7 +1325,7 @@
     "description": "A limit on connected accounts, shown on Settings. {count} is the number."
   },
   "server.api.profile.externalAccountConnectionsCouldNotAll": {
-    "message": "Jigsmith couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the server key and provider, and enable any disabled connectors. Then retry deletion.",
+    "message": "Jigsmith couldn’t revoke all connections. Your account and gallery remain. Some connections may already be revoked. Ask the administrator to check the server key and provider, and enable any disabled connectors. Then retry deletion.",
     "description": "Error when deleting an account: some connected accounts could not be disconnected, so nothing was deleted."
   },
   "server.api.profile.lastAdminDeleteBlocked": {
@@ -1333,7 +1333,7 @@
     "description": "On Settings and in the account deletion response. No other enabled administrator can sign in."
   },
   "server.api.profile.noLoginDeleteBlocked": {
-    "message": "This server has no sign-in accounts. Anyone who can reach it can access the library. Ask the administrator to remove the library.",
+    "message": "This server has no sign-in accounts. Anyone who can reach it can access the gallery. Ask the administrator to remove the gallery.",
     "description": "Explanation on Settings of why there is no account to delete on an instance without sign-in."
   },
   "server.api.profile.noSuchAccount": {
@@ -1524,15 +1524,15 @@
   },
   "server.api.searchgallery.createFirstArtifact": {
     "message": "Create your first artifact",
-    "description": "Button in the empty library that opens the page for adding a tool."
+    "description": "Button in the empty gallery that opens the page for adding a tool."
   },
   "server.api.searchgallery.title": {
     "message": "Search",
-    "description": "Heading of the Search tab of the library."
+    "description": "Heading of the Search tab of the gallery."
   },
   "server.api.searchgallery.welcome": {
     "message": "Welcome to Jigsmith",
-    "description": "Heading shown in an empty library. 'Jigsmith' is the product name."
+    "description": "Heading shown in an empty gallery. 'Jigsmith' is the product name."
   },
   "server.api.sharelink.openSharedArtifact": {
     "message": "Open shared artifact",
@@ -1552,7 +1552,7 @@
   },
   "server.api.sharedgallery.title": {
     "message": "Shared",
-    "description": "Heading of the Shared tab of the library."
+    "description": "Heading of the Shared tab of the gallery."
   },
   "server.api.shares.artifactAlreadyHasPublicLink": {
     "message": "this artifact already has a public link",
@@ -1652,7 +1652,7 @@
   },
   "server.api.starredgallery.title": {
     "message": "Starred",
-    "description": "Heading of the Starred tab of the library."
+    "description": "Heading of the Starred tab of the gallery."
   },
   "server.api.state.expectedRequired": {
     "message": "expected value required",
@@ -2232,7 +2232,7 @@
   },
   "server.api.mobile.invalidCursor": {
     "message": "invalid cursor",
-    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the app asks for a page of the library that cannot be read."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the app asks for a page of the gallery that cannot be read."
   },
   "server.api.mobile.nativeTokenRequired": {
     "message": "native token request required",
@@ -2418,6 +2418,10 @@
     "message": "The agent is unavailable.",
     "description": "Shown on an artifact’s settings page when the AI agent cannot run there, e.g. to generate a glance or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
   },
+  "server.api.agentTheme.setInJigsmith": {
+    "message": "Change the artifact’s theme in Jigsmith.",
+    "description": "API error: an artifact’s theme can only be chosen on the agent’s theme card from Jigsmith’s own pages. A theme restyles Jigsmith’s pages and compatible artifacts."
+  },
   "server.api.artifactAgent.themeUpdateRunning": {
     "message": "The agent is already adding theme support to this artifact.",
     "description": "API error when someone asks the agent to add theme support to an artifact while an earlier request for the same artifact is still running."
@@ -2428,15 +2432,15 @@
   },
   "server.api.libraryLook.invalidForm": {
     "message": "invalid form",
-    "description": "API error when the library theme form on Settings cannot be read."
+    "description": "API error when the gallery theme form on Settings cannot be read."
   },
   "server.api.libraryLook.setByOwner": {
-    "message": "only the library owner can set the look",
-    "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
+    "message": "only the gallery owner can set the look",
+    "description": "API error: only the gallery’s owner, not an agent, can choose the gallery’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.setInJigsmith": {
-    "message": "Change the library theme in Jigsmith.",
-    "description": "API error: the library’s theme can only be changed from Jigsmith’s own pages, such as Settings or the agent’s theme card. A theme restyles Jigsmith’s pages and compatible tools."
+    "message": "Change the gallery theme in Jigsmith.",
+    "description": "API error: the gallery’s theme can only be changed from Jigsmith’s own pages, such as Settings. A theme restyles Jigsmith’s pages and compatible artifacts."
   },
   "server.api.themes.folio": {
     "message": "Folio",
@@ -2455,8 +2459,8 @@
     "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Kiln (a pottery oven): terracotta accents."
   },
   "server.api.themes.nightshade": {
-    "message": "Nightshade",
-    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Nightshade (a plant with dark berries): berry and lilac colors, with pink, lavender and cyan in dark mode."
+    "message": "Dusk",
+    "description": "Name of a color theme for Jigsmith’s pages and artifacts that support themes, shown on its swatch in the theme picker on Settings and on an artifact’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Dusk: berry and lilac colors, with pink, lavender and cyan in dark mode. Keep it short, because it is shown in a small tile. Its saved ID is “nightshade”."
   },
   "server.api.themes.studio": {
     "message": "Studio",
@@ -2637,8 +2641,8 @@
     "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
   },
   "server.api.settingsNav.libraryLook": {
-    "message": "Library · {theme}",
-    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+    "message": "Gallery · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the gallery theme. {theme} is the gallery theme's name, such as Folio."
   },
   "server.api.settingsNav.keyCount": {
     "one": "{count} key",

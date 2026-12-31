@@ -44,7 +44,7 @@ func TestNewPageOffersThreeRoutes(t *testing.T) {
 	assert.NotContains(t, page, `<a class="route" href="/agent">`)
 
 	// The shared app header retains the gallery return and page title.
-	assert.Contains(t, page, `class="app-header-back" href="/" title="Library"`)
+	assert.Contains(t, page, `class="app-header-back" href="/" title="Gallery"`)
 	assert.Contains(t, page, `<h1 class="app-header-title sr-only">Add artifact</h1>`)
 }
 

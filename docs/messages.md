@@ -51,9 +51,8 @@ defined here:
 
 | Term | Meaning |
 |------|---------|
-| artifact | A self-contained web page saved in a library. Reserve “tool” for software tools, such as those an agent calls. |
-| library | One person's collection of artifacts. |
-| gallery | The pages that list artifacts as cards. |
+| artifact | A self-contained web page saved in a gallery. Reserve “tool” for software tools, such as those an agent calls. |
+| gallery | One person's collection of artifacts, and the pages that list them as cards. Never “library” in text a person or agent reads; code, routes and stored values keep that name. Use “galería” in Spanish. |
 | glance | An artifact’s read-only preview on its gallery card or in a public embed. Use “vista rápida” in Spanish. Keep API identifiers such as `widget_conflict` unchanged. |
 | Home Screen widget | An artifact’s widget on an iPhone or iPad Home Screen. Use “widget” when the platform is clear. |
 | saved data | What an artifact stores for itself (its `localStorage`), kept on the server. |

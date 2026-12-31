@@ -257,9 +257,8 @@
 #modify-conversation .connector-trust-warning{font-weight:600}
 #modify-conversation .connector-reason{margin-block:var(--space-5)}
 
-/* Theme choice: the settings swatches, scrollable inside the conversation card. */
+/* Theme choice: the artifact settings grid inside the conversation card. */
 #modify-conversation .agent-theme .appearance-strip{margin-block:var(--space-4) var(--space-5)}
-#modify-conversation .agent-theme .appearance-choices{gap:var(--space-3)}
 
 /* The reply control is pinned below the transcript: one line of explanation
  * while it answers a question, a plain message box otherwise. */

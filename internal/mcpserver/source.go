@@ -66,7 +66,7 @@ func (t *tools) receipt(id string, m sourceMetadata, note string, requested *mcp
 	if m.ArtifactURL != "" {
 		note += " Include [Open in Jigsmith](" + m.ArtifactURL + ") once for this artifact in your final reply."
 	} else {
-		note += " No public app URL is available. Use the Jigsmith library to open this artifact."
+		note += " No public app URL is available. Use the Jigsmith gallery to open this artifact."
 	}
 	switch {
 	case requested != nil && !m.SetupSupported:

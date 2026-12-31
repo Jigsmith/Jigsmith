@@ -507,7 +507,7 @@ func TestMCPForeignAndSharedWithMeArtifactsAreNotFound(t *testing.T) {
 			args := map[string]any{"artifact_id": id}
 			out, isErr := h.call(t, name, args)
 			require.True(t, isErr, "%s %s: %s", id, name, out)
-			assert.Contains(t, out, "does not exist in this library")
+			assert.Contains(t, out, "does not exist in this gallery")
 			assert.NotContains(t, out, "private-")
 		}
 	}

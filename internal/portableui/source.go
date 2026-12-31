@@ -20,13 +20,14 @@ type SourceThemes struct {
 }
 
 func (s *SourceThemes) Look(ctx context.Context, library libraryLooks, blobs blob.Store, a *store.Artifact) string {
-	if a.Look != "" && s.supports(ctx, blobs, a.SourceBlobID) {
+	if a.Look != "" && s.Supports(ctx, blobs, a.SourceBlobID) {
 		return ownerLook(ctx, library, a)
 	}
 	return libraryLook(ctx, library, a.OwnerID)
 }
 
-func (s *SourceThemes) supports(ctx context.Context, blobs blob.Store, id string) bool {
+// Supports reports whether the source with this blob ID applies a theme.
+func (s *SourceThemes) Supports(ctx context.Context, blobs blob.Store, id string) bool {
 	if id == "" {
 		return false
 	}
