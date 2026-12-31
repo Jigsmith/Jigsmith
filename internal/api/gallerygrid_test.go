@@ -161,6 +161,31 @@ func TestGalleryFailedPageHasAnExplicitRetryAtTheSameOffset(t *testing.T) {
 	assert.Empty(t, w.Header().Get("HX-Replace-Url"))
 }
 
+type unavailableOwnershipStore struct{ Store }
+
+func (unavailableOwnershipStore) HasOwnedArtifacts(context.Context, int64) (bool, error) {
+	return false, errors.New("ownership unavailable")
+}
+
+func TestGalleryOwnershipRetryRendersSharedCardOnlyOnce(t *testing.T) {
+	in := newGrantedInstance(t)
+	st := in.ro.cfg.Store
+	require.NoError(t, st.SetArtifactStarred(t.Context(), store.ViewerID(in.ownerTwo), in.granted, true))
+	in.ro.cfg.Store = unavailableOwnershipStore{st}
+	const path = "/partials/gallery-grid"
+	failed := in.get(t, path, in.cookieTwo)
+	require.Equal(t, http.StatusInternalServerError, failed.Code)
+	cards, retry := galleryCardsAndNext(failed.Body.String())
+	assert.Empty(t, cards, "retry replaces only the paging control")
+	require.Equal(t, path, retry)
+
+	in.ro.cfg.Store = st
+	page := in.get(t, retry, in.cookieTwo)
+	require.Equal(t, http.StatusOK, page.Code)
+	cards, _ = galleryCardsAndNext(page.Body.String())
+	assert.Equal(t, []string{in.granted}, cards)
+}
+
 func TestGalleryRejectsInvalidOffsets(t *testing.T) {
 	ro := newTestRouter(t)
 	for _, offset := range []string{"-1", "nope", "9223372036854775807", "99999999999999999999"} {

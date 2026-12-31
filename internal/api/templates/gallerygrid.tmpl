@@ -18,9 +18,9 @@
 {{/* Both the first page and every appended page execute this exact card loop.
      Replacing only the sentinel leaves existing widget frames running. */}}
 {{define "galleryGrid"}}{{if .Activity}}{{template "activityItems" .}}{{else}}{{if eq .Offset 0}}{{template "galleryFilterChips" .}}{{end}}
-{{if and .Starters (not .RetryURL)}}{{template "galleryWelcome" .}}{{end}}
-{{range .Cards}}{{template "galleryCard" .}}{{end}}
 {{if .RetryURL}}{{template "galleryMore" .}}{{else}}
+  {{if .Starters}}{{template "galleryWelcome" .}}{{end}}
+  {{range .Cards}}{{template "galleryCard" .}}{{end}}
   {{if and (not .Starters) (not .Cards) (eq .Offset 0)}}{{template "galleryEmpty" .EmptyState}}{{end}}
   {{if .NextURL}}{{template "galleryMore" .}}{{end}}
 {{end}}{{end}}{{end}}
