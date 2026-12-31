@@ -262,7 +262,7 @@ func forwardOutput(link *wire, process Process, exited chan<- struct{}, freeSlot
 			}
 		}
 	}()
-	process.Wait()
+	_ = process.Wait()
 	freeSlot()
 	<-copied
 	_ = link.send(frameExited, nil)

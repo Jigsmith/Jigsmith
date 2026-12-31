@@ -68,8 +68,9 @@ type Process interface {
 	History(ctx context.Context, size int64) (string, error)
 	// Kill ends the process without waiting. It is safe to repeat.
 	Kill()
-	// Wait returns once the process has exited.
-	Wait()
+	// Wait returns once the process has exited, with ErrLost if that is only
+	// known from its machine being gone.
+	Wait() error
 	// Draining closes when the machine is shutting down and wants the session
 	// to end at its next pause. It is nil when that never happens.
 	Draining() <-chan struct{}

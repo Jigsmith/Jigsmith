@@ -235,9 +235,6 @@ func (s *Session) recordUsage(row store.AgentUsage) {
 	s.checkInstanceCap()
 }
 
-// statsCommand asks Pi for its cumulative usage totals.
-const statsCommand = "get_session_stats"
-
 // reconcileUsage closes the gap between what the event stream showed and
 // Pi's own session totals. get_session_stats counts assistant messages,
 // usage reported by tools, and compaction across the whole session; the
@@ -256,10 +253,9 @@ const statsCommand = "get_session_stats"
 func (s *Session) reconcileUsage() {
 	s.reconcileMu.Lock()
 	defer s.reconcileMu.Unlock()
-	// The totals are handled after the turn they follow has been read back.
-	ctx, cancel := context.WithTimeout(context.Background(), historyLimit+30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	resp, err := s.call(ctx, map[string]any{"type": statsCommand})
+	resp, err := s.call(ctx, map[string]any{"type": "get_session_stats"})
 	if err != nil {
 		slog.Warn("usage reconcile skipped", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return

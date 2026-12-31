@@ -31,6 +31,8 @@ func historyPath(s *Session) string { return filepath.Join(scratchDir(s), "sessi
 // persistNow keeps whatever the session's file holds, as a settled turn would.
 func persistNow(s *Session, artifactID string) {
 	if file, err := s.process.History(context.Background(), 0); err == nil && file != "" {
+		releasePersist, _ := s.acquirePersist(context.Background())
+		defer releasePersist()
 		s.persistTranscript(artifactID, 0, 0, file)
 	}
 }

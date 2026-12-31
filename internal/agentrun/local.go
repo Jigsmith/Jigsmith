@@ -199,9 +199,10 @@ func (p *LocalProcess) Kill() {
 
 // Wait leaves what Pi printed last to be read. A process Pi started could hold
 // that output open for ever, so reading it ends after outputGrace.
-func (p *LocalProcess) Wait() {
+func (p *LocalProcess) Wait() error {
 	_ = p.cmd.Wait()
 	_ = p.stdout.SetReadDeadline(time.Now().Add(outputGrace))
+	return nil
 }
 
 func (p *LocalProcess) Release() error {

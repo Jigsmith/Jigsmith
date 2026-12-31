@@ -270,6 +270,7 @@ type remoteProcess struct {
 	link      *wire
 	output    *outputQueue
 	exited    chan struct{}
+	lost      bool // set before exited closes
 	draining  chan struct{}
 	killing   sync.Once
 	stopped   atomic.Bool
@@ -285,7 +286,14 @@ func (p *remoteProcess) receive() {
 		p.output.close()
 		close(p.exited)
 	})
-	defer exit()
+	defer func() {
+		select {
+		case <-p.exited:
+		default:
+			p.lost = true
+		}
+		exit()
+	}()
 	defer p.link.close()
 	drain := sync.OnceFunc(func() { close(p.draining) })
 	for {
@@ -332,7 +340,14 @@ func (p *remoteProcess) receive() {
 func (p *remoteProcess) Stdin() io.WriteCloser     { return remoteInput{p} }
 func (p *remoteProcess) Stdout() io.Reader         { return p.output }
 func (p *remoteProcess) Draining() <-chan struct{} { return p.draining }
-func (p *remoteProcess) Wait()                     { <-p.exited }
+
+func (p *remoteProcess) Wait() error {
+	<-p.exited
+	if p.lost {
+		return ErrLost
+	}
+	return nil
+}
 
 type remoteInput struct{ process *remoteProcess }
 

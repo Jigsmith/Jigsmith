@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,44 +154,129 @@ func readingSession(t *testing.T) (*Session, slowHistory, *io.PipeWriter) {
 	return s, process, pi
 }
 
-// Stop gives Pi five seconds to answer, less than a conversation can take to
-// arrive. Everything else keeps its place behind the finished turn.
-func TestRepliesPassATurnWhoseConversationIsArriving(t *testing.T) {
+// Only what people see waits for a finished turn's conversation. Stop's reply,
+// the next turn's state and its usage do not, however much is waiting.
+func TestOnlyDeliveryWaitsForATurnToBeReadBack(t *testing.T) {
 	s, process, pi := readingSession(t)
 	events, unsubscribe, _ := s.Subscribe()
 	defer unsubscribe()
-	answer, totals := make(chan rpcResponse, 1), make(chan rpcResponse, 1)
-	s.pending["stop"], s.pending["totals"] = answer, totals
+	stop := make(chan rpcResponse, 1)
+	s.pending["stop"] = stop
+	noise := `{"type":"noise","text":"` + strings.Repeat("x", 1<<20) + "\"}\n"
 
+	_, err := io.WriteString(pi, `{"type":"agent_settled","turn":1}
+{"type":"agent_start"}
+`+strings.Repeat(noise, 2+maxEventQueueBytes>>20)+`{"type":"response","id":"stop","command":"abort","success":true}
+`)
+	require.NoError(t, err)
+	select {
+	case <-stop:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reply waited for the conversation")
+	}
+	s.mu.Lock()
+	assert.True(t, s.streaming, "the next turn is running")
+	assert.LessOrEqual(t, s.heldBytes, maxEventQueueBytes)
+	s.mu.Unlock()
+	assert.Empty(t, events, "nothing overtakes the unfinished turn")
+
+	_, err = io.WriteString(pi, `{"type":"agent_settled","turn":2}
+{"type":"last"}
+`)
+	require.NoError(t, err)
+	require.NoError(t, pi.Close())
+	<-s.readDone
+	<-process.asked
+	assert.Empty(t, process.asked, "conversations are read one at a time")
+	process.reply <- nil
+	process.reply <- nil
+	s.publishing.Wait()
+	s.persisting.Wait()
+
+	var kinds []string
+	for i, event := range s.backlog {
+		assert.EqualValues(t, i+int(s.backlog[0].Sequence), event.Sequence)
+		if !strings.Contains(string(event.Data), `"noise"`) {
+			kinds = append(kinds, string(event.Data))
+		}
+	}
+	require.GreaterOrEqual(t, len(kinds), 2)
+	assert.Equal(t, []string{`{"type":"agent_settled","turn":2}`, `{"type":"last"}`}, kinds[len(kinds)-2:])
+	assert.Zero(t, s.heldBytes)
+	assert.Empty(t, s.held)
+}
+
+func TestHeldEventsKeepTheirOrder(t *testing.T) {
+	s, process, pi := readingSession(t)
 	_, err := io.WriteString(pi, `{"type":"agent_settled","turn":1}
 {"type":"agent_start"}
 {"type":"agent_settled","turn":2}
 {"type":"last"}
-{"type":"response","id":"totals","command":"get_session_stats","success":true}
-{"type":"response","id":"stop","command":"abort","success":true}
 `)
 	require.NoError(t, err)
-	select {
-	case <-answer:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the reply waited for the conversation")
-	}
-	assert.Empty(t, events, "nothing overtakes the unfinished turn")
-	assert.Empty(t, totals, "usage totals would be compared with events not yet recorded")
-
 	require.NoError(t, pi.Close())
-	<-process.asked
-	process.reply <- nil
-	<-process.asked
-	process.reply <- nil
 	<-s.readDone
-	assert.Len(t, totals, 1)
-	s.persisting.Wait()
-	for _, want := range []string{`"turn":1`, `agent_start`, `"turn":2`, `"last"`} {
-		assert.Contains(t, string((<-events).Data), want)
+	process.reply <- nil
+	process.reply <- nil
+	s.publishing.Wait()
+	require.Len(t, s.backlog, 4)
+	for i, want := range []string{`"turn":1`, `agent_start`, `"turn":2`, `"last"`} {
+		assert.Contains(t, string(s.backlog[i].Data), want)
 	}
+}
+
+// A slow store must not make each finished turn keep its own copy.
+func TestOnlyTheLatestWaitingConversationIsSaved(t *testing.T) {
+	s, process, pi := readingSession(t)
+	release, err := s.acquirePersist(t.Context())
+	require.NoError(t, err)
+	const turns = 5
+	for range turns {
+		_, err := io.WriteString(pi, "{\"type\":\"agent_settled\"}\n")
+		require.NoError(t, err)
+		<-process.asked
+		process.reply <- nil
+	}
+	require.NoError(t, pi.Close())
+	<-s.readDone
+	s.publishing.Wait()
+	s.mu.Lock()
+	assert.EqualValues(t, turns, s.unsaved.sequence)
+	s.mu.Unlock()
+	release()
+	s.persisting.Wait()
+	assert.Nil(t, s.unsaved)
 	assert.NotNil(t, s.mgr.st.(*capturedTranscriptStore).saved)
 }
+
+// Whoever is waiting on Pi learns that its machine is gone, not just that a
+// request failed.
+func TestALostWorkerIsReportedToTheCaller(t *testing.T) {
+	_, s, worker := scriptedPi(t, "#!/bin/sh\nwhile read -r line; do :; done\n")
+	failed := make(chan error, 1)
+	go func() {
+		_, err := s.roundTrip(context.Background(), map[string]any{"type": "never_answered"})
+		failed <- err
+	}()
+	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.pending) == 1 }, 10*time.Second, time.Millisecond)
+	time.Sleep(100 * time.Millisecond) // long enough to be delivered
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	worker.Config.Handler.(*agentrun.Worker).Drain(expired) // cuts every connection
+	select {
+	case err := <-failed:
+		require.ErrorIs(t, err, agentrun.ErrLost)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the caller was left waiting")
+	}
+
+	s.stdin = lostPipe{}
+	require.ErrorIs(t, s.writePi(t.Context(), []byte("x"), nil), agentrun.ErrLost)
+}
+
+type lostPipe struct{ deadPipe }
+
+func (lostPipe) Write(b []byte) (int, error) { return len(b), agentrun.ErrLost }
 
 // A turn that cannot be saved is never reported as finished.
 func TestATurnLostWithItsWorkerIsNotAnnounced(t *testing.T) {
@@ -202,6 +288,7 @@ func TestATurnLostWithItsWorkerIsNotAnnounced(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, pi.Close())
 		<-s.readDone
+		s.publishing.Wait()
 		<-process.killed
 		s.broadcast([]byte(`{"type":"after"}`))
 		assert.JSONEq(t, `{"type":"after"}`, string((<-events).Data))

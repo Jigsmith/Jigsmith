@@ -556,13 +556,14 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	go s.readLoop(process.Stdout())
 	go m.leaveDrainingWorker(s)
 	go func() {
-		process.Wait()
+		s.exitErr = process.Wait()
 		releaseProcess()
 		close(s.processExited)
 		m.cfg.Credentials.Revoke(grant)
 		// What Pi printed last still carries usage and events to record, so
 		// the session closes only after it has been read.
 		<-s.readDone
+		s.publishing.Wait()
 		s.finish()
 	}()
 
@@ -836,8 +837,9 @@ func (m *Manager) reapIdle(cutoff time.Time, only *Session) {
 		// A model waiting on a person is not doing work. If the browser
 		// disappears without delivering pagehide, this session must still
 		// expire instead of holding a subprocess and an owner slot forever.
-		// A prompt still being screened is about to become work.
-		idle := !s.closed && !s.stopping && !s.promptInFlight && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
+		// A prompt still being screened is about to become work, and a finished
+		// turn being read back still needs the process.
+		idle := !s.closed && len(s.held) == 0 && !s.stopping && !s.promptInFlight && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
 		if idle {
 			for _, i := range s.interactions {
 				if i.resolving {
@@ -922,10 +924,15 @@ type Session struct {
 	model    string
 	paidBy   string
 
-	// Persistence runs off the read loop. Its gate orders writes by
-	// persistedSequence, and the process is released after all of them.
-	persistGate       chan struct{} // persistence admission gate; guarded by mu
-	persistedSequence uint64
+	// Persistence runs off the read loop, one save at a time, and the process
+	// is released after the last.
+	persistGate chan struct{} // persistence admission gate; guarded by mu
+	// Finished turns waiting to be read back and stored (settlement.go). held
+	// and unsaved are guarded by mu.
+	held       []heldEvent
+	heldBytes  int
+	publishing sync.WaitGroup
+	unsaved    *settledTurn
 	// privacyRevision counts this process's changes to the conversation's
 	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
 	privacyRevision uint64
@@ -941,6 +948,8 @@ type Session struct {
 	readDone chan struct{}
 	// processExited closes after Wait returns and its admission slot is released.
 	processExited chan struct{}
+	// exitErr is what Wait returned, set before processExited closes.
+	exitErr error
 	// grant is the session's API credential and the single source of truth
 	// for which artifact it may touch. In create mode it starts unbound and
 	// the API's create handler binds it — the session never derives its
@@ -1643,6 +1652,9 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 	case resp := <-ch:
 		return resp, nil
 	case <-s.done:
+		if s.exitErr != nil {
+			return rpcResponse{}, s.exitErr
+		}
 		return rpcResponse{}, fmt.Errorf("agent process exited")
 	case <-timeout.C:
 		return rpcResponse{}, fmt.Errorf("timed out waiting for pi response")
@@ -1653,64 +1665,15 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 
 // readLoop consumes pi's stdout: correlates responses, tracks streaming
 // state, detects artifact saves, and broadcasts every event to subscribers.
-//
-// A finished turn is announced only once its conversation has been read, which
-// can take a while from another machine. Meanwhile replies are still delivered,
-// so Stop works, and events are held to keep their order.
 func (s *Session) readLoop(stdout io.Reader) {
 	defer close(s.readDone)
-	lines := make(chan []byte)
-	go func() {
-		defer close(lines)
-		readEventLines(stdout, s.ID, lines)
-	}()
-
-	var held [][]byte
-	heldBytes := 0
-	var turn *settledTurn // finished, and waiting for its conversation
-	for lines != nil || turn != nil {
-		incoming := lines
-		var read <-chan struct{}
-		if turn != nil {
-			read = turn.read
-			if heldBytes > maxEventQueueBytes {
-				incoming = nil // let Pi wait instead of holding more
-			}
-		}
-		select {
-		case line, open := <-incoming:
-			switch {
-			case !open:
-				lines = nil
-			case turn == nil:
-				turn = s.observe(line)
-			case passesTurn(line):
-				s.observe(line)
-			default:
-				held = append(held, line)
-				heldBytes += len(line)
-			}
-		case <-read:
-			s.announce(turn)
-			turn = nil
-			for len(held) > 0 && turn == nil {
-				heldBytes -= len(held[0])
-				turn = s.observe(held[0])
-				held = held[1:]
-			}
-		}
-	}
-}
-
-// readEventLines sends each line of Pi's output, and owns none afterwards.
-func readEventLines(stdout io.Reader, sessionID string, lines chan<- []byte) {
 	reader := bufio.NewReaderSize(stdout, 64<<10)
 	for {
 		line, oversized, err := readEventLine(reader)
 		if oversized {
-			slog.Warn("discarded oversized pi event", slog.String("session_id", sessionID), slog.Int("limit_bytes", maxEventLineBytes))
+			slog.Warn("discarded oversized pi event", slog.String("session_id", s.ID), slog.Int("limit_bytes", maxEventLineBytes))
 		} else if len(line) > 0 {
-			lines <- bytes.TrimRight(line, "\r\n")
+			s.handleLine(bytes.TrimRight(line, "\r\n"))
 		}
 		if err != nil {
 			return
@@ -1718,74 +1681,7 @@ func readEventLines(stdout io.Reader, sessionID string, lines chan<- []byte) {
 	}
 }
 
-// passesTurn reports whether a line can be handled ahead of the events held
-// behind a finished turn. Replies can, except Pi's usage totals: those count
-// the usage events printed before them, which must have been recorded first.
-func passesTurn(line []byte) bool {
-	var probe struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-	}
-	return json.Unmarshal(line, &probe) == nil && probe.Type == "response" && probe.Command != statsCommand
-}
-
-// settledTurn is a finished turn whose conversation is being read back.
-type settledTurn struct {
-	line       []byte
-	artifactID string
-	size       int64
-	read       chan struct{} // closed once file and err are set
-	file       string
-	err        error
-}
-
-// historyLimit bounds one read of the conversation. A lost connection is
-// noticed sooner; this is for a worker that is there and does not answer.
-const historyLimit = 2 * time.Minute
-
-func (s *Session) settle(line []byte, artifactID string, size int64) *settledTurn {
-	turn := &settledTurn{line: line, artifactID: artifactID, size: size, read: make(chan struct{})}
-	go func() {
-		defer close(turn.read)
-		ctx, cancel := context.WithTimeout(context.Background(), historyLimit)
-		defer cancel()
-		turn.file, turn.err = s.process.History(ctx, size)
-	}()
-	return turn
-}
-
-// announce tells subscribers the turn is finished, and stores it. A turn that
-// went down with its machine is not announced: the session's closing says so.
-func (s *Session) announce(turn *settledTurn) {
-	if turn.err != nil {
-		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", turn.err.Error()))
-	}
-	if errors.Is(turn.err, agentrun.ErrLost) || errors.Is(turn.err, context.DeadlineExceeded) {
-		s.kill()
-		return
-	}
-	sequence := s.broadcast(s.redact(turn.line))
-	if turn.file == "" {
-		return // unreadable, or Pi has written nothing yet
-	}
-	s.persisting.Add(1)
-	go func() {
-		defer s.persisting.Done()
-		s.persistTranscript(turn.artifactID, sequence, turn.size, turn.file)
-	}()
-}
-
-// handleLine observes one line and waits for the turn it may have finished.
 func (s *Session) handleLine(line []byte) {
-	if turn := s.observe(line); turn != nil {
-		<-turn.read
-		s.announce(turn)
-	}
-}
-
-// observe acts on one line of Pi's output. It returns the turn the line
-// finished when that still has to be announced.
-func (s *Session) observe(line []byte) *settledTurn {
 	var probe struct {
 		Type       string `json:"type"`
 		ID         string `json:"id"`
@@ -1806,7 +1702,7 @@ func (s *Session) observe(line []byte) *settledTurn {
 	}
 	if err := json.Unmarshal(line, &probe); err != nil {
 		slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
-		return nil
+		return
 	}
 
 	if probe.Type == "extension_ui_request" {
@@ -1817,20 +1713,20 @@ func (s *Session) observe(line []byte) *settledTurn {
 				if n, err := strconv.ParseInt(size, 10, 64); err == nil && n > 0 {
 					s.settledFileSize = n
 				}
-				return nil
+				return
 			}
 			if message == "jigsmith_source:prepared" {
 				s.broadcast([]byte(`{"type":"jigsmith_source_prepared"}`))
-				return nil
+				return
 			}
 		}
 	}
 	if verb, detail, ok := guardSignalOf(line); ok {
 		s.handleGuardSignal(verb, detail)
-		return nil
+		return
 	}
 	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line) || s.receiveTheme(line)) {
-		return nil
+		return
 	}
 
 	if probe.Type == "response" && probe.ID != "" {
@@ -1842,7 +1738,7 @@ func (s *Session) observe(line []byte) *settledTurn {
 			// copy: line's backing array is reused by the reader
 			ch <- rpcResponse{line: json.RawMessage(bytes.Clone(line)), recorded: recorded}
 		}
-		return nil
+		return
 	}
 
 	switch probe.Type {
@@ -1952,11 +1848,11 @@ func (s *Session) observe(line []byte) *settledTurn {
 		size := s.settledFileSize
 		s.settledFileSize = 0
 		if artifactID := s.ArtifactID(); artifactID != "" {
-			return s.settle(line, artifactID, size)
+			s.settle(settledTurn{line: s.redact(line), artifactID: artifactID, size: size})
+			return
 		}
 	}
 	s.broadcast(s.redact(line))
-	return nil
 }
 
 // redact applies the platform-mode filter to one event line on its way out of
@@ -2049,12 +1945,8 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 // version the artifact is at (av-y7td). Runs after each settled turn, so what is
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
+// The caller holds the persistence gate.
 func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64, file string) {
-	releasePersist, _ := s.acquirePersist(context.Background())
-	defer releasePersist()
-	if sequence != 0 && sequence <= s.persistedSequence {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -2087,40 +1979,11 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return
 	}
-	if sequence > 0 {
-		s.persistedSequence = sequence
-	}
 	if snapshot.Since > 0 {
 		s.mu.Lock()
 		s.settledTranscript = snapshot
 		s.mu.Unlock()
 	}
-}
-
-func (s *Session) broadcast(line []byte) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(line) > maxEventLineBytes {
-		return 0
-	}
-	// Own the retained bytes: a trimmed record may otherwise keep a much
-	// larger reader allocation alive than the byte budget accounts for.
-	s.eventSequence++
-	if s.mobile != nil {
-		s.mobile.observe(line)
-	}
-	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
-	s.backlog = append(s.backlog, event)
-	s.backlogBytes += len(line)
-	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
-		s.backlogBytes -= len(s.backlog[0].Data)
-		s.backlog[0] = StreamEvent{}
-		s.backlog = s.backlog[1:]
-	}
-	for sub := range s.subs {
-		sub.enqueue(event)
-	}
-	return event.Sequence
 }
 
 // finish marks the session closed after subprocess exit and tells subscribers.
