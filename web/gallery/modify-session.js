@@ -2561,13 +2561,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.paused = null;
     run.retryQuestion = null;
     run.attachmentReviewRequired = false;
-    if (entry && !slot) {
+    // restartTurn refuses to restart while another change owns the slot, so
+    // the reviewed draft always has the waiting place to itself here.
+    if (entry) {
       fillSlot(entry, { held: true, review: true, reason });
-    } else if (slot) {
-      // An earlier waiting change keeps its place. The interrupted request can
-      // go back to the composer when it has room, and both wait for review.
-      if (typeof onRestoreDraft === 'function') onRestoreDraft(entry?.draft);
-      fillSlot(slot, { held: true, review: true, reason: slot.reason || reason });
     }
     transcript.addNotice(reason);
     setPhase('idle');
@@ -2586,8 +2583,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { ok: false, message: msg("modify.session.theArtifactChangedSinceYouMarked") };
     }
     if (!current() || !gate.ok) return { ok: false, message: gate.reason };
+    // A paused file-bearing question is held for review in the one waiting
+    // slot. While another change owns that slot, keep the question and its
+    // answer on the paused waiter so the person can remove or restore the
+    // waiting change and retry; restarting the process here would consume the
+    // paused marker and leave nowhere to put the reviewed draft.
+    const busySlotRefusal = () => ({ ok: false, retryStream: streamId,
+      message: msg("modify.session.removeOrRestoreTheWaitingChangeBeforeAnswering") });
+    if (fileReview && slot) return busySlotRefusal();
     await privacyWrite;
     if (!current()) return { ok: false };
+    if (fileReview && slot) return busySlotRefusal();
     run.startSeq = gate.headSeq ?? run.startSeq;
     const intent = privacy?.intended;
     if (!run.retryQuestion) {

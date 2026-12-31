@@ -4749,3 +4749,71 @@ test('a restored paused question marked for attachment review requires files to 
   assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
   h.dispose();
 });
+
+test('an occupied slot keeps a paused attached question and its answer for retry', async () => {
+  let creates = 0;
+  let restoreDeclined = true;
+  const h = await harness({
+    restore: () => !restoreDeclined,
+    responses: {
+      create: () => {
+        creates++;
+        return creates === 1
+          ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old' })
+          : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new' });
+      },
+      prompt: () => acceptedSubmission()
+    }
+  });
+  assert.equal((await h.session.submit(attachedDraft('Change with file'))).kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.equal((await h.session.submit(draft('Waiting change'))).kind, 'queued');
+  assert.equal(h.queueRow.prompt(), 'Waiting change');
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q1', pending: true, submission_id: firstId });
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  assert.equal(h.lastRun().phase, 'asking');
+
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'My answer' } };
+  await h.page.document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+  const refused = await detail.response;
+  assert.equal(refused.ok, false);
+  assert.notEqual(refused.retired, true, 'the question stays available to retry');
+  assert.equal(refused.retryStream, 'old');
+  assert.match(refused.message, /Remove or restore the waiting change/);
+  assert.equal(creates, 1, 'the paused process is not restarted while the slot is occupied');
+  assert.equal(h.api.prompts().length, 1);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.prompt(), 'Waiting change', 'the waiting change keeps its place');
+  assert.equal(h.restored.length, 0, 'the composer draft is never overwritten or offered a declined restore');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.deepEqual([...h.lastRun().pending], ['q1']);
+
+  h.queueRow.remove();
+  assert.equal(h.queueRow.hidden(), true);
+  const retry = { ...detail, response: undefined };
+  await h.page.document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail: retry }));
+  const held = await retry.response;
+  assert.equal(held.ok, false);
+  assert.equal(held.retired, true);
+  assert.match(held.message, /Review/);
+  assert.equal(creates, 2);
+  assert.equal(h.api.prompts().length, 1, 'nothing is sent automatically');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.sendHidden(), true, 'the reviewed question waits for the person');
+  assert.match(h.queueRow.prompt(), /Change with file/);
+  assert.match(h.queueRow.prompt(), /My answer/);
+  assert.match(h.queueRow.prompt(), /notes\.txt/);
+  assert.equal(h.restored.length, 0);
+
+  restoreDeclined = false;
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.match(h.restored[0].text, /Change with file/);
+  assert.match(h.restored[0].text, /My answer/);
+  assert.equal(h.restored[0].attachments[0].id, 'file-1');
+  h.dispose();
+});

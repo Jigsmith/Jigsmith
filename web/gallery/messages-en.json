@@ -1057,6 +1057,10 @@
     "message": "Remove or restore the waiting change before continuing another conversation.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.removeOrRestoreTheWaitingChangeBeforeAnswering": {
+    "message": "Remove or restore the waiting change before answering this question again.",
+    "description": "Modify mode, a refusal on a paused question whose file-bearing message needs review when another change is already waiting. Removing or restoring the waiting change frees the one waiting place for the reviewed message."
+  },
   "modify.session.respondToJigsmithSRequestIn": {
     "message": "Answer Jigsmith’s request in the conversation first.",
     "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
