@@ -7115,3 +7115,189 @@ test('a refused inherited follow-up through the composer lets a picked file repl
   composer.dispose();
   h.dispose();
 });
+
+// --- R22 retry-before-dispatch lifecycle regressions (Exh-b81t) -------------
+
+for (const change of ['none', 'replacement', 'clear']) {
+  test(`a failed retry preflight keeps the uncertain upload through late acceptance after active ${change}`, async () => {
+    const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+    const replacement = { id: 'saved-2', name: 'other.csv', mime_type: 'text/csv', size: 8 };
+    let failPreflight = false;
+    let composer;
+    const h = await harness({
+      beforeSend: async () => failPreflight ? null : { headSeq: 7, frameCurrent: true },
+      onAttachments: state => composer?.setAttachments?.(state),
+      onAdmitted: (draft, meta = {}) => { if (meta.direct) composer?.acceptDraft?.(draft); },
+      responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+          attachments: [original], attachment_revision: 1
+        }),
+        prompt: () => Promise.reject(new Error('network down')),
+        ticket: call => {
+          const query = new URLSearchParams(call.query);
+          if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+          return json(201, {
+            sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+            attachments: [original], attachment_revision: 1,
+            submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+          });
+        }
+      }
+    });
+    assert.equal(await h.session.prepare(), true);
+    composer = await attachComposer(h);
+    h.page.byId('modify-request').value = 'Check the file';
+    assert.equal((await composer.sendDraft()).kind, 'held');
+    const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+    const wire = h.api.prompts()[0].body.get('request');
+
+    failPreflight = true;
+    const retry = await composer.sendDraft();
+    assert.equal(retry.kind, 'held', 'a failed local preflight is not a server refusal');
+    assert.equal(h.api.prompts().length, 1, 'the failed retry dispatches nothing');
+    assert.equal(h.page.byId('modify-request').value, 'Check the file');
+
+    if (change !== 'none') {
+      h.emit({ type: 'jigsmith_attachments',
+        attachments: change === 'replacement' ? [replacement] : [], attachment_revision: 2 });
+      await h.settle();
+      assert.equal(h.page.byId('modify-attachment-list').children[0]?.dataset?.attachmentId, 'saved-1',
+        'the foreign active change cannot rewrite the held retry selection');
+    }
+
+    h.emit({ type: 'message_end',
+      message: { role: 'user', content: 'Check the file', timestamp: 1 }, submission_id: id });
+    h.emit({ type: 'agent_settled', submission_id: id });
+    await h.settle();
+    assert.equal(h.page.byId('modify-request').value, '', 'late acceptance clears the unchanged draft once');
+    assert.equal((await composer.sendDraft()).kind, 'skipped',
+      'the accepted draft cannot be sent again under a fresh id');
+    assert.equal(h.api.prompts().length, 1);
+    assert.equal(h.api.prompts()[0].headers['X-Jigsmith-Submission-ID'], id);
+    assert.equal(h.api.prompts()[0].body.get('request'), wire);
+    composer.dispose();
+    h.dispose();
+  });
+}
+
+test('matching acceptance during a failed retry preflight keeps the run, Stop and paused answer', async () => {
+  const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+  let gate = null;
+  let composer;
+  const h = await harness({
+    beforeSend: async () => gate ? gate.promise : { headSeq: 7, frameCurrent: true },
+    onAttachments: state => composer?.setAttachments?.(state),
+    onAdmitted: (draft, meta = {}) => { if (meta.direct) composer?.acceptDraft?.(draft); },
+    responses: {
+      create: call => {
+        const body = JSON.parse(call.body);
+        if (body.idle_question_stream) {
+          return json(201, {
+            id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-2', stream_id: 'stream-2',
+            attachments: [], attachment_revision: 0
+          });
+        }
+        return json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+          attachments: [original], attachment_revision: 1
+        });
+      },
+      prompt: () => Promise.reject(new Error('network down')),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+        return json(201, {
+          sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+          attachments: [original], attachment_revision: 1,
+          submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+        });
+      }
+    }
+  });
+  assert.equal(await h.session.prepare(), true);
+  composer = await attachComposer(h);
+  h.page.byId('modify-request').value = 'Change with file';
+  assert.equal((await composer.sendDraft()).kind, 'held');
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+
+  gate = deferred();
+  h.questionCards.set('agent-interaction-q1', { querySelector: selector => selector === 'form' ? {} : null });
+  const sending = composer.sendDraft();
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'the retry is waiting on its preflight');
+
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: 'Change with file', timestamp: 1 }, submission_id: id });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q1', pending: true, submission_id: id });
+  await h.settle();
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  await h.settle();
+  assert.equal(h.page.byId('modify-request').value, '', 'matching acceptance clears the retry draft during preflight');
+
+  gate.resolve(null);
+  await h.settle();
+  const result = await sending;
+  assert.equal(result.kind, 'accepted', 'acceptance during preflight is honored over the failed check');
+  assert.equal(h.api.prompts().length, 1, 'the failed retry dispatches nothing');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.stopHidden(), false, 'Stop stays with the accepted run');
+  assert.deepEqual([...h.lastRun().pending], ['q1']);
+
+  const detail = { sessionId: 'session-1', streamId: 'stream-1', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'My answer' } };
+  await h.page.document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+  const answer = await detail.response;
+  assert.ok(answer, 'the paused answer is not ignored');
+  assert.equal(answer.retired, true);
+  assert.match(answer.message, /Review/);
+  composer.dispose();
+  h.dispose();
+});
+
+test('matching acceptance during a retry privacy wait dispatches once', async () => {
+  let promptCalls = 0;
+  const privacy = privacyStub(false);
+  const privacyGate = deferred();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [], attachment_revision: 0, private_state: false, privacy_revision: 0
+    }),
+    prompt: () => {
+      promptCalls++;
+      return promptCalls === 1 ? Promise.reject(new Error('network down')) : acceptedSubmission();
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+      return json(201, {
+        sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+        submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+      });
+    },
+    privacy: () => privacyGate.promise
+  } });
+  assert.equal((await h.session.submit(attachedDraft('Retry during privacy'))).kind, 'held');
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+
+  const changing = h.session.setPrivate(true);
+  const retry = h.session.submit(attachedDraft('Retry during privacy'));
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'the retry waits for the privacy write');
+
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: 'Retry during privacy', timestamp: 1 }, submission_id: id });
+  await h.settle();
+  privacyGate.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+  await changing;
+  await h.settle();
+  const result = await retry;
+  assert.equal(result.kind, 'accepted');
+  assert.equal(h.api.prompts().length, 1, 'the already accepted retry does not dispatch');
+  assert.equal(h.lastRun().phase, 'working');
+  assert.equal(h.stopHidden(), false);
+  h.dispose();
+});

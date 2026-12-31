@@ -1374,11 +1374,60 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return { status: applySubmissionTicket(run, result.ticket.submission, result.ticket.stream_sequence) };
   }
 
+  // A retry of an uncertain submission keeps that submission's ownership until
+  // matching acceptance or a definitive server refusal. A local check that
+  // fails before the request leaves is not a refusal: the held draft and its
+  // frozen selection stay attached to the original request id.
+  function ownsUncertainSubmission(entry) {
+    return Boolean(entry?.retryOfUncertain && entry.submissionId
+      && uncertainSubmission?.id === entry.submissionId);
+  }
+
+  function ownsUncertainRetry(entry, run) {
+    return Boolean(ownsUncertainSubmission(entry) && run?.submissionId
+      && run.submissionId === entry.submissionId);
+  }
+
+  // Acceptance received while an admission awaits a local check is
+  // authoritative: keep the accepted run (or its reconciled result) instead
+  // of resetting it as a failed send.
+  function acceptedBeforeDispatch(run) {
+    if (!run?.submissionId || !(run.submissionPositive || run.pausedAccepted)) return null;
+    if (run.finished) {
+      return run.pausedAccepted
+        ? { kind: 'accepted' }
+        : (reconciledSubmissionResult(run) || { kind: 'accepted' });
+    }
+    if (admitted !== run) return null;
+    setPhase(pendingQuestionForRun() ? 'asking' : 'working');
+    return { kind: 'accepted' };
+  }
+
+  function failBeforeDispatch(run, entry, reason, { held = false, announced = false } = {}) {
+    const accepted = acceptedBeforeDispatch(run);
+    if (accepted) return accepted;
+    if (admitted === run) admitted = null;
+    setPhase('idle');
+    holdQueuedSlot(announced ? '' : reason);
+    publishRun();
+    if (ownsUncertainRetry(entry, run)) {
+      return { kind: 'held', message: reason, ...(announced ? { announced: true } : {}) };
+    }
+    const refused = rejectedSwitch(reason);
+    return announced ? { ...refused, announced } : held ? { kind: 'held', message: reason } : refused;
+  }
+
   // Fresh and queued requests share the same admission and version checks.
   async function admit(entry) {
     const refusal = admissionRefusal();
-    if (refusal) return rejectedSwitch(refusal);
-    if (observing && !reclaimReloaded()) return { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    if (refusal) {
+      return ownsUncertainSubmission(entry) ? { kind: 'held', message: refusal } : rejectedSwitch(refusal);
+    }
+    if (observing && !reclaimReloaded()) {
+      return ownsUncertainSubmission(entry)
+        ? { kind: 'held', message: OBSERVING_READ_ONLY }
+        : { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    }
     if (entry.privacyMismatch) {
       return { kind: 'held', message: msg("modify.session.privacyChangeHeldThisMessage"), review: true };
     }
@@ -1392,31 +1441,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
     const gate = await gateFor(entry.draft);
     const gateRefusal = admissionRefusal();
+    const accepted = acceptedBeforeDispatch(run);
+    if (accepted) return accepted;
     if (admitted !== run) return rejectedSwitch(gateRefusal || msg("modify.session.theConversationChangedTryAgain"));
     if (gateRefusal || !gate.ok) {
-      admitted = null;
-      setPhase('idle');
-      holdQueuedSlot(gateRefusal || gate.reason);
-      publishRun();
-      return { kind: !gateRefusal && gate.hold ? 'held' : 'rejected', message: gateRefusal || gate.reason };
+      return failBeforeDispatch(run, entry, gateRefusal || gate.reason,
+        { held: !gateRefusal && gate.hold });
     }
     run.startSeq = gate.headSeq;
 
     const opened = await openSession();
     const startRefusal = admissionRefusal();
+    const acceptedAfterOpen = acceptedBeforeDispatch(run);
+    if (acceptedAfterOpen) return acceptedAfterOpen;
     if (admitted !== run) return rejectedSwitch(startRefusal || msg("modify.session.theConversationChangedTryAgain"));
     if (!opened || startRefusal) {
-      admitted = null;
-      setPhase('idle');
       // `announced`: the conversation and the key notices have said it, so
       // neither the queue row nor the caller repeats it.
       const announced = !startRefusal && keyRefused;
-      holdQueuedSlot(announced ? '' : startRefusal || startupFailure);
-      publishRun();
-      const refused = rejectedSwitch(startRefusal || startupFailure);
-      return announced ? { ...refused, announced } : refused;
+      return failBeforeDispatch(run, entry, startRefusal || startupFailure, { announced });
     }
-    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    if (run.stopRequested) return failBeforeDispatch(run, entry, msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
     return sendPrompt(run, entry);
@@ -1457,11 +1502,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // this left is what the turn runs under. Whether it took is the server's
     // to say: the prompt names what the person meant, below.
     await privacyWrite;
-    if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
+    const acceptedBeforeSend = acceptedBeforeDispatch(run);
+    if (acceptedBeforeSend) return acceptedBeforeSend;
+    if (disposed || leaving) {
+      return ownsUncertainRetry(entry, run)
+        ? failBeforeDispatch(run, entry, PAGE_CLOSING)
+        : rejectedSwitch(PAGE_CLOSING);
+    }
     if (admitted !== run || !currentSessionStream(sentSession, sentStream)) {
+      if (ownsUncertainRetry(entry, run) && admitted === run) {
+        return failBeforeDispatch(run, entry, msg("modify.session.theConversationChangedTryAgain"));
+      }
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
-    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    if (run.stopRequested) {
+      return failBeforeDispatch(run, entry, msg("modify.session.youStoppedThisChange"));
+    }
     if (staleSelection(entry)) {
       admitted = null;
       setPhase('idle');
