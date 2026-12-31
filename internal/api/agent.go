@@ -231,6 +231,10 @@ func writeAgentCreateError(w http.ResponseWriter, r *http.Request, op string, er
 		writeError(w, http.StatusTooManyRequests, err.Error())
 		return
 	}
+	if errors.Is(err, agent.ErrDeviceEnded) {
+		writeError(w, http.StatusUnauthorized, messages.Text(requestLocale(r), "server.api.status.unauthorized"))
+		return
+	}
 	serverError(w, r, op, err)
 }
 
@@ -391,7 +395,7 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 		resp["transcript_html"] = transcript
 		resp["transcript_since"] = snapshot.Since
 	}
-	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
+	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID, principalFromCtx(ctx).AppDevice != "")
 	if err != nil {
 		return nil, err
 	}
@@ -535,11 +539,12 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
+	ctx := agent.WithPageDevice(r.Context(), principalFromCtx(r.Context()).AppDevice)
 	send := func() error {
 		if idleOnly {
-			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
+			return s.PromptIdle(ctx, req.Message, images, descriptors, req.TimeZone)
 		}
-		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
+		return s.Prompt(ctx, req.Message, images, descriptors, req.TimeZone)
 	}
 	// A prompt sent under one privacy is not started under the other. The
 	// session checks as the prompt reaches the agent, so a change that lands
@@ -547,7 +552,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if req.ExpectPrivateState != nil {
 		expected := *req.ExpectPrivateState
 		send = func() error {
-			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
+			return s.PromptHeldTo(ctx, expected, ro.artifactPrivacyDefault(ctx, s),
 				idleOnly, req.Message, images, descriptors, req.TimeZone)
 		}
 	}
@@ -575,6 +580,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, agent.ErrConnectorPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
+			return
+		case errors.Is(err, agent.ErrDeviceEnded):
+			writeError(w, http.StatusUnauthorized, messages.Text(requestLocale(r), "server.api.status.unauthorized"))
 			return
 		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))

@@ -225,6 +225,38 @@ func TestRevokingAPhoneEndsTheWorkItsPagesStarted(t *testing.T) {
 	waitForConversationRelease(t, m, s.ID)
 }
 
+func TestRevokingAPhoneWhileItsWorkStartsRefusesIt(t *testing.T) {
+	m := newLimitedManager(t)
+	m.CloseDevice(7, "phone")
+	for _, opts := range []CreateOpts{{PageDeviceID: "phone"}, {MobileDeviceID: "phone"}} {
+		opts.OwnerID, opts.Provider, opts.APIKey = 7, "anthropic", "k"
+		_, err := m.Create(t.Context(), opts)
+		require.ErrorIs(t, err, ErrDeviceEnded)
+	}
+	require.Empty(t, m.sessions)
+}
+
+func TestRevokingAPhoneEndsTheTurnItAskedABrowserConversationFor(t *testing.T) {
+	m := newLimitedManager(t)
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
+	require.NoError(t, err)
+	ask := func(device string) {
+		// This agent takes a prompt and never answers.
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		require.ErrorIs(t, s.Prompt(WithPageDevice(ctx, device), "Make it blue", nil, nil, ""), context.DeadlineExceeded)
+		require.Equal(t, device, s.grant.Device())
+	}
+	ask("phone")
+	ask("") // the browser took the conversation back
+	m.CloseDevice(7, "phone")
+	require.NotNil(t, m.Get(7, s.ID))
+	require.ErrorIs(t, s.Prompt(WithPageDevice(t.Context(), "phone"), "Make it red", nil, nil, ""), ErrDeviceEnded)
+	ask("tablet")
+	m.CloseDevice(7, "tablet")
+	waitForConversationRelease(t, m, s.ID)
+}
+
 // restartHook runs while a replacement process is being prepared.
 type restartHook struct {
 	agentStore
@@ -341,6 +373,7 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 			m.mu.Lock()
 			m.idleQuestions[s.ID] = q // for the next case
 			m.mu.Unlock()
+			m.endedDevices.Delete("phone")
 		}
 	}
 }

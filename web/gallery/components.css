@@ -664,17 +664,19 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 .pip-name{min-width:0;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (pointer:coarse),(max-width:767px){
   .pip-title{min-width:44px}
+  .pip-menu{font-size:0.9375rem}
   .pip-menu a,.pip-menu button{min-height:44px}
+  .pip-menu .action-menu-help{max-width:240px;font-size:0.8125rem}
 }
 @media(max-width:480px){
   .pip-title{gap:4px;padding:0 4px}
-  .pip-name{max-width:20vw}
+  .pip-name{max-width:none}
   .pip-caret{display:none}
 }
 
 .app-header a.btn:not(.btn-sec){color:var(--color-on-accent)}
 
-@media(max-width:480px){.pip-edit{display:none}.pip-name{max-width:28vw}}
+@media(max-width:480px){.pip-edit{display:none}}
 
 .app-header a.btn-sec{color:var(--color-ink-soft)}
 

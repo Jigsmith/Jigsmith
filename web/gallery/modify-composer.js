@@ -224,13 +224,6 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
       return { kind: 'skipped', message: msg("modify.composer.thereIsNothingToSendYet") };
     }
     cancelSendWindow('');
-    // Before anything says it is being sent.
-    const allowed = askToUseAI();
-    if (allowed && !await allowed) {
-      notice = msg('gallery.aiNotAllowed');
-      paint();
-      return { kind: 'rejected', message: notice };
-    }
     // Freeze first, while the words are still where the person said them.
     voice.stop();
     const submitted = draft();
@@ -240,10 +233,9 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
     marks.hold?.(carried);
     sending = true;
     notice = '';
-    paint();
     let result;
     try {
-      result = await submit(submitted);
+      result = await submitAllowed(submitted);
     } catch {
       result = { kind: 'rejected', message: msg("modify.sendFailed") };
     }
@@ -277,6 +269,15 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
     }
     paint();
     return result;
+  }
+
+  // In the iPhone app the person may first be asked to allow AI, and until they
+  // answer nothing says the request is being sent.
+  async function submitAllowed(submitted) {
+    const allowed = askToUseAI();
+    if (allowed && !await allowed) return { kind: 'rejected', message: msg('gallery.aiNotAllowed') };
+    paint();
+    return submit(submitted);
   }
 
   // Clear only what the send carried away: text that is still exactly what was

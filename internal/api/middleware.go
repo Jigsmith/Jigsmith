@@ -239,8 +239,8 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 // kind, if agentScopeAllows its route, and refuses it otherwise.
 func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
 	scope := g.Scope()
-	if scope.DeviceID != "" {
-		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
+	if device := g.Device(); device != "" {
+		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, device, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
 			mobileError(w, r, err)
 			return
 		}

@@ -489,7 +489,7 @@ func TestEventStreamAcceptsTheSessionCookie(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code,
 		"the service token is not a stream credential: a URL reaches logs and history")
 
-	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID)
+	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID, false)
 	require.NoError(t, err)
 	req = httptest.NewRequest("GET", "/api/agent/sessions/none/events?ticket="+url.QueryEscape(ticket), nil)
 	w = httptest.NewRecorder()

@@ -913,3 +913,16 @@ test("a no to AI in the iPhone app keeps the words and says why", async () => {
   assert.match(p.status.textContent, /Allow AI in the app/);
   assert.equal(p.submissions.length, 0);
 });
+
+test("pressing Send again while the iPhone app asks about AI sends the first words once", async () => {
+  let answer;
+  const p = await fixture({ globals: { askToUseAI: () => new Promise(resolve => { answer = resolve; }) } });
+  await p.cue("Make it blue");
+  const first = p.composer.sendDraft();
+  p.request.value = "Make it blue and bigger";
+  assert.equal((await p.composer.sendDraft()).kind, "skipped");
+  answer(true);
+  assert.equal((await first).kind, "accepted");
+  assert.deepEqual(p.submissions.map(draft => draft.text), ["Make it blue"]);
+  assert.equal(p.request.value, "Make it blue and bigger");
+});

@@ -147,6 +147,7 @@ type Manager struct {
 	startingThemes map[string]bool   // artifacts whose theme update is starting
 	previewPeriods map[string]string // continuity of the artifact's privacy default
 	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
+	endedDevices   sync.Map          // signed-out devices, whose work may still be starting
 }
 
 // New materializes the extension and its relative imports
@@ -321,6 +322,18 @@ func (o CreateOpts) offersThemes() bool {
 // so this is only what losing a race for the same conversation looks like.
 var ErrSessionLive = errors.New("that conversation is already running")
 
+// ErrDeviceEnded refuses work for a device that was signed out as it began.
+var ErrDeviceEnded = errors.New("that device is signed out")
+
+type pageDeviceKey struct{}
+
+// WithPageDevice names the device whose web view asks for the prompt sent with
+// this context, or "" for a browser. The turn then ends when that device is
+// signed out, whoever started the conversation.
+func WithPageDevice(ctx context.Context, device string) context.Context {
+	return context.WithValue(ctx, pageDeviceKey{}, device)
+}
+
 // Create decrypted-key session: spawns the pi subprocess and starts its reader.
 func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error) {
 	widget := opts.WidgetOnly || opts.HomeOnly
@@ -438,6 +451,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if err != nil {
 		return nil, err
 	}
+	grant.SetPage(opts.PageDeviceID)
 	defer func() {
 		if !spawned {
 			m.cfg.Credentials.Revoke(grant) // no live subprocess ⇒ no live token
@@ -620,7 +634,6 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 
 		transcriptBaseline: baseline,
 		mobile:             mobile,
-		pageDevice:         opts.PageDeviceID,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -639,6 +652,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		m.mu.Unlock()
 		s.kill()
 		return nil, ErrSessionLive
+	}
+	// The device may have been signed out while Pi started, before CloseDevice
+	// could see this session.
+	if m.deviceEnded(grant.Device()) {
+		m.mu.Unlock()
+		s.kill()
+		return nil, ErrDeviceEnded
 	}
 	// Stop or signing out can drop the question while Pi starts. Then there is
 	// nothing left to restart.
@@ -957,7 +977,6 @@ type Session struct {
 	StreamID           string
 	StartedAt          time.Time
 	mobile             *mobileObserver
-	pageDevice         string
 	transcriptBaseline []TranscriptMessage
 
 	// provider and model are the configured credential's, kept for the usage
@@ -1493,6 +1512,13 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	// with it (api.versionProvenance reads it off the grant). Published as the
 	// prompt is written, once heldTo has let it through.
 	publish := func() error {
+		if device, browser := ctx.Value(pageDeviceKey{}).(string); browser {
+			s.grant.SetPage(device)
+		}
+		// Checked after it is recorded, so signing out sees one or the other.
+		if s.mgr.deviceEnded(s.grant.Device()) {
+			return ErrDeviceEnded
+		}
 		s.grant.SetPrompt(withoutHostNotices(message))
 		if err := s.writeSelection(selection); err != nil {
 			return err

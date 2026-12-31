@@ -44,6 +44,7 @@ final class WebLibrary: NSObject {
         for request in PageRequests.Name.allCases {
             configuration.userContentController.addScriptMessageHandler(page, contentWorld: .page, name: request.rawValue)
         }
+        PageView.watchFields(configuration.userContentController)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -302,9 +303,12 @@ extension WebLibrary: WKUIDelegate {
         let name = view.title?.components(separatedBy: " — Jigsmith").first ?? ""
         let popup = WebPopup(configuration, name: name, app: origin, render: renderOrigin)
         popup.didOpen = { [weak self, weak popup] in self?.popup = popup }
-        popup.didClose = { [weak self] in self?.popup = nil }
+        popup.didClose = { [weak self, weak popup] in if self?.popup === popup { self?.popup = nil } }
         popup.save = { [weak self] in self?.keep($0) }
-        popup.openPage = { [weak self] url in Task { await self?.show(url) } }
+        popup.openPage = { [weak self, weak popup] url in
+            popup?.didClose()
+            Task { await self?.show(url) }
+        }
         return popup.view
     }
 

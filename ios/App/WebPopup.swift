@@ -151,14 +151,36 @@ struct PageScale: Equatable {
     }
 }
 
-/// A web view without the bar of arrows above the keyboard, so what is being
-/// written keeps that room. A tap beside the field closes the keyboard.
+/// A web view that shows the bar of arrows and Done above the keyboard only
+/// where it helps: on a form’s fields, whose number pad has no other way to
+/// close. Somebody writing a message keeps that room for the page.
 final class PageView: WKWebView {
-    override var inputAccessoryView: UIView? { nil }
+    private var composing = false {
+        didSet { if composing != oldValue { firstResponder(in: scrollView)?.reloadInputViews() } }
+    }
+    override var inputAccessoryView: UIView? { composing ? nil : super.inputAccessoryView }
+
+    private func firstResponder(in view: UIView) -> UIView? {
+        view.isFirstResponder ? view : view.subviews.lazy.compactMap(firstResponder).first
+    }
+
+    /// Pages and the windows they open share one controller, so once is enough.
+    static func watchFields(_ pages: WKUserContentController) {
+        pages.add(FieldWatch(), contentWorld: .defaultClient, name: "field")
+    }
+
+    private final class FieldWatch: NSObject, WKScriptMessageHandler {
+        func userContentController(_ pages: WKUserContentController, didReceive message: WKScriptMessage) {
+            (message.webView as? PageView)?.composing = message.body as? Bool == true
+        }
+    }
 
     /// WebKit reveals a field before the page gets shorter, and not again after.
     /// Runs in every frame, because the field may be an artifact’s own.
-    static let revealsField = WKUserScript(source: """
+    static let followsField = WKUserScript(source: """
+        addEventListener("focusin", ({ target }) => {
+          webkit.messageHandlers.field.postMessage(target.matches("textarea, [contenteditable]"));
+        });
         addEventListener("resize", () => {
           const field = document.activeElement;
           if (!field?.matches("input, textarea, select, [contenteditable]")) return;
@@ -203,7 +225,7 @@ private struct WebFrame: UIViewRepresentable {
         let pages = view.configuration.userContentController
         pages.removeAllUserScripts()
         pages.addUserScript(WKUserScript(source: scale.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        pages.addUserScript(PageView.revealsField)
+        pages.addUserScript(PageView.followsField)
         view.evaluateJavaScript(scale.script)
     }
 }

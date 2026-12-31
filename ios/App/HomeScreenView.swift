@@ -100,7 +100,13 @@ struct HomeScreenView: View {
                         Label(live.hasHomeWidget ? "Edit the widget" : "Start from a layout", systemImage: "slider.horizontal.3")
                     }
                 } header: {
-                    if !live.hasHomeWidget { SheetHeading("No widget yet") }
+                    if !live.hasHomeWidget {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: live.title).font(.brand(.headline, .semibold)).foregroundStyle(.ink)
+                            Text("No widget yet").font(.brand(.subheadline)).foregroundStyle(.mutedInk)
+                        }
+                        .textCase(nil).padding(.bottom, 2)
+                    }
                 } footer: {
                     if !live.hasHomeWidget { SheetNote("Put this artifact’s numbers and buttons on your Home Screen.") }
                 }

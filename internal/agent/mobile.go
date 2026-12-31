@@ -412,10 +412,14 @@ func (o *mobileObserver) sent(err error) {
 
 // Revoke the sidecar credential as well as disconnecting waiting readers.
 func (m *Manager) CloseDevice(owner int64, device string) {
+	if device == "" {
+		return
+	}
+	m.endedDevices.Store(device, true)
 	var closing []*Session
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if s.OwnerID == owner && device != "" && (s.OnDevice(device) || s.pageDevice == device) {
+		if s.OwnerID == owner && s.grant.Device() == device {
 			s.markStopping()
 			closing = append(closing, s)
 		}
@@ -426,4 +430,9 @@ func (m *Manager) CloseDevice(owner int64, device string) {
 		m.cfg.Credentials.Revoke(s.grant)
 		s.kill()
 	}
+}
+
+func (m *Manager) deviceEnded(device string) bool {
+	_, ended := m.endedDevices.Load(device)
+	return device != "" && ended
 }

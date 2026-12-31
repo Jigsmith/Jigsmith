@@ -73,6 +73,8 @@ type Grant struct {
 	// saved data is private (Exh-uf6a), made by the owner in Modify. Nil until
 	// they make one, which leaves the artifact's setting in force.
 	stateChoice *bool
+	// page is the device whose web view asked for the work in progress.
+	page string
 }
 
 // SessionID is the chat this credential belongs to.
@@ -90,6 +92,26 @@ func (g *Grant) Prompt() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.prompt
+}
+
+// SetPage records the device whose web view asked for the work that follows,
+// or "" for a browser. A page works as a browser does, so this changes nothing
+// about what the credential reaches, only how long it lasts.
+func (g *Grant) SetPage(device string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.page = device
+}
+
+// Device is the enrolled device this credential works for, or "". Without that
+// device's access the credential has none.
+func (g *Grant) Device() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.scope.DeviceID != "" {
+		return g.scope.DeviceID
+	}
+	return g.page
 }
 
 // SetStatePrivate records the owner's choice, in the conversation this
