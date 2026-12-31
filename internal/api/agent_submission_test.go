@@ -603,3 +603,68 @@ func TestSubmissionRefusalReplayCataloguesStoredRuntimeText(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmissionRequirementErrorsUseCatalog(t *testing.T) {
+	r := newTestRouter(t)
+	artifactID := createArtifact(t, r, map[string]any{"title": "Requirements", "body": counterBody})
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  if [ -n "$id" ]; then printf '{"type":"response","id":"%s","success":true}\n' "$id"; fi
+done
+`
+	session, _ := scriptedSubmissionSession(t, r, artifactID, script)
+	const id = "sub-requirement-1"
+	base := "/api/agent/sessions/" + session.ID
+	for _, tc := range []struct {
+		name     string
+		path     string
+		headerID bool
+		message  string
+	}{
+		{
+			name:    "ticket requires stream",
+			path:    base + "/ticket?submission_id=" + id,
+			message: "server.api.agent.submissionStreamRequired",
+		},
+		{
+			name:     "prompt requires idle",
+			path:     base + "/prompt",
+			headerID: true,
+			message:  "server.api.agent.submissionIdleRequired",
+		},
+		{
+			name:     "prompt requires stream",
+			path:     base + "/prompt?idle_only=1",
+			headerID: true,
+			message:  "server.api.agent.submissionStreamRequired",
+		},
+		{
+			name:    "abort requires stream",
+			path:    base + "/abort?submission_id=" + id,
+			message: "server.api.agent.submissionStreamRequired",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{"message":"hello"}`))
+			req.Header.Set("Authorization", authHeader())
+			req.Header.Set("Content-Type", "application/json")
+			if tc.headerID {
+				req.Header.Set(agentSubmissionIDHeader, id)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "true", w.Header().Get("X-Jigsmith-Error"))
+			assert.Empty(t, w.Header().Get(agentSubmissionStatusHeader))
+			assert.Empty(t, w.Header().Get(agentSubmissionReplayedHeader))
+			var body struct {
+				Error string `json:"error"`
+				Code  string `json:"code"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			assert.Equal(t, messages.Text(messages.EnglishUS, tc.message), body.Error)
+			assert.Empty(t, body.Code)
+		})
+	}
+}

@@ -424,7 +424,7 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	submissionID := query.Get("submission_id")
 	if submissionID != "" {
 		if query.Get("stream_id") == "" {
-			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.submissionStreamRequired"))
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {
@@ -547,11 +547,11 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	submissionID := r.Header.Get(agentSubmissionIDHeader)
 	if submissionID != "" {
 		if !idleOnly {
-			writeError(w, http.StatusBadRequest, "submission id requires idle_only=1")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.submissionIdleRequired"))
 			return
 		}
 		if r.URL.Query().Get("stream_id") == "" {
-			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.submissionStreamRequired"))
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {
@@ -766,7 +766,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 	}
 	if submissionID := r.URL.Query().Get("submission_id"); submissionID != "" {
 		if r.URL.Query().Get("stream_id") == "" {
-			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.submissionStreamRequired"))
 			return
 		}
 		if !agent.ValidSubmissionID(submissionID) {

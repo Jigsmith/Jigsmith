@@ -314,9 +314,17 @@
     "message": "this message id was already used for a different message",
     "description": "API error when a client reuses a submission identifier for a different message or attachment selection than it first named."
   },
+  "server.api.agent.submissionIdleRequired": {
+    "message": "submission id requires idle_only=1",
+    "description": "API error when a request carries a submission id without idle_only=1. Keep the field name and value as is."
+  },
   "server.api.agent.submissionStopped": {
     "message": "This message was stopped before it was sent.",
     "description": "API error when Stop was pressed before a submitted message reached the agent."
+  },
+  "server.api.agent.submissionStreamRequired": {
+    "message": "submission id requires stream_id",
+    "description": "API error when a request carries a submission id without naming the conversation's live stream. Keep the field name as is."
   },
   "server.api.agent.storedAPIKeyUnreadableReEnter": {
     "message": "Jigsmith couldn’t read the saved API key. Enter it again in Settings.",
