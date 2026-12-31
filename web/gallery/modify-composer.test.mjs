@@ -804,6 +804,33 @@ test("restoreDraft restores the words but never overwrites an unrelated draft", 
   assert.equal(f.composer.restoreDraft({ ...held, id: "draft-9" }), true);
 });
 
+test("an explicit clear accepts Restore only while the composer is otherwise empty", async () => {
+  const f = await fixture({ attachments: true });
+  const active = { id: "a1", name: "shot.png", mime_type: "image/png", size: 12 };
+  const held = { id: "queued-1", text: "Restore me", marks: [],
+    attachments: [{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }],
+    attachmentRevision: 1 };
+  f.composer.setAttachments({ attachments: [active], revision: 1 });
+  await f.clear.click();
+  assert.equal(f.list.children.length, 0, "the cleared selection shows no files");
+  assert.equal(f.empty.hidden, false);
+
+  await f.cue("Edited after clearing");
+  assert.equal(f.composer.restoreDraft(held), false, "an edit is never overwritten");
+  assert.equal(f.request.value, "Edited after clearing");
+  await f.cue("");
+
+  f.setMarks({ marks: [mark("m1", 1)] });
+  assert.equal(f.composer.restoreDraft(held), false, "a mark is never overwritten");
+  f.setMarks({ marks: [] });
+
+  assert.equal(f.composer.restoreDraft(held), true);
+  assert.equal(f.request.value, "Restore me");
+  assert.equal(f.list.children.length, 1);
+  assert.match(textOf(f.list.children[0]), /notes\.txt/);
+  f.composer.dispose();
+});
+
 // ----------------------------------------------------------------- dictation
 
 test("the microphone is hidden where the browser cannot dictate", async () => {

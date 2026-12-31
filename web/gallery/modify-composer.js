@@ -299,6 +299,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return !draftIsEmpty() || currentMarks().length > 0;
   }
 
+  // An explicit Clear keeps its [] selection on the wire, but an otherwise
+  // empty composer may still accept a specific Restore in its place.
+  function restoreTargetIsEmpty() {
+    if (connectionId) return false;
+    if ((request ? String(request.value ?? '').trim() : '') !== '') return false;
+    if (selection === null) return true;
+    return Array.isArray(selection) && selection.length === 0 && currentMarks().length === 0;
+  }
+
   // Words are the request. Marks and files are context, so their presence never
   // blocks a send and their absence never makes one. An unavailable selected file
   // does block sending until it is removed or replaced.
@@ -1266,7 +1275,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (!incoming || typeof incoming !== 'object') return false;
     // Never overwrite a draft the person is writing; restoring is for a draft
     // this composer itself lost (a held request, a failure, a surface swap).
-    if (!draftIsEmpty() && incoming.id !== draftId) return false;
+    if (!restoreTargetIsEmpty() && incoming.id !== draftId) return false;
     voice.cancel();
     // The draft is the person's again, and so are the marks it was holding.
     marks.release?.((Array.isArray(incoming.marks) ? incoming.marks : []).map(mark => mark?.id));

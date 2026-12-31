@@ -1461,3 +1461,112 @@ for (const scenario of savedSelectionScenarios) {
     page.services.dispose();
   });
 }
+
+// --- R15 regression: explicit Restore replaces an empty cleared selection ----
+
+test("explicit Restore replaces an emptied selection for a mixed queued review", async () => {
+  const { page, agent, prompts } = await prepareResetPage({
+    prompt: (call, count) => count === 2 ? Promise.reject(new Error("network down")) : reply(202, {}),
+    ticket: call => new URLSearchParams(call.query).get("submission_id")
+      ? reply(409, { process_lost: true, durable: false })
+      : reply(201, { sse_ticket: "ticket-2" })
+  });
+  page.byId("modify-request").value = "First turn";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  const firstId = prompts[0].headers[submissionHeader];
+  assert.equal(page.services.reuseAttachments("session-1", resetSavedFile), true);
+  await addDraftFile(page, "local.txt");
+  page.byId("modify-request").value = "Queued mixed";
+  assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+
+  assert.equal(page.byId("modify-attachment-list").children.length, 1);
+  await page.byId("modify-clear-attachments").click();
+  assert.equal(page.byId("modify-attachment-list").children.length, 0);
+  assert.equal(page.byId("modify-request").value, "");
+
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "First turn" }], timestamp: 1 },
+    attachments: [resetSavedFile], attachment_revision: 1, submission_id: firstId });
+  agent.latest().emit({ type: "agent_settled", submission_id: firstId });
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  assert.equal(page.byId("modify-queue").hidden, false);
+  assert.equal(page.byId("modify-queue-restore").hidden, false);
+  assert.equal(page.byId("modify-queue-send").hidden, true);
+  assert.equal(page.byId("modify-request").value, "");
+  assert.equal(page.byId("modify-attachment-list").children.length, 0);
+
+  await page.byId("modify-queue-restore").click();
+  assert.equal(page.byId("modify-queue").hidden, true);
+  assert.equal(page.byId("modify-request").value, "Queued mixed");
+  const list = page.byId("modify-attachment-list");
+  assert.equal(list.children.length, 2);
+  assert.match(textOf(list.children[0]), /notes\.txt/);
+  assert.match(textOf(list.children[1]), /local\.txt/);
+  await list.children[0].children.at(-1).click();
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await settleServices();
+  assert.equal(prompts.length, 3);
+  assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
+  page.services.dispose();
+});
+
+test("explicit Restore replaces an emptied selection for a reviewed paused question", async () => {
+  const { page, agent, prompts } = await prepareResetPage({
+    create: (call, creates) => reply(201, {
+      id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-" + creates,
+      stream_id: "stream-" + creates,
+      attachments: creates === 1 ? [resetSavedFile] : [],
+      attachment_revision: creates === 1 ? 1 : 0,
+      private_state: false, privacy_revision: 0
+    })
+  });
+  page.byId("modify-request").value = "Change with file";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  const firstId = prompts[0].headers[submissionHeader];
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Change with file" }], timestamp: 1 },
+    attachments: [resetSavedFile], attachment_revision: 1, submission_id: firstId });
+  const originalGet = page.document.getElementById;
+  page.document.getElementById = id => id === "agent-interaction-q1"
+    ? { querySelector: selector => selector === "form" ? {} : null }
+    : originalGet(id);
+  agent.latest().emit({ type: "jigsmith_interaction", kind: "questions", blocking: true,
+    requestId: "q1", pending: true, submission_id: firstId });
+  agent.latest().emit({ type: "jigsmith_question_paused", requestId: "q1" });
+
+  assert.equal(page.byId("modify-attachment-list").children.length, 1);
+  await page.byId("modify-clear-attachments").click();
+  assert.equal(page.byId("modify-attachment-list").children.length, 0);
+  assert.equal(page.byId("modify-request").value, "");
+
+  const detail = { sessionId: "session-1", streamId: "stream-1", requestId: "q1",
+    questions: [{ id: "title", question: "Which title?" }],
+    responseBody: { action: "message", message: "My answer" } };
+  await page.document.dispatchEvent(new CustomEvent("jigsmith:resume-question", { detail }));
+  const result = await detail.response;
+  assert.equal(result.ok, false);
+  assert.equal(result.retired, true);
+  assert.equal(page.byId("modify-queue").hidden, false);
+  assert.equal(page.byId("modify-queue-restore").hidden, false);
+  assert.equal(page.byId("modify-queue-send").hidden, true);
+  assert.equal(page.byId("modify-request").value, "");
+  assert.equal(page.byId("modify-attachment-list").children.length, 0);
+
+  await page.byId("modify-queue-restore").click();
+  assert.equal(page.byId("modify-queue").hidden, true);
+  assert.match(page.byId("modify-request").value, /Change with file/);
+  assert.match(page.byId("modify-request").value, /My answer/);
+  const list = page.byId("modify-attachment-list");
+  assert.equal(list.children.length, 1);
+  assert.match(textOf(list.children[0]), /notes\.txt/);
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  const resent = promptBodyOf(prompts[1]);
+  assert.match(resent.message, /My answer/);
+  assert.deepEqual(JSON.parse(JSON.stringify(resent.attachments)), [{ id: resetSavedFile.id }]);
+  page.services.dispose();
+});
