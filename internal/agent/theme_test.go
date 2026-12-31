@@ -267,7 +267,7 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 `
 	s.process = newScratchProcess(t)
 	require.NoError(t, os.WriteFile(historyPath(s), []byte(liveFile), 0o600))
-	s.persistTranscript("artifact-1", 0, 0)
+	persistNow(s, "artifact-1")
 	require.NotNil(t, capture.saved)
 	assert.Equal(t, liveFile, capture.saved.SessionFile, "Pi's session bytes stay untouched")
 	assert.Contains(t, capture.saved.ThemeChoices, `"token":"token-theme-1"`)

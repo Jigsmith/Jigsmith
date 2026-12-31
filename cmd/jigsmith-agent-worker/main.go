@@ -59,13 +59,20 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
+	if _, port, err := net.SplitHostPort(address); err != nil || port == "0" {
+		return fmt.Errorf("AGENT_WORKER_ADDR needs a fixed port, not %q", address)
+	}
 	root, err := emptyRoot(address)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(root)
+	local, err := agentrun.NewLocal(pi, root)
+	if err != nil {
+		return err
+	}
 
-	worker := agentrun.NewWorker(agentrun.Local{PiBin: pi, Root: root}, token, sessions)
+	worker := agentrun.NewWorker(local, token, sessions)
 	server := &http.Server{
 		Handler:           worker,
 		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10,

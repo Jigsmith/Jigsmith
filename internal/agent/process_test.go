@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -26,3 +27,10 @@ func scratchDir(s *Session) string {
 }
 
 func historyPath(s *Session) string { return filepath.Join(scratchDir(s), "session.jsonl") }
+
+// persistNow keeps whatever the session's file holds, as a settled turn would.
+func persistNow(s *Session, artifactID string) {
+	if file, err := s.process.History(context.Background(), 0); err == nil && file != "" {
+		s.persistTranscript(artifactID, 0, 0, file)
+	}
+}

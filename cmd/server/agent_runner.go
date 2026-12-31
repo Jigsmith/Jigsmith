@@ -25,7 +25,7 @@ func agentRunnerFromEnv(piBin, root string) (agentrun.Runner, error) {
 	if err != nil {
 		return nil, nil //nolint:nilnil // a missing Pi disables the agent and is not a failure
 	}
-	return agentrun.Local{PiBin: path, Root: root}, nil
+	return agentrun.NewLocal(path, root)
 }
 
 func positiveIntFromEnv(name string, fallback int) (int, error) {

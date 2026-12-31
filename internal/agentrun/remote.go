@@ -195,7 +195,7 @@ func (e *exchange[T]) ask(ctx context.Context, link *wire, send func(id uint64) 
 				return got.value, nil
 			}
 		case <-link.closed:
-			return none, errors.New("the agent worker connection ended")
+			return none, ErrLost
 		case <-ctx.Done():
 			return none, ctx.Err()
 		}
@@ -291,6 +291,9 @@ func (p *remoteProcess) receive() {
 	for {
 		kind, payload, err := p.link.receive()
 		if err != nil {
+			if !p.stopped.Load() {
+				slog.Warn("agent worker connection ended", slog.String("err", err.Error()))
+			}
 			return
 		}
 		switch kind {

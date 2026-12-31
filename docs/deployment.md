@@ -911,6 +911,7 @@ as both setups above do, or put TLS in front of the workers and use an
   as restarting the server always has. Artifact saves are kept, and the
   conversation continues from its last finished turn. An unfinished turn is
   never replayed. A connection that goes silent counts as lost after 45 seconds.
+  A turn is announced as finished only once the server holds its conversation.
   A worker that crashes leaves its running chats' files on its disk until it
   starts again and deletes them, or its container is removed.
 - **Updating** works in either order. The server sends its own agent extensions

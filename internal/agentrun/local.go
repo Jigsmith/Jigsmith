@@ -34,6 +34,19 @@ type Local struct {
 	Root string
 }
 
+// NewLocal prepares root and proves it can hold sessions, so a machine that
+// cannot run any fails at startup.
+func NewLocal(piBin, root string) (Local, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Local{}, fmt.Errorf("create agent work root: %w", err)
+	}
+	probe, err := os.MkdirTemp(root, "probe-")
+	if err != nil {
+		return Local{}, fmt.Errorf("write to agent work root: %w", err)
+	}
+	return Local{PiBin: piBin, Root: root}, os.Remove(probe)
+}
+
 // Start writes the session's files and starts Pi. ctx bounds only the start.
 func (l Local) Start(ctx context.Context, spec Spec) (Process, error) {
 	p := &LocalProcess{Dir: filepath.Join(l.Root, uuid.NewString())}
@@ -47,6 +60,13 @@ func (l Local) Start(ctx context.Context, spec Spec) (Process, error) {
 		return nil, fmt.Errorf("create session directory: %w", err)
 	}
 	for name, content := range spec.Files {
+		path, err := p.path(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, fmt.Errorf("create session directory: %w", err)
+		}
 		if err := p.WriteFile(name, []byte(content)); err != nil {
 			return nil, err
 		}
@@ -136,14 +156,12 @@ func (p *LocalProcess) path(name string) (string, error) {
 	return filepath.Join(p.Dir, local), nil
 }
 
-// WriteFile replaces a file by renaming, so Pi never reads half of one.
+// WriteFile replaces a file by renaming, so Pi never reads half of one. It
+// creates no directory: a late write must not bring a released session back.
 func (p *LocalProcess) WriteFile(name string, content []byte) error {
 	path, err := p.path(name)
 	if err != nil {
 		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("write session file: %w", err)
 	}
 	temporary := path + ".tmp"
 	if err := os.WriteFile(temporary, content, 0o600); err != nil {

@@ -559,6 +559,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		process.Wait()
 		releaseProcess()
 		close(s.processExited)
+		m.cfg.Credentials.Revoke(grant)
+		// What Pi printed last still carries usage and events to record, so
+		// the session closes only after it has been read.
+		<-s.readDone
 		s.finish()
 	}()
 
@@ -1828,18 +1832,37 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
-	sequence := s.broadcast(s.redact(line))
-	if probe.Type == "agent_settled" {
-		size := s.settledFileSize
-		s.settledFileSize = 0
-		if artifactID := s.ArtifactID(); artifactID != "" {
-			s.persisting.Add(1)
-			go func() {
-				defer s.persisting.Done()
-				s.persistTranscript(artifactID, sequence, size)
-			}()
-		}
+	if probe.Type != "agent_settled" {
+		s.broadcast(s.redact(line))
+		return
 	}
+	size := s.settledFileSize
+	s.settledFileSize = 0
+	artifactID := s.ArtifactID()
+	if artifactID == "" {
+		s.broadcast(s.redact(line))
+		return
+	}
+	// Take the turn off Pi's machine before saying it is finished. If that
+	// machine is gone the turn is too, and the session's closing says so.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	file, err := s.process.History(ctx, size)
+	if err != nil {
+		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
+	if errors.Is(err, agentrun.ErrLost) {
+		return
+	}
+	sequence := s.broadcast(s.redact(line))
+	if file == "" {
+		return // unreadable, or Pi has written nothing yet
+	}
+	s.persisting.Add(1)
+	go func() {
+		defer s.persisting.Done()
+		s.persistTranscript(artifactID, sequence, size, file)
+	}()
 }
 
 // redact applies the platform-mode filter to one event line on its way out of
@@ -1932,7 +1955,7 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 // version the artifact is at (av-y7td). Runs after each settled turn, so what is
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
-func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64) {
+func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64, file string) {
 	releasePersist, _ := s.acquirePersist(context.Background())
 	defer releasePersist()
 	if sequence != 0 && sequence <= s.persistedSequence {
@@ -1941,14 +1964,6 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	file, err := s.process.History(ctx, size)
-	if err != nil {
-		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
-		return
-	}
-	if file == "" {
-		return // Pi has written nothing yet
-	}
 	s.mu.Lock()
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
@@ -1967,7 +1982,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// an artifact this session's owner actually holds, so an artifact id the
 	// model invented (or lifted from another library) fails with ErrNotFound
 	// instead of writing across the tenant boundary.
-	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
+	err := s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
 		StatePrivate: statePrivate,
 	})

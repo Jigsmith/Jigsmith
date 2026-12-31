@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -109,8 +110,9 @@ func (w *wire) heartbeat() {
 	}
 }
 
-// send writes one message. A failed write may have sent part of a frame, so
-// it closes the connection rather than leave the stream unreadable.
+// send writes one message, or fails with ErrLost. A failed write may have sent
+// part of a frame, so it closes the connection rather than leave the stream
+// unreadable. The cause, which names internal addresses, goes to the log only.
 func (w *wire) send(kind frameType, payload []byte) error {
 	w.sending[kind].Lock()
 	defer w.sending[kind].Unlock()
@@ -128,8 +130,9 @@ func (w *wire) send(kind frameType, payload []byte) error {
 		_, err := w.conn.Write(append(frame, chunk...))
 		w.writing.Unlock()
 		if err != nil {
+			slog.Debug("agent connection write failed", slog.String("err", err.Error()))
 			w.close()
-			return err
+			return ErrLost
 		}
 		if len(payload) == 0 {
 			return nil

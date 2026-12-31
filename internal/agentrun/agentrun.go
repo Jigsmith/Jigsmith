@@ -22,6 +22,9 @@ const MaxHistoryBytes = 64 << 20
 // ErrBusy means every worker that answered is at capacity.
 var ErrBusy = errors.New("every agent worker is at capacity")
 
+// ErrLost means the connection to a worker ended, and Pi and its files with it.
+var ErrLost = errors.New("the connection to the agent worker ended")
+
 // Spec describes one Pi process without naming any path, because the machine
 // that runs it chooses where its files live.
 type Spec struct {
@@ -55,6 +58,7 @@ type Process interface {
 	Stdin() io.WriteCloser
 	// Stdout must be read to its end, or the process stalls.
 	Stdout() io.Reader
+	// WriteFile fails after Release.
 	WriteFile(name string, content []byte) error
 	// RemoveFile succeeds when the file is already absent.
 	RemoveFile(name string) error

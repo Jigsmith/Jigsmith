@@ -56,3 +56,27 @@ func TestHistoryBoundaries(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, 991, reader.Len(), "only the budget and one overflow byte are read")
 }
+
+// A prompt still being admitted can write after its session has ended.
+func TestALateWriteDoesNotBringAReleasedSessionBack(t *testing.T) {
+	process := &LocalProcess{Dir: filepath.Join(t.TempDir(), "session")}
+	require.NoError(t, os.Mkdir(process.Dir, 0o700))
+	require.NoError(t, process.WriteFile("selection.json", []byte("[]")))
+	require.NoError(t, process.Release())
+	require.Error(t, process.WriteFile("selection.json", []byte("private")))
+	assert.NoDirExists(t, process.Dir)
+}
+
+func TestNewLocalNeedsAUsableRoot(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	_, err := NewLocal("pi", filepath.Join(file, "root"))
+	require.Error(t, err)
+
+	root := filepath.Join(t.TempDir(), "agent")
+	_, err = NewLocal("pi", root)
+	require.NoError(t, err)
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
