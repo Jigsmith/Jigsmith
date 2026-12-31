@@ -304,7 +304,12 @@ func TestArtifactStartersBrowser(t *testing.T) {
 			_, err := chromedp.RunResponse(b.ctx, chromedp.KeyEvent(kb.Enter))
 			require.NoError(t, err)
 			b.wait(`location.search === '?template=timer' && document.querySelector('#agent-title')?.value === 'Focus timer'`)
-			b.run(chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise))
+			// The form can be populated while the navigation snapshot still
+			// intercepts clicks. The transition starts on the first frame.
+			b.run(
+				chromedp.Evaluate[chromedp.Void]("document.fonts.ready", chromedp.EvalAwaitPromise),
+				chromedp.Evaluate[chromedp.Void](`new Promise(resolve => requestAnimationFrame(resolve)).then(() => document.activeViewTransition?.finished)`, chromedp.EvalAwaitPromise),
+			)
 			b.capture("timer", width)
 			if width == 320 {
 				b.eval(`document.documentElement.style.fontSize = '200%'`)
