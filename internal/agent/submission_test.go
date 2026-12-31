@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -340,4 +341,68 @@ func TestAbortSubmissionRevalidatesTargetUnderDecisionGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSubmissionExitKeepsPreAcceptanceUnknownAndPostAcceptanceTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  string
+		stopped bool
+		want    string
+	}{
+		{name: "pending exit", status: SubmissionPending, want: SubmissionUnknown},
+		{name: "unknown exit", status: SubmissionUnknown, want: SubmissionUnknown},
+		{name: "accepted exit", status: SubmissionAccepted, want: SubmissionFailed},
+		{name: "accepted stopped exit", status: SubmissionAccepted, stopped: true, want: SubmissionStopped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newDetachedSession(t, "art-1")
+			r := pendingSubmission(t, s, "sub-exit", tc.status)
+			r.stopRequested = tc.stopped
+			s.mu.Lock()
+			s.finishActiveSubmissionOnExitLocked()
+			s.mu.Unlock()
+			_, ticket := s.TicketState("sub-exit")
+			assert.Equal(t, tc.want, ticket.Status)
+			assert.Empty(t, s.activeSubmission)
+		})
+	}
+}
+
+func TestDetachedAllowedDecisionAfterStopRetiresOwnershipAndInventory(t *testing.T) {
+	s := newDetachedSession(t, "art-1")
+	s.workDir = t.TempDir()
+	s.mgr = &Manager{}
+	refused := 0
+	refs := referenceTestFiles()
+	refs.OnRefused = func() { refused++ }
+	staged, err := s.stageReferences("sub-detached-stop", refs)
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(staged, "A stopped"))
+	require.NoError(t, s.admitReferences(staged))
+	r := pendingSubmission(t, s, "sub-detached-stop", SubmissionUnknown)
+	r.dispatched = true
+	r.stopRequested = true
+	r.onRefused = refs.OnRefused
+	s.cancelReferencesForSubmission("sub-detached-stop")
+	run := &submissionRun{id: "sub-detached-stop", receipt: r, dispatched: true}
+	outcome := promptDecisionOutcome{
+		response: rpcResponse{line: json.RawMessage(`{"type":"response","success":true}`)},
+		answered: true,
+	}
+	s.finishDetachedPromptDecision(staged, run, "A stopped", func(error) SubmissionRefusal {
+		return SubmissionRefusal{Status: 409, Message: ErrSubmissionStopped.Error()}
+	}, outcome)
+
+	_, ticket := s.TicketState("sub-detached-stop")
+	assert.Equal(t, SubmissionRefused, ticket.Status)
+	assert.Equal(t, 1, refused, "the stopped send releases its inventory")
+	assert.Empty(t, s.activeSubmission, "the stopped send retires ownership")
+	s.mu.Lock()
+	refusal := cloneSubmissionRefusal(r.refusal)
+	s.mu.Unlock()
+	require.NotNil(t, refusal)
+	assert.Equal(t, ErrSubmissionStopped.Error(), refusal.Message)
+	assert.Empty(t, referenceScratchManifests(t, s))
+	assert.Empty(t, mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir)))
 }

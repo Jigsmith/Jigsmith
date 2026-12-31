@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,4 +347,191 @@ func TestRealPiReferencesDisconnectDuringScreeningKeepsAdmission(t *testing.T) {
 			assert.Greater(t, spend.InputTokens, int64(0), "the guard screen's usage is still metered")
 		})
 	}
+}
+
+func TestRealPiReferencesDisconnectStopLateRefusalRetiresOwnership(t *testing.T) {
+	m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test"})
+	provider.guardEntered = make(chan struct{}, 4)
+	provider.guardRelease = make(chan struct{})
+	provider.blockMarker = "LATE_STOP_POLICY_MARKER"
+	s := createReferenceSession(t, m, "")
+	data := []byte("name,value\nLATE_STOP_POLICY_MARKER,1\n")
+	stageReferenceAttachment(t, sqlite, s.ID, "att-late-stop", "late-stop.csv", "text/csv", data)
+	var refused atomic.Int32
+	refs := &ReferenceSet{Revision: 0, Files: []ReferenceFile{{
+		Summary: store.AttachmentSummary{ID: "att-late-stop", Name: "late-stop.csv", MIMEType: "text/csv", Size: int64(len(data))},
+		Data:    data,
+	}}, OnRefused: func() { refused.Add(1) }}
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	type outcome struct {
+		result SubmissionResult
+		err    error
+	}
+	doneA := make(chan outcome, 1)
+	go func() {
+		result, err := s.PromptWithReferences(ctxA, "sub-late-stop", referenceSubmissionFingerprint("sub-late-stop"), true, nil,
+			"A stopped during screening", nil, nil, "", referenceSubmissionRefusal, refs)
+		doneA <- outcome{result: result, err: err}
+	}()
+	select {
+	case <-provider.guardEntered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("A's screening never started")
+	}
+	cancelA()
+	var outA outcome
+	select {
+	case outA = <-doneA:
+	case <-time.After(5 * time.Second):
+		t.Fatal("disconnected A did not return promptly")
+	}
+	require.ErrorIs(t, outA.err, context.Canceled)
+	assert.Equal(t, SubmissionUnknown, outA.result.Status)
+
+	abortCtx, cancelAbort := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelAbort()
+	abortDone := make(chan error, 1)
+	go func() { abortDone <- s.AbortSubmission(abortCtx, "sub-late-stop") }()
+	select {
+	case err := <-abortDone:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("scoped Stop did not return while A's screen was delayed")
+	}
+	require.Eventually(t, func() bool {
+		return len(mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir))) == 0 &&
+			len(referenceScratchManifests(t, s)) == 0
+	}, 5*time.Second, 10*time.Millisecond, "Stop releases A's staged scratch")
+
+	released := false
+	defer func() {
+		if !released {
+			close(provider.guardRelease)
+		}
+	}()
+	close(provider.guardRelease)
+	released = true
+
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		r := s.submissions["sub-late-stop"]
+		return r != nil && r.status == SubmissionRefused && s.activeSubmission == ""
+	}, 10*time.Second, 20*time.Millisecond, "the late refusal must retire A before admission opens")
+	s.mu.Lock()
+	refusal := cloneSubmissionRefusal(s.submissions["sub-late-stop"].refusal)
+	s.mu.Unlock()
+	require.NotNil(t, refusal)
+	assert.Equal(t, ErrSubmissionStopped.Error(), refusal.Message)
+	require.Eventually(t, func() bool { return refused.Load() == 1 }, 10*time.Second, 20*time.Millisecond,
+		"the stopped send releases its new inventory exactly once")
+
+	doneB := make(chan error, 1)
+	go func() { doneB <- s.Prompt(context.Background(), "B plain message", nil, nil, "") }()
+	select {
+	case promptErr := <-doneB:
+		require.NoError(t, promptErr)
+	case <-time.After(20 * time.Second):
+		t.Fatal("plain B did not finish after A's late refusal")
+	}
+
+	var userEchoes []map[string]any
+	blocked := false
+	settled := false
+	deadline := time.After(20 * time.Second)
+	for !settled {
+		select {
+		case event := <-events:
+			var parsed map[string]any
+			require.NoError(t, json.Unmarshal(event.Data, &parsed))
+			switch parsed["type"] {
+			case "jigsmith_guard_blocked":
+				blocked = true
+			case "message_end":
+				if message, ok := parsed["message"].(map[string]any); ok && message["role"] == "user" {
+					userEchoes = append(userEchoes, parsed)
+				}
+			case "agent_settled":
+				settled = true
+			}
+		case <-deadline:
+			t.Fatal("B did not settle")
+		}
+	}
+	require.Len(t, userEchoes, 1, "only B reached Pi")
+	assert.False(t, blocked, "a late refusal for a stopped prompt must not surface")
+	_, hasSubmission := userEchoes[0]["submission_id"]
+	assert.False(t, hasSubmission, "B must not inherit A's submission id")
+	_, hasAttachments := userEchoes[0]["attachments"]
+	assert.False(t, hasAttachments, "B must not inherit A's attachment label")
+	assert.Equal(t, 1, provider.agentCount(), "only one prompt reached the agent model")
+	request, _ := provider.agentRequestAt(t, 0)
+	assert.Contains(t, request, "B plain message")
+	assert.NotContains(t, request, "A stopped during screening")
+	assert.NotContains(t, request, "LATE_STOP_POLICY_MARKER")
+	assert.Equal(t, 2, provider.guardCount(), "A's screen and B's screen ran")
+	state := s.AttachmentState()
+	assert.Empty(t, state.Attachments)
+	assert.Zero(t, state.AttachmentRevision)
+	_, ticket := s.TicketState("sub-late-stop")
+	assert.Equal(t, SubmissionRefused, ticket.Status)
+	assert.Empty(t, referenceScratchManifests(t, s))
+	assert.Empty(t, mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir)))
+	sessionBytes, err := os.ReadFile(s.sessionFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(sessionBytes), "B plain message")
+	assert.NotContains(t, string(sessionBytes), "A stopped during screening")
+	assert.NotContains(t, string(sessionBytes), `"jigsmith_attachments"`)
+}
+
+func TestRealPiSubmissionProcessExitDuringScreeningStaysUnknown(t *testing.T) {
+	m, _, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test"})
+	provider.guardEntered = make(chan struct{}, 1)
+	provider.guardRelease = make(chan struct{})
+	s := createReferenceSession(t, m, "")
+
+	released := false
+	defer func() {
+		if !released {
+			close(provider.guardRelease)
+		}
+	}()
+	type outcome struct {
+		result SubmissionResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := s.PromptSubmission(context.Background(), "sub-exit-screening", [32]byte{7}, true, nil,
+			"exit during screening", nil, nil, "", referenceSubmissionRefusal)
+		done <- outcome{result: result, err: err}
+	}()
+	select {
+	case <-provider.guardEntered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("screening never started")
+	}
+	require.NoError(t, s.cmd.Process.Kill())
+	var out outcome
+	select {
+	case out = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("killed screening prompt did not return")
+	}
+	close(provider.guardRelease)
+	released = true
+	require.Error(t, out.err)
+	assert.Equal(t, SubmissionUnknown, out.result.Status, "process exit before acceptance stays unknown")
+	_, ticket := s.TicketState("sub-exit-screening")
+	assert.Equal(t, SubmissionUnknown, ticket.Status)
+	assert.Zero(t, provider.agentCount(), "no agent request was made before the process died")
+	assert.GreaterOrEqual(t, provider.guardCount(), 1)
+	s.mu.Lock()
+	active := s.activeSubmission
+	s.mu.Unlock()
+	assert.Empty(t, active)
 }

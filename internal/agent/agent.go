@@ -1437,6 +1437,20 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 // published: a running turn goes on reading its own selection and labelling
 // its saves with its own prompt.
 func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, sub *submissionRun, refs *referenceAdmission) error {
+	decision, err := s.promptWithDecision(ctx, message, images, selection, timeZone, idleOnly, heldTo, sub, refs)
+	if decision != nil {
+		go func() {
+			decision.wait()
+			s.promptMu.Unlock()
+		}()
+	}
+	return err
+}
+
+// promptWithDecision is prompt for callers that must finish their own
+// submission bookkeeping before giving a detached Pi decision its goroutine.
+// A non-nil decision owns promptMu; the caller must unlock it after wait.
+func (s *Session) promptWithDecision(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, sub *submissionRun, refs *referenceAdmission) (*promptDecisionWait, error) {
 	s.promptMu.Lock()
 	holdingPrompt := true
 	defer func() {
@@ -1449,7 +1463,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		waiting := sub.receipt.status != SubmissionPending || sub.receipt.stopRequested
 		s.mu.Unlock()
 		if waiting {
-			return ErrSubmissionStopped
+			return nil, ErrSubmissionStopped
 		}
 	}
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1461,18 +1475,18 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			expected = UpdateThemesPrompt
 		}
 		if message != expected || len(images) != 0 || len(selection) != 0 || s.grant.Prompt() != "" {
-			return errors.New("this one-shot session only accepts its server-generated prompt")
+			return nil, errors.New("this one-shot session only accepts its server-generated prompt")
 		}
 	}
 	s.mu.Lock()
 	if idleOnly && s.streaming {
 		s.mu.Unlock()
-		return ErrPromptWhileRunning
+		return nil, ErrPromptWhileRunning
 	}
 	waiting := s.hasPendingInteractions()
 	if s.aborting {
 		s.mu.Unlock()
-		return ErrInteractionStopping
+		return nil, ErrInteractionStopping
 	}
 	connectorPending, permissionPending, themePending := false, false, false
 	for _, interaction := range s.interactions {
@@ -1492,21 +1506,21 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	s.mu.Unlock()
 	if waiting {
 		if connectorPending {
-			return fmt.Errorf("%w: review the private connection card to continue, or stop this request; never send a key in chat", ErrConnectorPending)
+			return nil, fmt.Errorf("%w: review the private connection card to continue, or stop this request; never send a key in chat", ErrConnectorPending)
 		}
 		if permissionPending {
-			return ErrPermissionPending
+			return nil, ErrPermissionPending
 		}
 		if themePending {
-			return ErrThemePending
+			return nil, ErrThemePending
 		}
-		return ErrQuestionPending
+		return nil, ErrQuestionPending
 	}
 
 	s.mu.Lock()
 	if s.closed || s.stopping {
 		s.mu.Unlock()
-		return fmt.Errorf("agent session closed")
+		return nil, fmt.Errorf("agent session closed")
 	}
 	s.promptInFlight = true
 	s.mu.Unlock()
@@ -1516,7 +1530,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	// prompts cannot both pass it. It runs before the send because a session
 	// over budget must not pay for the guardrail screen either.
 	if err := s.capBeforePrompt(); err != nil {
-		return err
+		return nil, err
 	}
 	s.mu.Lock()
 	steer := s.streaming
@@ -1546,7 +1560,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 
 	if refs != nil && refs.staged != nil {
 		if err := s.writeReferenceManifest(refs.staged, text); err != nil {
-			return err
+			return nil, err
 		}
 		text = referencePromptMarker(refs.staged.ref) + text
 	}
@@ -1599,24 +1613,34 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	})
 	if decision != nil {
 		// Once the prompt is in Pi, its input decision keeps prompt admission
-		// reserved even though this HTTP caller has gone away. Release the
-		// reservation only when Pi actually answers or the process ends.
+		// reserved even though this HTTP caller has gone away. The caller
+		// releases promptMu after Pi answers or the process ends.
 		holdingPrompt = false
-		go func() {
-			decision.wait()
-			s.promptMu.Unlock()
-		}()
-		return err
+		return decision, err
 	}
-	resp := response.line
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var staged *stagedReferences
+	if refs != nil {
+		staged = refs.staged
+	}
+	if err := s.promptResponseError(response, sub, staged); err != nil {
+		return nil, err
+	}
+	s.promptLanded(message)
+	return nil, nil
+}
+
+// promptResponseError interprets Pi's answer to a written prompt. It returns
+// nil only when the prompt reached the agent without a guard or attachment
+// failure, so normal and detached decisions share one rule.
+func (s *Session) promptResponseError(response rpcResponse, sub *submissionRun, staged *stagedReferences) error {
 	var r struct {
 		Success bool   `json:"success"`
 		Error   string `json:"error"`
 	}
-	if err := json.Unmarshal(resp, &r); err != nil {
+	if err := json.Unmarshal(response.line, &r); err != nil {
 		return err
 	}
 	if !r.Success {
@@ -1628,14 +1652,22 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	if sub != nil {
 		s.mu.Lock()
 		blocked := s.guardBlocked
+		stopped := sub.receipt.stopRequested && (sub.receipt.status == SubmissionPending ||
+			sub.receipt.status == SubmissionUnknown || sub.receipt.status == SubmissionRefused)
 		s.mu.Unlock()
 		if blocked {
 			sub.rejected = true
 			return ErrPromptBlocked
 		}
+		// Stop may have retired this pre-acceptance prompt while the caller
+		// was gone. Pi's late allow must not turn that stop into acceptance.
+		if stopped {
+			sub.rejected = true
+			return ErrSubmissionStopped
+		}
 	}
-	if refs != nil && refs.staged != nil {
-		if failure := s.stagedFailure(refs.staged); failure != "" {
+	if staged != nil {
+		if failure := s.stagedFailure(staged); failure != "" {
 			if sub != nil {
 				sub.rejected = true
 			}
@@ -1645,7 +1677,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrReferenceFailed
 		}
 	}
-	s.promptLanded(message)
 	return nil
 }
 
@@ -1845,13 +1876,22 @@ type promptDecisionWait struct {
 	timeout *time.Timer
 }
 
-func (w *promptDecisionWait) wait() {
+type promptDecisionOutcome struct {
+	response rpcResponse
+	answered bool
+	timedOut bool
+}
+
+func (w *promptDecisionWait) wait() promptDecisionOutcome {
 	defer w.session.clearPendingRPC(w.id)
 	defer w.timeout.Stop()
 	select {
-	case <-w.ch:
+	case response := <-w.ch:
+		return promptDecisionOutcome{response: response, answered: true}
 	case <-w.session.done:
+		return promptDecisionOutcome{}
 	case <-w.timeout.C:
+		return promptDecisionOutcome{timedOut: true}
 	}
 }
 

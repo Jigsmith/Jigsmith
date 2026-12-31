@@ -250,11 +250,19 @@ func (s *Session) finishActiveSubmissionOnExitLocked() {
 	if r == nil {
 		return
 	}
-	status := SubmissionFailed
-	if r.stopRequested {
-		status = SubmissionStopped
-	}
-	if r.status == SubmissionPending || r.status == SubmissionAccepted || r.status == SubmissionUnknown {
+	switch r.status {
+	case SubmissionPending, SubmissionUnknown:
+		// The process died before any accepted echo proved this prompt reached
+		// a turn. Preserve that uncertainty instead of calling it failed or
+		// accepted.
+		r.status = SubmissionUnknown
+		r.sequence = s.eventSequence
+		s.closeSubmissionDoneLocked(r)
+	case SubmissionAccepted:
+		status := SubmissionFailed
+		if r.stopRequested {
+			status = SubmissionStopped
+		}
 		r.status = status
 		r.sequence = s.eventSequence
 		s.closeSubmissionDoneLocked(r)
@@ -425,11 +433,12 @@ func (s *Session) promptSubmissionWithReferences(ctx context.Context, id string,
 		run := &submissionRun{id: id, receipt: r}
 		var staged *stagedReferences
 		var err error
+		var decision *promptDecisionWait
 		if refs != nil {
 			staged, err = s.stageReferences(id, refs)
 		}
 		if err == nil {
-			err = s.prompt(ctx, message, images, selection, timeZone, idleOnly, heldTo, run,
+			decision, err = s.promptWithDecision(ctx, message, images, selection, timeZone, idleOnly, heldTo, run,
 				&referenceAdmission{staged: staged, legacy: refs == nil})
 		}
 		if err == nil && staged != nil {
@@ -443,6 +452,13 @@ func (s *Session) promptSubmissionWithReferences(ctx context.Context, id string,
 		}
 		result, promptErr := s.finishPromptSubmission(r, run, err, refuse)
 		s.afterReferencePrompt(staged, run, err, result)
+		if decision != nil {
+			go func() {
+				outcome := decision.wait()
+				s.finishDetachedPromptDecision(staged, run, message, refuse, outcome)
+				s.promptMu.Unlock()
+			}()
+		}
 		return result, promptErr
 	}
 	if r.hasFingerprint && r.fingerprint != fingerprint {
@@ -529,6 +545,48 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 		cleanup()
 	}
 	return result, err
+}
+
+// finishDetachedPromptDecision closes the gap left when an HTTP caller
+// disconnected before Pi answered. A definite pre-acceptance refusal or stop
+// retires the receipt and its ownership before prompt admission is released;
+// an allowed decision stays owned so the accepted echo and settlement can
+// still find it.
+func (s *Session) finishDetachedPromptDecision(staged *stagedReferences, run *submissionRun, message string, refuse func(error) SubmissionRefusal, outcome promptDecisionOutcome) {
+	if !outcome.answered {
+		if !outcome.timedOut || run == nil {
+			// The session exit path already retired ownership.
+			return
+		}
+		s.mu.Lock()
+		r := run.receipt
+		preAcceptance := r.status == SubmissionPending || r.status == SubmissionUnknown
+		if preAcceptance {
+			if s.activeSubmission == run.id {
+				s.activeSubmission = ""
+			}
+		}
+		s.mu.Unlock()
+		if preAcceptance {
+			s.discardStagedReferences(staged)
+		}
+		return
+	}
+	err := s.promptResponseError(outcome.response, run, staged)
+	if err == nil {
+		s.promptLanded(message)
+		return
+	}
+	result, _ := s.finishPromptSubmission(run.receipt, run, err, refuse)
+	s.afterReferencePrompt(staged, run, err, result)
+	if result.Status == SubmissionUnknown || result.Status == SubmissionPending {
+		s.mu.Lock()
+		if s.activeSubmission == run.id {
+			s.activeSubmission = ""
+		}
+		s.mu.Unlock()
+		s.discardStagedReferences(staged)
+	}
 }
 
 // AbortSubmission stops exactly one submission id. Before dispatch it fences

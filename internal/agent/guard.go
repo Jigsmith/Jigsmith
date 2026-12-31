@@ -167,9 +167,27 @@ func (s *Session) noteGuardBlocked(detail string) {
 	s.mu.Lock()
 	id := s.activeSubmission
 	// A delayed screen answer for a submission Stop already cancelled must
-	// not replace its stopped outcome or surface a refusal for it.
+	// not replace its stopped outcome or surface a refusal for it. It still
+	// retires pre-acceptance ownership and inventory before admission opens.
+	var cleanup func()
 	if r := s.submissions[id]; r != nil && r.stopRequested {
+		if r.status == SubmissionPending || r.status == SubmissionUnknown {
+			r.status = SubmissionRefused
+			r.sequence = s.eventSequence
+			if r.refusal == nil {
+				r.refusal = &SubmissionRefusal{Status: 409, Message: ErrSubmissionStopped.Error()}
+			}
+			s.closeSubmissionDoneLocked(r)
+			if s.activeSubmission == id {
+				s.activeSubmission = ""
+			}
+			cleanup = s.takeRefusedCleanupLocked(r)
+		}
 		s.mu.Unlock()
+		if cleanup != nil {
+			cleanup()
+		}
+		s.cancelReferencesForSubmission(id)
 		return
 	}
 	s.guardBlocked = true
