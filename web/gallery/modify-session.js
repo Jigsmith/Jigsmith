@@ -527,7 +527,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let slot = null;               // { draft, request, display, held, reason }
   let admission = null;          // queued admission awaiting its answer: { entry, settled, accepted }
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
+  let heldDirectDraft = null;    // { submissionId, draft } a direct send whose answer stayed unknown
   let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
+  let uncertainNotice = null;     // that notice's transcript row, taken back once accepted
   let droppingSession = null;     // the session whose final reconciliation is in flight
   let activeAttachments = [];    // server-confirmed ordered saved attachment summaries
   let attachmentRevision = 0;    // monotone revision from this live stream
@@ -775,6 +777,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     uncertainSubmission = null;
+    heldDirectDraft = null;
     entry.submissionId = newSubmissionId();
     entry.submissionWire = null;
     entry.submissionSignature = signature;
@@ -827,6 +830,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (submissionId && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
   }
 
+  function clearUncertainNotice(submissionId) {
+    if (!submissionId || uncertainNoticedId !== submissionId) return;
+    if (uncertainNotice) transcript.remove(uncertainNotice);
+    uncertainNotice = null;
+    uncertainNoticedId = null;
+  }
+
   function clearUncertainSubmission(entry) {
     retireUncertainSubmission(entry.submissionId);
   }
@@ -855,6 +865,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function resetSubmissionIntent(entry) {
     clearUncertainSubmission(entry);
+    if (heldDirectDraft?.submissionId === entry.submissionId) heldDirectDraft = null;
     entry.submissionId = undefined;
     entry.submissionWire = null;
     entry.submissionSignature = undefined;
@@ -998,6 +1009,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (slot && !slot.held) fillSlot(slot, { held: true, reason });
   }
 
+  // A delayed callback may only hold work still waiting on this run: its own
+  // queued entry, or the change that waited while this run was admitted.
+  function slotWaitsForRun(entry, run) {
+    if (!slot) return false;
+    if (admitted === run) return true;
+    return !!entry?.submissionId && slot.submissionId === entry.submissionId;
+  }
+
   // --- Admission ------------------------------------------------------------
 
   function admissionRefusal() {
@@ -1103,12 +1122,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // queued change keeps its place and resources.
   function releaseAcceptedSubmission(submissionId) {
     if (!submissionId) return false;
+    const direct = heldDirectDraft?.submissionId === submissionId ? heldDirectDraft : null;
+    if (direct) heldDirectDraft = null;
     retireUncertainSubmission(submissionId);
+    clearUncertainNotice(submissionId);
     let released = false;
     if (admission?.entry?.submissionId === submissionId && settleAdmission(admission, true)) {
       released = true;
     }
     if (releaseSubmissionSlot(submissionId)) released = true;
+    if (direct) {
+      if (typeof onAdmitted === 'function') onAdmitted(direct.draft, { direct: true });
+      released = true;
+    }
     if (released) {
       renderSlot();
       publishRun();
@@ -1467,7 +1493,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (disposed || leaving || sessionId !== run.sessionId) {
         return rejectedSwitch(PAGE_CLOSING);
       }
-      if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
+      if (slotWaitsForRun(entry, run) && !slot.held) holdQueuedSlot(HELD_STATUS);
       if (refreshed?.processLost) {
         const durable = refreshed.durable === true;
         dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
@@ -1506,10 +1532,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       run.complete = false;
       run.outcome = 'unknown';
       uncertainNoticedId = entry.submissionId;
-      transcript.addNotice(UNCERTAIN_STATUS);
+      uncertainNotice = transcript.addNotice(UNCERTAIN_STATUS);
       if (admitted === run) {
         finishRun(run);
-      } else if (slot && !slot.held) {
+      } else if (slotWaitsForRun(entry, run) && !slot.held) {
         holdQueuedSlot(UNCERTAIN_STATUS);
       }
       return { kind: 'held', message: UNCERTAIN_STATUS };
@@ -1528,7 +1554,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       run.complete = false;
       run.outcome = 'unknown';
       uncertainNoticedId = entry.submissionId;
-      transcript.addNotice(UNCERTAIN_STATUS);
+      uncertainNotice = transcript.addNotice(UNCERTAIN_STATUS);
       holdQueuedSlot(UNCERTAIN_STATUS);
       finishRun(run);
       return { kind: 'held', message: UNCERTAIN_STATUS };
@@ -2301,7 +2327,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       finishRun(run);
     }
     if (accepted) refreshExternalChange();
-    if (unknown && uncertainNoticedId !== submissionId) transcript.addNotice(UNCERTAIN_STATUS);
+    if (unknown && uncertainNoticedId !== submissionId) {
+      uncertainNotice = transcript.addNotice(UNCERTAIN_STATUS);
+    }
     if (unknown) uncertainNoticedId = submissionId;
     if (slot) {
       fillSlot(slot, {
@@ -3045,6 +3073,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // putting a second copy in the queue row would fork the same request in two
     // places, and the composer's copy is the one the person can edit.
     const result = await admit(entry);
+    if (result?.kind === 'held' && entry.submissionId && uncertainSubmission?.id === entry.submissionId) {
+      heldDirectDraft = { submissionId: entry.submissionId, draft: entry.draft };
+    } else if (heldDirectDraft?.submissionId === entry.submissionId) {
+      heldDirectDraft = null;
+    }
     publishRun();
     return result;
   }

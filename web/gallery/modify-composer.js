@@ -31,6 +31,7 @@ import {
 
 const SEND_LABEL = msg("modify.composer.send");
 const QUEUE_LABEL = msg("modify.composer.queueChange");
+const UNCERTAIN_NOTICE = msg("modify.session.theRequestMayNotHaveReached");
 // The field grows with its text up to about five lines, then scrolls: a phone
 // keyboard leaves room for a message, not for a page.
 const AUTO_GROW_MAX_PX = 132;
@@ -788,8 +789,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // session gives them up then); a refused or held one hands them back.
     if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
     if (result?.kind === 'accepted') {
-      clearAccepted(submitted);
-      draftId = nextDraftId();
+      // A late acceptance may already have cleared this draft and started the
+      // next one; the callback wins and the HTTP answer must not clear twice.
+      if (submitted.id === draftId) {
+        clearAccepted(submitted);
+        draftId = nextDraftId();
+      }
       notice = '';
     } else if (result?.kind === 'queued') {
       // The queued request takes its marks and files with it when it is finally
@@ -827,6 +832,54 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     inheritOnEmpty = false;
     clearWords(submitted);
     for (const mark of submitted.marks) marks.remove?.(mark.id);
+  }
+
+  function sameMarkList(left, right) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((mark, index) => JSON.stringify(mark) === JSON.stringify(right[index]));
+  }
+
+  function sameAttachmentList(left, right) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((entry, index) => {
+      const other = right[index];
+      if (!entry || !other) return false;
+      if (Boolean(entry.file) !== Boolean(other.file)) return false;
+      return entry.file ? entry.file === other.file : String(entry.id) === String(other.id);
+    });
+  }
+
+  function sameSubmittedDraft(incoming) {
+    if (!incoming || typeof incoming !== 'object' || incoming.id !== draftId) return false;
+    const current = draft();
+    if (current.text !== String(incoming.text ?? '').trim()) return false;
+    if ((current.connectionId ?? null) !== (incoming.connectionId ?? null)) return false;
+    const incomingMarks = Array.isArray(incoming.marks)
+      ? incoming.marks.map(mark => ({ ...mark, note: '' })) : [];
+    if (!sameMarkList(current.marks, incomingMarks)) return false;
+    const currentAttachments = Array.isArray(current.attachments) ? current.attachments : [];
+    const incomingAttachments = Array.isArray(incoming.attachments) ? incoming.attachments : [];
+    return sameAttachmentList(currentAttachments, incomingAttachments);
+  }
+
+  // A held send accepted late clears its own unchanged draft and warning, once.
+  // Anything edited since it left belongs to the person and stays put.
+  function acceptDraft(incoming) {
+    if (!incoming || typeof incoming !== 'object' || incoming.id !== draftId) return false;
+    if (!sameSubmittedDraft(incoming)) {
+      if (notice === UNCERTAIN_NOTICE) {
+        notice = '';
+        paint();
+      }
+      if (unseenNotice === UNCERTAIN_NOTICE) unseenNotice = '';
+      return true;
+    }
+    clearAccepted(incoming);
+    draftId = nextDraftId();
+    notice = '';
+    unseenNotice = '';
+    paint();
+    return true;
   }
 
   function clearQueuedAttachments() {
@@ -1275,7 +1328,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   return {
-    setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft,
+    setLayout, cancelDictation, setMarks, setRun, restoreDraft, acceptDraft, sendDraft,
     onceSent, forgetUnseenNotice,
     setAttachments, markAttachmentsUnavailable, reuseAttachments,
     hasDraftAttachments: () => selection !== null,

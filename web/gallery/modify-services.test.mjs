@@ -24,37 +24,41 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // #modify-mode carries data-modify-history, and the pill's field and the
 // conversation's foot would be in the document if the stylesheet let them show.
 async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null,
-  attachmentsEnabled = false, sessionAttachments = [], sessionRevision = 0 } = {}) {
+  attachmentsEnabled = false, sessionAttachments = [], sessionRevision = 0,
+  apiFetch: customFetch = null, apiEventSource: customEventSource = null } = {}) {
   const posts = [];
   let revision = 0;
+  const defaultFetch = async (apiPath, options = {}) => {
+    // A query names the process a change is for; the route is the path.
+    const [route, query = ""] = apiPath.split("?");
+    posts.push({ path: route, query, method: options.method || "GET", body: options.body });
+    // The artifact read is the version preflight every send makes; a created
+    // session needs an id and reports what it is held to, as does a privacy
+    // change. Everything else only has to answer.
+    let body = { version_seq: 1, id: "art-1" };
+    if (route === "/api/agent/sessions") {
+      body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
+        private_state: modifyPrivate, privacy_revision: 0,
+        attachments: sessionAttachments, attachment_revision: sessionRevision };
+    } else if (route.endsWith("/privacy")) {
+      if (privacyAnswer) return privacyAnswer(options);
+      body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
+    }
+    return { ok: true, status: 200, json: async () => body };
+  };
   const page = loadPageScript([], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
     visualViewport: null,
     navigator: {},
+    FormData,
+    File,
     ...(storage && { localStorage: storage }),
     AbortController,
-    apiFetch: async (apiPath, options = {}) => {
-      // A query names the process a change is for; the route is the path.
-      const [route, query = ""] = apiPath.split("?");
-      posts.push({ path: route, query, method: options.method || "GET", body: options.body });
-      // The artifact read is the version preflight every send makes; a created
-      // session needs an id and reports what it is held to, as does a privacy
-      // change. Everything else only has to answer.
-      let body = { version_seq: 1, id: "art-1" };
-      if (route === "/api/agent/sessions") {
-        body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
-          private_state: modifyPrivate, privacy_revision: 0,
-          attachments: sessionAttachments, attachment_revision: sessionRevision };
-      } else if (route.endsWith("/privacy")) {
-        if (privacyAnswer) return privacyAnswer(options);
-        body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
-      }
-      return { ok: true, status: 200, json: async () => body };
-    },
+    apiFetch: customFetch || defaultFetch,
     // A send opens the run's stream; this page is not what is being tested here.
-    apiEventSource: () => ({ close() {}, onopen: null, onmessage: null, onerror: null })
+    apiEventSource: customEventSource || (() => ({ close() {}, onopen: null, onmessage: null, onerror: null }))
   });
   const root = page.byId("modify-mode");
   // What gallery.go writes for an owner's conversation link on an instance with
@@ -405,6 +409,200 @@ test("discard warning includes explicit draft files, including a file-only draft
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /attached files/);
   assert.doesNotMatch(warnings[0], /marks|queued/);
+  page.services.dispose();
+});
+
+
+const reply = (status, body = {}, headers = {}) => {
+  const values = Object.fromEntries(Object.entries(headers)
+    .map(([name, value]) => [name.toLowerCase(), String(value)]));
+  return {
+    ok: status < 400,
+    status,
+    headers: { get: name => values[String(name).toLowerCase()] ?? null },
+    json: async () => body
+  };
+};
+
+function controlledAgent({ attachments = [], revision = 0, prompt, ticket }) {
+  const calls = [];
+  const sources = [];
+  const apiFetch = async (url, options = {}) => {
+    const [route, query = ""] = String(url).split("?");
+    const call = { route, query, method: options.method || "GET", body: options.body,
+      headers: options.headers || {} };
+    calls.push(call);
+    if (route === "/api/artifacts/art-1") return reply(200, { version_seq: 7 });
+    if (route === "/api/agent/key") return reply(200, { configured: true });
+    if (route === "/api/agent/sessions" && call.method === "POST") {
+      return reply(201, { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
+        stream_id: "stream-1", attachments, attachment_revision: revision,
+        private_state: false, privacy_revision: 0 });
+    }
+    if (route.endsWith("/ticket") && call.method === "POST") {
+      return ticket ? ticket(call) : reply(201, { sse_ticket: "ticket-2" });
+    }
+    if (route.endsWith("/prompt") && call.method === "POST") return prompt(call);
+    return reply(200, {});
+  };
+  const apiEventSource = (url, ticket) => {
+    const listeners = {};
+    const source = {
+      url, ticket, closed: false,
+      close() { source.closed = true; },
+      addEventListener(type, handler) { listeners[type] = handler; },
+      emit(event) {
+        source.onmessage?.({ data: JSON.stringify(event), lastEventId: "" });
+      }
+    };
+    sources.push(source);
+    return source;
+  };
+  return { apiFetch, apiEventSource, calls, sources, latest: () => sources[sources.length - 1] };
+}
+
+const submissionHeader = "X-Jigsmith-Submission-ID";
+
+async function lateAcceptancePage(options = {}) {
+  const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+  const prompts = [];
+  const submissions = [];
+  const agent = controlledAgent({
+    attachments: options.page?.sessionAttachments || [],
+    revision: options.page?.sessionRevision || 0,
+    prompt: call => {
+      prompts.push(call);
+      const id = call.headers[submissionHeader];
+      submissions.push(id);
+      return options.prompt ? options.prompt(call, prompts.length, id) : reply(503, { error: "unknown" });
+    },
+    ticket: () => reply(503, { error: "unavailable" })
+  });
+  const page = await servicesPage({
+    noAgent: false,
+    attachmentsEnabled: true,
+    ...options.page,
+    apiFetch: agent.apiFetch,
+    apiEventSource: agent.apiEventSource
+  });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  return { ...page, agent, prompts, submissions, saved };
+}
+
+async function addDraftFile(page, name = "new.txt") {
+  const input = page.byId("modify-file-input");
+  input.files = [new File(["hello"], name, { type: "text/plain" })];
+  await input.dispatchEvent({ type: "change" });
+}
+
+function requestOf(call) {
+  return JSON.parse(call.body.get("request"));
+}
+
+test("a held direct saved-file send clears its unchanged draft and warning on late acceptance", async () => {
+  const page = await lateAcceptancePage({
+    page: { sessionAttachments: [{ id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 }],
+      sessionRevision: 2 }
+  });
+  await page.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-1", previousSessionId: null }
+  });
+  page.byId("modify-request").value = "Use the saved notes";
+  const held = await page.services.composer.sendDraft();
+  assert.equal(held.kind, "held");
+  assert.equal(page.byId("modify-request").value, "Use the saved notes");
+  assert.match(page.byId("modify-draft-status").textContent, /may not have reached/);
+
+  const id = page.submissions[0];
+  assert.ok(id);
+  page.agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Use the saved notes" }], timestamp: 1 },
+    submission_id: id });
+  page.agent.latest().emit({ type: "agent_settled", submission_id: id });
+  await flush();
+  assert.equal(page.byId("modify-request").value, "", "the unchanged draft clears once accepted");
+  assert.equal(page.byId("modify-draft-status").textContent, "");
+  const notices = page.byId("messages").children
+    .filter(node => node.classList?.contains("modify-message-notice"))
+    .map(node => node.textContent);
+  assert.equal(notices.some(text => /may not have reached/.test(text)), false,
+    "the warning is taken back too");
+
+  const again = await page.services.composer.sendDraft();
+  assert.equal(again.kind, "skipped");
+  assert.equal(page.prompts.length, 1, "an unchanged send cannot post a duplicate request");
+  page.services.dispose();
+});
+
+test("a held direct upload clears its files and warning on late acceptance without duplicate callbacks", async () => {
+  const page = await lateAcceptancePage();
+  await addDraftFile(page, "notes.txt");
+  page.byId("modify-request").value = "Use the uploaded notes";
+  const held = await page.services.composer.sendDraft();
+  assert.equal(held.kind, "held");
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.match(page.byId("modify-draft-status").textContent, /may not have reached/);
+
+  const id = page.submissions[0];
+  page.agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Use the uploaded notes" }], timestamp: 1 },
+    submission_id: id });
+  page.agent.latest().emit({ type: "agent_settled", submission_id: id });
+  await flush();
+  assert.equal(page.byId("modify-request").value, "");
+  assert.equal(page.services.composer.hasDraftAttachments(), false);
+  assert.equal(page.byId("modify-attachment-list").children.length, 0);
+  assert.equal(page.byId("modify-draft-status").textContent, "");
+  // Later replay of the same acceptance cannot clear the next draft.
+  page.byId("modify-request").value = "A new change";
+  page.agent.latest().emit({ type: "agent_settled", submission_id: id });
+  await flush();
+  assert.equal(page.byId("modify-request").value, "A new change");
+  page.services.dispose();
+});
+
+test("a held direct draft edited after its send keeps the edits, new files and marks on late acceptance", async () => {
+  const page = await lateAcceptancePage({
+    prompt: (call, count) => count === 1 ? reply(503, { error: "unknown" }) : reply(202, {})
+  });
+  await addDraftFile(page, "original.txt");
+  page.byId("modify-request").value = "Original wording";
+  const held = await page.services.composer.sendDraft();
+  assert.equal(held.kind, "held");
+
+  page.byId("modify-request").value = "Edited wording";
+  await addDraftFile(page, "added.txt");
+  page.services.composer.setMarks({ generation: 3, versionSeq: 7, resolving: false,
+    marks: [{ id: "m-new", number: 1, generation: 3, versionSeq: 7, gesture: "arrow",
+      rect: { x: 1, y: 2, width: 3, height: 4 }, elements: [], detached: false }] });
+
+  const id = page.submissions[0];
+  page.agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Original wording" }], timestamp: 1 },
+    submission_id: id });
+  page.agent.latest().emit({ type: "agent_settled", submission_id: id });
+  await flush();
+  assert.equal(page.byId("modify-request").value, "Edited wording", "the edit is preserved");
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.equal(page.byId("modify-draft-status").textContent, "",
+    "the old request's uncertainty warning is cleared");
+
+  // The pen's marks are outside this integration fixture; admit the preserved
+  // mark state so the next send can show it travelled.
+  page.services.outcome.beforeSend = async () => ({ headSeq: 7, frameCurrent: true });
+  const accepted = await page.services.composer.sendDraft();
+  assert.equal(accepted.kind, "accepted");
+  assert.equal(page.prompts.length, 2);
+  assert.notEqual(page.submissions[1], id, "the edited draft is a new intent");
+  const request = requestOf(page.prompts[1]);
+  assert.equal(request.message, "Edited wording");
+  assert.equal(request.attachments.length, 2,
+    "both the original and newly added files stay in the edited draft");
+  assert.equal(request.snippets.length, 1, "the added mark stays in the edited draft");
+  assert.match(request.snippets[0], /"mark":1/);
+  assert.equal(page.byId("modify-request").value, "");
   page.services.dispose();
 });
 

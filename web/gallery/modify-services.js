@@ -105,8 +105,13 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // A queued request keeps its marks in the pen while it waits, because a
     // marked send has to re-check them against the head before it goes. When it
     // leaves the queue — sent, or removed — it gives them up, and the composer
-    // has already dropped their notes.
-    onAdmitted: draft => {
+    // has already dropped their notes. A held direct send accepted late clears
+    // only its own unchanged composer draft instead.
+    onAdmitted: (draft, { direct = false } = {}) => {
+      if (direct) {
+        composer?.acceptDraft?.(draft);
+        return;
+      }
       for (const mark of Array.isArray(draft?.marks) ? draft.marks : []) marks.remove?.(mark.id);
       releaseAttachmentFiles(draft?.attachments);
     }

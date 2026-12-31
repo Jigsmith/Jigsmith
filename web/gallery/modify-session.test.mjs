@@ -6166,3 +6166,83 @@ for (const mode of [
     });
   }
 }
+
+test('a stale ticket for queued A cannot hold the next queued change after B', async () => {
+  const aPrompt = deferred();
+  const aTicket = deferred();
+  const cPrompt = deferred();
+  let promptCalls = 0;
+  let aId = '';
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [], attachment_revision: 0
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return acceptedSubmission();
+      if (promptCalls === 2) return aPrompt.promise;
+      if (promptCalls === 3) return acceptedSubmission();
+      return cPrompt.promise;
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      return query.get('submission_id') === aId ? aTicket.promise : json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  assert.equal((await h.session.submit(draft('First change'))).kind, 'accepted');
+  const queuedA = {
+    ...attachedDraft('Queued A', [{ id: 'saved-a', name: 'a.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'a-draft'
+  };
+  assert.equal((await h.session.submit(queuedA)).kind, 'queued');
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(promptCalls, 2);
+  aId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+  assert.ok(aId);
+  aPrompt.reject(new Error('network down'));
+  await h.settle();
+  assert.ok(h.api.tickets().some(call => new URLSearchParams(call.query).get('submission_id') === aId),
+    'A is waiting on its reconciliation ticket');
+
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Queued A' }], timestamp: 2 },
+    submission_id: aId });
+  h.emit({ type: 'agent_settled', submission_id: aId });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(h.queueRow.hidden(), true, 'A’s echo and settlement release its slot');
+
+  const b = {
+    ...attachedDraft('B change', [{ id: 'saved-b', name: 'b.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'b-draft'
+  };
+  assert.equal((await h.session.submit(b)).kind, 'accepted');
+  assert.equal(promptCalls, 3);
+  const c = {
+    ...attachedDraft('Queued C', [{ id: 'saved-c', name: 'c.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'c-draft'
+  };
+  assert.equal((await h.session.submit(c)).kind, 'queued');
+  assert.equal(h.queueRow.status(), 'Sends if the current change succeeds.');
+
+  aTicket.resolve(json(503, { error: 'unavailable' }));
+  await h.settle(); await h.settle();
+  assert.equal(h.queueRow.status(), 'Sends if the current change succeeds.',
+    'A’s delayed ticket does not hold C');
+
+  const bId = h.api.promptHeaders()[2]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'B change' }], timestamp: 3 },
+    submission_id: bId });
+  h.emit({ type: 'agent_settled', submission_id: bId });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(promptCalls, 4, 'C advances after B settles cleanly');
+  assert.equal(h.queueRow.prompt(), 'Queued C — files: c.txt');
+  assert.equal(h.queueRow.status(), 'Sending…');
+  cPrompt.resolve(acceptedSubmission());
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true);
+  h.dispose();
+});
