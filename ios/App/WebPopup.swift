@@ -20,7 +20,7 @@ final class WebPopup: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate
     /// Opened as the artifact `name`, whose own document may not have a title.
     init(_ configuration: WKWebViewConfiguration, name: String, app: Origin, render: Origin?) {
         title = name
-        view = WKWebView(frame: .zero, configuration: configuration)
+        view = PageView(frame: .zero, configuration: configuration)
         self.app = app
         self.render = render
         super.init()
@@ -151,6 +151,23 @@ struct PageScale: Equatable {
     }
 }
 
+/// A web view without the bar of arrows above the keyboard, so what is being
+/// written keeps that room. A tap beside the field closes the keyboard.
+final class PageView: WKWebView {
+    override var inputAccessoryView: UIView? { nil }
+
+    /// WebKit reveals a field before the page gets shorter, and not again after.
+    /// Runs in every frame, because the field may be an artifact’s own.
+    static let revealsField = WKUserScript(source: """
+        addEventListener("resize", () => {
+          const field = document.activeElement;
+          if (!field?.matches("input, textarea, select, [contenteditable]")) return;
+          const { top, bottom } = field.getBoundingClientRect();
+          if (top < 0 || bottom > innerHeight) field.scrollIntoView({ block: "center" });
+        });
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+}
+
 private struct WebFrame: UIViewRepresentable {
     let view: WKWebView
     let scale: PageScale
@@ -163,15 +180,30 @@ private struct WebFrame: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(view) }
-    func makeUIView(context: Context) -> WKWebView { view }
+    /// The page gets shorter for the keyboard. Were it covered instead, WebKit
+    /// would push the page’s own controls off the top to show the field.
+    func makeUIView(context: Context) -> UIView {
+        let area = UIView()
+        area.addSubview(view)
+        area.keyboardLayoutGuide.usesBottomSafeArea = false
+        view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: area.topAnchor),
+            view.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: area.keyboardLayoutGuide.topAnchor)
+        ])
+        return area
+    }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
+    func updateUIView(_ area: UIView, context: Context) {
         guard context.coordinator.scale != scale else { return }
         context.coordinator.scale = scale
         // Now, and for every page that follows.
         let pages = view.configuration.userContentController
         pages.removeAllUserScripts()
         pages.addUserScript(WKUserScript(source: scale.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        pages.addUserScript(PageView.revealsField)
         view.evaluateJavaScript(scale.script)
     }
 }

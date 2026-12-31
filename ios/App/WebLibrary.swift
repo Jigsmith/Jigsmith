@@ -38,7 +38,7 @@ final class WebLibrary: NSObject {
         // Pages keep unsent drafts and pictures here until sign-out.
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: client.enrollment.generation)
         configuration.allowsInlineMediaPlayback = true
-        view = WKWebView(frame: .zero, configuration: configuration)
+        view = PageView(frame: .zero, configuration: configuration)
         super.init()
         let page = PageRequests(self)
         for request in PageRequests.Name.allCases {

@@ -91,7 +91,9 @@ The app shows the gallery, artifact, editor and **New** pages of this server in
 a web view. `POST /api/mobile/v1/web-session` trades the app credential for a
 page session: the cookie name, a value that works for 24 hours, and the render
 origin. The app places the cookie in a web view store kept for this enrollment
-and asks for a new one when an hour has passed or a page asks for a sign-in.
+and asks for a new one halfway through its life, when the app returns after an
+hour, or when a page is refused. `fetchInApp` in `api.js` then sends the refused
+request once more, so nothing typed is lost.
 
 The session belongs to the device. Revoking the device, signing out or disabling
 the account ends it. It reaches only what `appPageAllows` in

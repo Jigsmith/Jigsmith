@@ -224,10 +224,12 @@
 	border:1px solid var(--color-border);border-radius:var(--radius-md);
 	background:var(--color-ground);color:inherit;font:inherit;text-align:left;cursor:pointer;
 }
-#modify-conversation .question-option>i{flex-shrink:0;opacity:0}
-#modify-conversation .question-option:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}
+/* An empty mark says a choice can be made: round for one, square for several. */
+#modify-conversation .question-option>i{box-sizing:border-box;display:grid;place-items:center;flex-shrink:0;width:20px;height:20px;border:1.5px solid var(--color-muted);border-radius:50%;font-size:.75rem;color:transparent}
+#modify-conversation [data-multi-select="true"] .question-option>i{border-radius:var(--radius-sm)}
+@media(hover:hover){#modify-conversation .question-option:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}}
 #modify-conversation .question-option[aria-pressed="true"]{border-color:var(--color-accent);background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
-#modify-conversation .question-option[aria-pressed="true"]>i{opacity:1}
+#modify-conversation .question-option[aria-pressed="true"]>i{border-color:var(--color-accent);background:var(--color-accent);color:var(--color-on-accent)}
 #modify-conversation .question-option:disabled{cursor:default}
 #modify-conversation .question-option-label{display:block;line-height:1.4;white-space:pre-wrap}
 #modify-conversation .question-option-description{display:block;color:var(--color-muted);font-size:var(--text-helper);margin-top:2px;white-space:pre-wrap}
@@ -484,7 +486,7 @@
 
 /* Copy on every assistant message, live or saved (message-actions.js): a copy
  * taken while a reply streams reads what is there at that moment. */
-#modify-conversation :is(#messages,#history) .message-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1)}
+#modify-conversation :is(#messages,#history) .message-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1);margin-inline-start:calc(-1 * var(--space-3))}
 #modify-conversation :is(#messages,#history) .message-action{
 	position:relative;
 	display:inline-flex;
@@ -508,7 +510,11 @@
 @media(hover:hover){#modify-conversation :is(#messages,#history) .message-action:hover .message-action-label{display:block}}
 #modify-conversation :is(#messages,#history) .message-action:focus-visible .message-action-label{display:block}
 #modify-conversation :is(#messages,#history) .message-action-status{font-size:var(--text-helper);color:var(--color-muted);padding:0 var(--space-1)}
-@media(pointer:coarse){#modify-conversation :is(#messages,#history) .message-action{min-width:44px;min-height:44px}}
+/* The hit area grows around the icon, which stays in line with the text. */
+@media(pointer:coarse){
+	#modify-conversation :is(#messages,#history) .message-actions{margin-inline-start:-14px}
+	#modify-conversation :is(#messages,#history) .message-action{min-width:44px;min-height:44px}
+}
 
 /* Continuing a saved conversation: the card is the one place the artifact's code
  * and saved data can be put back, so it sits at the end of what is being read —

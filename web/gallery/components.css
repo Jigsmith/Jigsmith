@@ -22,12 +22,12 @@ body{font-family:var(--font-sans)}
 
 /* --- buttons ---------------------------------------------------------- */
 .btn{box-sizing:border-box;min-height:var(--control-height);text-decoration:none;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);padding:7px 18px;background:var(--brand-blue);color:var(--color-on-accent);border:none;border-radius:var(--radius-md);font-size:0.875rem;cursor:pointer;font-weight:500}
-.btn:hover{background:var(--brand-blue-hover)}
+@media(hover:hover){.btn:hover{background:var(--brand-blue-hover)}}
 .btn-sm{min-height:var(--control-height-sm);padding:5px var(--space-5);font-size:0.875rem}
 .btn-sec{background:var(--color-panel);color:var(--color-ink-soft);border:1px solid var(--color-border)}
-.btn-sec:hover{border-color:var(--brand-blue);color:var(--brand-blue);background:var(--color-panel)}
+@media(hover:hover){.btn-sec:hover{border-color:var(--brand-blue);color:var(--brand-blue);background:var(--color-panel)}}
 .btn-danger{background:var(--color-danger);color:var(--color-on-danger);border:none}
-.btn-danger:hover{background:var(--color-danger-hover)}
+@media(hover:hover){.btn-danger:hover{background:var(--color-danger-hover)}}
 /* Square, label-less .btn — the gallery header's "Add artifact" and profile
  * controls (av-qo05). A modifier rather than a page rule because it is the
  * .btn family's fourth member: it changes the box and nothing else, so it
