@@ -261,7 +261,11 @@ func (s *Session) stageReferences(submissionID string, refs *ReferenceSet) (*sta
 	if s.stagedReferences == nil {
 		s.stagedReferences = map[string]*stagedReferences{}
 	}
+	if s.referenceSubmissions == nil {
+		s.referenceSubmissions = map[string]string{}
+	}
 	s.stagedReferences[ref] = st
+	s.referenceSubmissions[ref] = submissionID
 	s.attachmentMu.Unlock()
 
 	filesDir := filepath.Join(s.attachmentsDir(), referenceFilesDir)
@@ -472,6 +476,11 @@ func (s *Session) cleanupReferenceScratch() {
 			keepFiles[filepath.Join(dir, filepath.FromSlash(entry.File))] = true
 		}
 	}
+	for ref := range s.referenceSubmissions {
+		if !keepRefs[ref] {
+			delete(s.referenceSubmissions, ref)
+		}
+	}
 	s.attachmentMu.Unlock()
 	for _, st := range discard {
 		s.removeReferenceFiles(st)
@@ -609,22 +618,29 @@ func (s *Session) handleReferenceSignal(message string) bool {
 	var remove *stagedReferences
 	targetID := ""
 	s.attachmentMu.Lock()
-	if ref != "" && ref != "-" && s.stagedReferences != nil {
-		if st := s.stagedReferences[ref]; st != nil && !st.echoed && !st.cleaned {
-			st.failedCode = code
-			st.cleaned = true
-			remove = st
-			targetID = st.submissionID
-			if s.pendingReferences == st {
-				s.pendingReferences = nil
+	if ref != "" && ref != "-" {
+		if s.stagedReferences != nil {
+			if st := s.stagedReferences[ref]; st != nil && !st.echoed && !st.cleaned {
+				st.failedCode = code
+				st.cleaned = true
+				remove = st
+				targetID = st.submissionID
+				if s.pendingReferences == st {
+					s.pendingReferences = nil
+				}
+				delete(s.stagedReferences, ref)
 			}
-			delete(s.stagedReferences, ref)
 		}
+		if targetID == "" && s.referenceSubmissions != nil {
+			targetID = s.referenceSubmissions[ref]
+		}
+		delete(s.referenceSubmissions, ref)
 	}
 	s.attachmentMu.Unlock()
 	if remove != nil {
 		s.removeReferenceFiles(remove)
 	}
+	s.noteSubmissionReferenceFailure(targetID)
 	ev, _ := json.Marshal(map[string]any{
 		"type":               "extension_error",
 		"error":              "attachment processing failed",

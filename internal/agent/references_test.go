@@ -421,6 +421,11 @@ func TestReferenceFailureAttachesToSubmissionWithoutAccepting(t *testing.T) {
 		require.ErrorIs(t, finishErr, ErrReferenceFailed)
 		assert.Equal(t, SubmissionAccepted, result.Status)
 		assert.Nil(t, result.Refusal)
+
+		s.stdin = deadPipe{}
+		s.handleLine([]byte(`{"type":"agent_settled"}`))
+		_, ticket = s.TicketState("sub-after")
+		assert.Equal(t, SubmissionFailed, ticket.Status, "a projection failure reports failed at settlement")
 	})
 }
 

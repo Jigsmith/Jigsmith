@@ -1064,6 +1064,7 @@ type Session struct {
 	attachmentRevision   uint64
 	pendingReferences    *stagedReferences
 	stagedReferences     map[string]*stagedReferences
+	referenceSubmissions map[string]string // prompt ref -> owning submission id
 	acceptedReferenceIDs map[string]bool
 	// hasReferences remembers this conversation has used private references,
 	// so an unreadable or oversized settled prefix still reports unsaved

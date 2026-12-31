@@ -469,3 +469,38 @@ func TestRealPiReferencesLifecycle(t *testing.T) {
 	assert.Empty(t, lastUser.Attachments)
 	assert.False(t, lastUser.AttachmentsInherited)
 }
+
+func TestRealPiReferencesProjectionFailureSettlesFailed(t *testing.T) {
+	m, sqlite, provider := newReferenceRealPiHarness(t, nil)
+	s := createReferenceSession(t, m, "")
+	text := []byte("ATTACHED_MARKER\n" + strings.Repeat("a", maxReferenceTextBytes-16))
+	stageReferenceAttachment(t, sqlite, s.ID, "att-big", "big.txt", "text/plain", text)
+	result := sendReferencePrompt(t, s, "sub-big", strings.Repeat("x", 2*maxReferenceTextBytes), nil, &ReferenceSet{
+		Revision: 0,
+		Files: []ReferenceFile{{
+			Summary: store.AttachmentSummary{ID: "att-big", Name: "big.txt", MIMEType: "text/plain", Size: int64(len(text))},
+			Data:    text,
+		}},
+	})
+	assert.Equal(t, SubmissionAccepted, result.result.Status)
+	require.Equal(t, []string{"att-big"}, referenceEchoAttachments(t, result.echo))
+	failure := find(result.events, "extension_error")
+	require.NotNil(t, failure)
+	assert.Equal(t, "context", failure["attachment_failure"])
+	assert.Equal(t, "sub-big", failure["submission_id"])
+	assert.Zero(t, provider.agentCount(), "oversized context fails before a provider call")
+	_, ticket := s.TicketState("sub-big")
+	assert.Equal(t, SubmissionFailed, ticket.Status, "a post-acceptance projection failure settles failed")
+	require.Eventually(t, func() bool {
+		kept, err := sqlite.GetTranscript(context.Background(), 7, "artifact", s.ID)
+		if err != nil || kept == nil {
+			return false
+		}
+		for _, row := range ProjectSessionFile(kept.SessionFile) {
+			if row.SubmissionID == "sub-big" && row.AttachmentFailure == "context" {
+				return true
+			}
+		}
+		return false
+	}, 10*time.Second, 20*time.Millisecond, "History keeps the accepted failure marker")
+}

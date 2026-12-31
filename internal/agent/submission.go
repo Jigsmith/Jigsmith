@@ -245,6 +245,20 @@ func (s *Session) noteActiveSubmissionProviderError() {
 	s.mu.Unlock()
 }
 
+// noteSubmissionReferenceFailure records a post-acceptance attachment failure
+// against its exact owning receipt so settlement reports failed while keeping
+// pre-acceptance refusals, unknown outcomes and accepted History intact.
+func (s *Session) noteSubmissionReferenceFailure(id string) {
+	if id == "" {
+		return
+	}
+	s.mu.Lock()
+	if r := s.submissions[id]; r != nil && r.status == SubmissionAccepted {
+		r.providerFailed = true
+	}
+	s.mu.Unlock()
+}
+
 func (s *Session) markActiveSubmissionStoppedLocked() {
 	r := s.submissions[s.activeSubmission]
 	if r == nil {
