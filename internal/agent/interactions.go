@@ -229,6 +229,11 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		s.mu.Unlock()
 	}()
 
+	// The turn resumes for whoever answers, even if a saved decision is only
+	// delivered later.
+	if err := s.claimFor(ctx); err != nil {
+		return err
+	}
 	completion, err := resolve(ctx, interactionSnapshot(interaction))
 	if err != nil {
 		return err // The owning HTTP adapter maps allowlisted domain errors.
@@ -294,10 +299,8 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	err = s.writePi(ctx, append(line, '\n'), func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, err := s.currentInteractionLocked(id, revision, expectedKind); err != nil {
-			return err
-		}
-		return s.claimFor(ctx) // the turn resumes for whoever answered
+		_, err := s.currentInteractionLocked(id, revision, expectedKind)
+		return err
 	})
 
 	if err == nil {

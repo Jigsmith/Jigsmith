@@ -65,7 +65,8 @@ func (d *deviceClaims) claim(grant *agentscope.Grant, device string) error {
 }
 
 // claimFor claims the session for the device that sent ctx's request. Call it
-// as the request is written to Pi.
+// before the request saves or changes anything. Signing out later stops the
+// session, so nothing has to check the device again.
 func (s *Session) claimFor(ctx context.Context) error {
 	device, _ := ctx.Value(pageDeviceKey{}).(string)
 	return s.mgr.devices.claim(s.grant, device)

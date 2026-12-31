@@ -251,6 +251,7 @@ func TestRevokingAPhoneEndsABrowserConversationItAskedForWork(t *testing.T) {
 	ask("")
 	m.CloseDevice(7, "tablet")
 	require.ErrorIs(t, s.Prompt(WithPageDevice(t.Context(), "tablet"), "Make it red", nil, nil, ""), ErrDeviceEnded)
+	require.Equal(t, "Make it blue", s.grant.Prompt())
 	require.NotNil(t, m.Get(7, s.ID), "a refused prompt changes nothing")
 	require.Empty(t, s.grant.Devices())
 	ask("phone")
@@ -295,6 +296,11 @@ func TestAnsweringFromAPhoneMakesTheTurnItsWork(t *testing.T) {
 	m.CloseDevice(7, "phone")
 	require.ErrorIs(t, answer("phone", "first"), ErrDeviceEnded)
 	require.Empty(t, s.grant.Devices())
+	require.ErrorIs(t, s.ResolveInteraction(WithPageDevice(t.Context(), "phone"), "first", 1, InteractionQuestions,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			t.Error("a phone that signed out saved a decision")
+			return InteractionCompletion{}, ErrInteractionClosed
+		}), ErrDeviceEnded)
 	require.NoError(t, answer("tablet", "first"), "the question still waits")
 	m.CloseDevice(7, "tablet")
 	waitForConversationRelease(t, m, s.ID)

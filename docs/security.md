@@ -2010,8 +2010,8 @@ administration, and cannot outlast the device or 24 hours. A server without a
 login gives the app the same limited session, never the operator's token.
 Revoking the device ends every running agent session its pages wrote to or
 answered a card in, also one a browser started or has used since, and closes its
-open event streams within 15 seconds. The conversation stays in
-History. The agent's credential names the devices too, so its tools stop at once.
+open event streams within 15 seconds. Turns already saved stay in History. The
+agent's credential names the devices too, so no later tool request is admitted.
 
 Artifact frames share the web view with their page and can call its message
 handlers. The handlers answer only the main frame of the app origin. They grant

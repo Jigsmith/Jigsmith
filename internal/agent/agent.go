@@ -1532,6 +1532,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 				return err
 			}
 		}
+		if err := s.claimFor(ctx); err != nil {
+			return err
+		}
 		if err := publish(); err != nil {
 			return err
 		}
@@ -1542,9 +1545,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		}
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
-		}
-		if err := s.claimFor(ctx); err != nil {
-			return err
 		}
 		s.interactionsStopped = false
 		return nil
