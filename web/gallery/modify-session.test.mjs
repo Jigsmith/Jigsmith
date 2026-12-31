@@ -5530,3 +5530,196 @@ test('an occupied slot keeps a paused attached question and its answer for retry
   assert.equal(h.restored[0].attachments[0].id, 'file-1');
   h.dispose();
 });
+
+// --- receipt consolidation regressions (Exh-b81t) --------------------------
+
+for (const failure of ['reject', 'timeout']) {
+  test(`an older reconciliation ${failure} cannot erase an accepted reconnect question`, async () => {
+    const firstTicket = deferred();
+    let submissionTickets = 0;
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+      }),
+      prompt: () => Promise.reject(new Error('network down')),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        const submissionId = query.get('submission_id');
+        if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+        submissionTickets++;
+        if (submissionTickets === 1) return firstTicket.promise;
+        return json(201, {
+          sse_ticket: 'ticket-3', stream_id: 'stream-1', running: true, stream_sequence: 1,
+          submission: {
+            id: submissionId, status: 'accepted', sequence: 1,
+            pending_interactions: [{
+              type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+              requestId: 'q1', pending: true, submission_id: submissionId, revision: 1
+            }]
+          }
+        });
+      }
+    } });
+    let settled = null;
+    const pending = h.session.submit(attachedDraft('Question after reconnect'))
+      .then(result => { settled = result; return result; });
+    await h.settle();
+    const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+    assert.ok(id);
+    assert.equal(submissionTickets, 1);
+    h.questionCards.set('agent-interaction-q1', {
+      querySelector: selector => selector === 'form' || selector === 'legend' ? {} : null
+    });
+    h.stream().fail();
+    await h.ticks.advance(1000);
+    await h.settle();
+    assert.equal(h.lastRun().phase, 'asking');
+    assert.ok(h.lastRun().pending.includes('q1'));
+
+    if (failure === 'reject') firstTicket.reject(new Error('network down'));
+    else await h.ticks.advance(10000);
+    await h.settle();
+    const result = await pending;
+    assert.equal(result.kind, 'accepted');
+    assert.equal(settled.kind, 'accepted');
+    assert.equal(h.lastRun().phase, 'asking');
+    assert.ok(h.lastRun().pending.includes('q1'));
+    assert.equal(h.stopHidden(), false);
+    assert.equal(notices(h).some(text => /may not have reached/.test(text)), false);
+    h.dispose();
+  });
+}
+
+test('terminal reconciliation retires uncertainty so replay does not finish a submission twice', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get('submission_id');
+      if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      return json(201, {
+        sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 1,
+        submission: { id: submissionId, status: 'done', sequence: 1 }
+      });
+    }
+  } });
+  assert.equal((await h.session.submit(attachedDraft('Settle once'))).kind, 'accepted');
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'done');
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Settle once', timestamp: 1 }, submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'a replay does not reopen the finished submission');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a stopped reconnect retires uncertainty before replay and never returns to working', async () => {
+  const firstTicket = deferred();
+  let submissionTickets = 0;
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get('submission_id');
+      if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+      submissionTickets++;
+      if (submissionTickets === 1) return firstTicket.promise;
+      return json(201, {
+        sse_ticket: 'ticket-3', stream_id: 'stream-1', running: false, stream_sequence: 1,
+        submission: { id: submissionId, status: 'stopped', sequence: 1 }
+      });
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Stop once'))
+    .then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  assert.ok(id);
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'stopped');
+
+  firstTicket.reject(new Error('network down'));
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'accepted');
+  assert.equal(settled.kind, 'accepted');
+  const runsAtStop = h.runs.length;
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Stop once', timestamp: 1 }, submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.finished.length, 1, 'the stopped terminal receipt stays authoritative');
+  assert.equal(h.finished[0].outcome, 'stopped');
+  assert.equal(h.runs.slice(runsAtStop).some(run => run.phase === 'working'), false);
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('late acceptance releases its queued upload while a distinct waiting change stays', async () => {
+  let promptCalls = 0;
+  const uploaded = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [], attachment_revision: 0
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return acceptedSubmission();
+      if (promptCalls === 2) return Promise.reject(new Error('network down'));
+      return acceptedSubmission();
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return json(503, { error: 'unavailable' });
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  assert.equal((await h.session.submit(draft('First ordinary'))).kind, 'accepted');
+  const upload = {
+    ...attachedDraft('Uploaded draft', [{ file: uploaded, name: 'notes.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'upload-draft'
+  };
+  assert.equal((await h.session.submit(upload)).kind, 'queued');
+  h.echo('First ordinary');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  await h.settle();
+  await h.settle();
+  assert.equal(h.api.prompts().length, 2);
+  const id = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+  assert.ok(id);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /may not have reached/);
+  assert.match(h.queueRow.prompt(), /Uploaded draft/);
+
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Uploaded draft' }], timestamp: 3 },
+    submission_id: id });
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true, 'the matching acceptance releases its own queued draft');
+  assert.equal(h.admitted.some(item => item.id === 'upload-draft'), true,
+    'its held marks and browser files are released');
+
+  assert.equal((await h.session.submit(draft('Distinct waiting change'))).kind, 'queued');
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.prompt(), 'Distinct waiting change');
+  assert.equal(h.finished.at(-1).outcome, 'done');
+  h.queueRow.remove();
+  assert.equal((await h.session.submit(attachedDraft('Next change'))).kind, 'accepted');
+  h.dispose();
+});

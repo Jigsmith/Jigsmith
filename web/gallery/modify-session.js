@@ -823,19 +823,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     };
   }
 
+  function retireUncertainSubmission(submissionId) {
+    if (submissionId && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
+  }
+
   function clearUncertainSubmission(entry) {
-    if (uncertainSubmission?.id === entry.submissionId) uncertainSubmission = null;
+    retireUncertainSubmission(entry.submissionId);
   }
 
   // A matching acceptance or ticket can arrive after the HTTP answer was lost
   // and the receipt still said unknown. Reopen live ownership once, from the
   // retained request, but never as a clean run: the queue stays held and no
-  // Undo is offered.
+  // Undo is offered. Phase is set by the caller that knows how the turn ended.
   function recoverUncertainRun(accepts) {
     const memo = uncertainSubmission;
     if (!memo?.id || observing || admitted || disposed || leaving) return null;
     if (sessionId !== memo.sessionId || streamId !== memo.streamId || !accepts(memo)) return null;
-    uncertainSubmission = null;
     const run = beginRun({
       draft: memo.draft,
       request: memo.request,
@@ -845,11 +848,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.streamId = memo.streamId;
     run.complete = false;
     run.recovered = true;
-    run.submissionPositive = true;
-    run.submissionSeen = true;
-    run.submissionStatus = strongerSubmissionStatus(run.submissionStatus, 'accepted');
+    recordSubmissionReceipt(run, 'accepted');
     rememberSession(run.sessionId);
-    setPhase('working');
     return run;
   }
 
@@ -971,8 +971,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     if (disposed || leaving) return result;
     if (result.kind === 'accepted') {
-      if (slot) releaseSlot();
-      releaseSlotMarks(entry.draft);
+      if (entry.submissionId) {
+        releaseSubmissionSlot(entry.submissionId);
+      } else if (slot && slot.draft === entry.draft) {
+        const draft = slot.draft;
+        releaseSlot();
+        releaseSlotMarks(draft);
+      }
     } else {
       fillSlot(entry, { held: true, reason: result.announced ? '' : result.message, review: result.review === true || entry?.review === true });
     }
@@ -1037,8 +1042,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
-      complete: true, echoMatched: false, submissionPositive: false, submissionSeen: false,
-      submissionStatus: '', external: false,
+      complete: true, echoMatched: false, submissionPositive: false, submissionStatus: '', external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
     return admitted;
@@ -1068,6 +1072,33 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!next) return before;
     if (!before || submissionStatusRank(next) > submissionStatusRank(before)) return next;
     return before;
+  }
+
+  // One authoritative receipt path for HTTP, reconnect tickets, echoes and
+  // settlement. A stronger acceptance/terminal status retires matching
+  // uncertainty and releases only the waiting row owned by that submission;
+  // another queued change keeps its place and resources.
+  function releaseSubmissionSlot(submissionId) {
+    if (!submissionId || !slot || slot.submissionId !== submissionId) return false;
+    const draft = slot.draft;
+    releaseSlot();
+    releaseSlotMarks(draft);
+    publishRun();
+    return true;
+  }
+
+  function recordSubmissionReceipt(run, incoming) {
+    if (!run?.submissionId) return '';
+    const next = String(incoming || '').toLowerCase();
+    if (!next) return run.submissionStatus || '';
+    const status = strongerSubmissionStatus(run.submissionStatus, next);
+    run.submissionStatus = status;
+    if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
+    if (isAdmittedSubmissionStatus(next)) {
+      retireUncertainSubmission(run.submissionId);
+      releaseSubmissionSlot(run.submissionId);
+    }
+    return status;
   }
 
   function submissionOwnerOf(record) {
@@ -1173,13 +1204,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function applySubmissionTicket(run, submission, streamSequence) {
     if (!run || !run.submissionId || submission?.id !== run.submissionId) return null;
     const incoming = String(submission.status || '').toLowerCase();
-    const status = strongerSubmissionStatus(run.submissionStatus, incoming);
-    run.submissionStatus = status;
-    if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
+    const status = recordSubmissionReceipt(run, incoming);
     if (run.finished) return status;
     applyPendingInteractions(submission, streamSequence);
-    const terminal = isTerminalSubmissionStatus(incoming) ? incoming
-      : isTerminalSubmissionStatus(status) ? status : '';
+    const terminal = isTerminalSubmissionStatus(status) ? status
+      : isTerminalSubmissionStatus(incoming) ? incoming : '';
     if (terminal) {
       if (admitted === run) {
         run.complete = false;
@@ -1191,7 +1220,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       return status;
     }
-    if (status === 'accepted' && admitted === run && phase === 'sending') setPhase('working');
+    if (status === 'accepted' && admitted === run
+        && (phase === 'sending' || run.recovered) && !pendingQuestionForRun()) setPhase('working');
     return status;
   }
 
@@ -1329,16 +1359,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const attachmentDraft = !!entry.submissionId;
     if (attachmentDraft) {
-      const markAccepted = () => {
-        clearUncertainSubmission(entry);
+      const markAccepted = (status = 'accepted') => {
+        recordSubmissionReceipt(run, status);
         rememberSession(run.sessionId);
         if (admitted === run && phase === 'sending') setPhase('working');
       };
       if (response?.ok) {
-        markAccepted();
         const status = submissionStatusOf(response);
-        run.submissionStatus = strongerSubmissionStatus(run.submissionStatus,
-          isAdmittedSubmissionStatus(status) ? status : 'accepted');
+        markAccepted(isAdmittedSubmissionStatus(status) ? status : 'accepted');
         if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
           const refreshed = await refreshSubmissionStatus(run);
           const reconciled = reconciledSubmissionResult(run);
@@ -1399,12 +1427,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return rejectedSwitch(PAGE_CLOSING);
       }
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
-      if (run.submissionSeen) {
-        // Positive matching SSE evidence arrived while the ticket was in
-        // flight; a later failure or timeout must not downgrade it.
-        markAccepted();
-        return { kind: 'accepted' };
-      }
       if (refreshed?.processLost) {
         const durable = refreshed.durable === true;
         dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
@@ -1431,6 +1453,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (isTerminalSubmissionStatus(resolved) && admitted === run && !run.finished) {
           applySubmissionTicket(run, { id: entry.submissionId, status: resolved });
         }
+        return { kind: 'accepted' };
+      }
+      if (run.submissionPositive) {
+        // The strongest receipt may have arrived by reconnect, echo or
+        // settlement while this older ticket was waiting; a later failure or
+        // timeout must not downgrade it or close a mounted question.
+        markAccepted();
         return { kind: 'accepted' };
       }
       run.complete = false;
@@ -2213,7 +2242,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Keep any unresolved question card in the conversation for review, but
     // retire its live blocking state with the process that asked it.
     clearQuestions();
-    if (accepted && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
+    if (accepted) retireUncertainSubmission(submissionId);
     const run = admitted;
     if (run) {
       if (accepted && run.submissionId === submissionId) {
@@ -2222,7 +2251,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         run.complete = false;
         run.outcome = 'done';
         run.submissionPositive = true;
-        run.submissionSeen = true;
         run.submissionStatus = strongerSubmissionStatus(run.submissionStatus, 'done');
       } else {
         // The turn may still have committed something; this page cannot know.
@@ -2282,14 +2310,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
-    recoverUncertainRun(memo => ev?.submission_id === memo.id && submissionAcceptanceEvent(ev));
+    const recovered = recoverUncertainRun(memo => ev?.submission_id === memo.id && submissionAcceptanceEvent(ev));
+    if (recovered && ev.type !== 'agent_settled'
+        && !(ev.type === 'jigsmith_interaction' && ev.pending)) setPhase('working');
     const echoAttachments = ev?.type === 'jigsmith_attachments' ? ev : userEchoAttachmentState(ev);
     if (echoAttachments) reportAttachments(echoAttachments);
     if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId
         && submissionAcceptanceEvent(ev)) {
-      admitted.submissionPositive = true;
-      admitted.submissionSeen = true;
-      admitted.submissionStatus = strongerSubmissionStatus(admitted.submissionStatus, 'accepted');
+      recordSubmissionReceipt(admitted, 'accepted');
     }
     if (ev.type === 'jigsmith_question_paused' && pauseQuestion(ev.requestId)) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
@@ -2691,7 +2719,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         || candidate.id !== watching || candidate.stream_id !== pausedTicket.stream_id
         || paused.request_id !== pausedTicket.request_id || run.stopRequested
         || !ownsPausedQuestion(pausedTicket, run) || !ownsPausedQuestion(paused, run)) {
-      if (run.submissionId && uncertainSubmission?.id === run.submissionId) uncertainSubmission = null;
+      retireUncertainSubmission(run.submissionId);
       run.complete = false;
       run.outcome ||= run.stopRequested ? 'stopped' : 'unknown';
       dropSession(msg("modify.session.questionCouldNotBeRestored"), { submissionId: null });
