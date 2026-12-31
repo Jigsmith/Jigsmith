@@ -23,6 +23,10 @@
   <a class="btn login-submit" href="/settings">{{msg "templates.mobile.checkAccount"}}</a>
   {{else}}
   <p class="mobile-question">{{msgHTML "templates.mobile.consentQuestion" "device" .Device "account" (tag "strong" (tag "bdi" .Account))}}</p>
+  <details class="mobile-connection">
+    <summary>{{msg "templates.mobile.serverAddress"}}</summary>
+    <p class="login-sub"><bdi>{{.Issuer}}</bdi></p>
+  </details>
   <dl class="mobile-scope">
     <dt>{{msg "templates.mobile.appScopeTitle"}}</dt>
     <dd>{{msg "templates.mobile.appScope"}}</dd>
@@ -31,10 +35,6 @@
     <dt>{{msg "templates.mobile.endAccessTitle"}}</dt>
     <dd>{{msg "templates.mobile.endAccess"}}</dd>
   </dl>
-  <details class="mobile-connection">
-    <summary>{{msg "templates.mobile.serverAddress"}}</summary>
-    <p class="login-sub"><bdi>{{.Issuer}}</bdi></p>
-  </details>
   <form class="login-form" method="post" action="/mobile/authorize">
     <input type="hidden" name="request" value="{{.Request}}">
     <input type="hidden" name="expires" value="{{.Expires}}">

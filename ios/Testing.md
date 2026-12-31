@@ -128,7 +128,7 @@ pattern. The five [samples](../dev/samples/README.md) belong to iris.
 1. Launch the local build and tap **Advanced**. Enter
    `https://localhost:19443` and tap **Sign in to Jigsmith**. Cancel,
    confirm the address remains and try again. Check the account, device
-   and permissions. Expand **Connection details** to verify the server.
+   and permissions. Expand **Server address** to verify the server.
    Connect.
 2. Open Reading List in Safari. Sign in to the website if requested. Confirm
    the app page and the sandboxed tool both render and the tool reads its
