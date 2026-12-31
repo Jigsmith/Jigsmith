@@ -494,11 +494,30 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return visible.length > 0 || activeAttachments.length > 0;
   }
 
+  // Saved files from a process whose outcome stayed unknown cannot be sent
+  // into its replacement. Keep what the draft already showed as an explicit
+  // selection marked unavailable, so it stays visible until removed or
+  // reselected instead of disappearing when the old active set resets.
+  function markDraftSavedUnavailable() {
+    const entries = currentEntries();
+    if (!entries.some(entry => !entry.file)) return false;
+    selection = entries.map(entry => {
+      if (entry.file) return entry;
+      const known = knownAttachments.get(entry.id);
+      if (!entry.unavailable || !known?.unavailable) {
+        knownAttachments.set(entry.id, { ...(known || entry), unavailable: true });
+      }
+      return entry.unavailable ? entry : { ...entry, unavailable: true };
+    });
+    return true;
+  }
+
   function setAttachments(state = {}) {
     if (disposed) return;
     const source = Array.isArray(state) ? { attachments: state } : (state || {});
     const next = normalizeSummaries(source.attachments);
     const revision = Number(source.revision ?? source.attachment_revision);
+    const lostSaved = source.lost ? markDraftSavedUnavailable() : false;
     activeAttachments = next;
     if (Number.isFinite(revision)) activeRevision = revision;
     for (const summary of next) knownAttachments.set(summary.id, summary);
@@ -518,6 +537,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
         };
       });
     }
+    if (lostSaved && Number.isFinite(revision)) selectionRevision = revision;
     renderAttachments();
     paint();
   }
@@ -578,13 +598,13 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     conversationId = next;
     if (previous === next || selection === null
       || selectionConversationId === next) return;
-    // Saved IDs belong to their conversation; local browser files travel with
-    // the shared draft. Dropping only the stale saved selection keeps unsent
-    // words and files.
-    const localFiles = selection.filter(entry => entry.file);
-    selection = localFiles.length ? localFiles : null;
+    // Saved IDs belong to their conversation; local browser files and saved
+    // files held unavailable for review travel with the shared draft. Dropping
+    // only the stale available saved selection keeps unsent words and files.
+    const kept = selection.filter(entry => entry.file || entry.unavailable);
+    selection = kept.length ? kept : null;
     selectionRevision = activeRevision;
-    selectionConversationId = localFiles.length ? next : null;
+    selectionConversationId = kept.length ? next : null;
     inheritOnEmpty = false;
     renderAttachments();
     paint();

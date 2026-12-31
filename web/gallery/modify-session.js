@@ -651,11 +651,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return ids;
   }
 
-  function publishAttachments() {
+  // A non-durable process loss ends the only stream that could confirm the
+  // saved files its drafts name. Keep them in every held draft as unavailable
+  // markers until the person removes or reselects them in the replacement
+  // conversation; local browser files stay untouched.
+  function markLostDraftsUnavailable() {
+    for (const holder of [slot, heldDirectDraft, uncertainSubmission, admitted]) {
+      if (holder?.draft) markEntryAttachmentsUnavailable(holder);
+    }
+  }
+
+  function publishAttachments({ lost = false } = {}) {
     if (typeof onAttachments !== 'function') return;
     onAttachments({
       attachments: activeAttachments.map(item => ({ ...item })),
-      revision: attachmentRevision
+      revision: attachmentRevision,
+      ...(lost ? { lost: true } : {})
     });
   }
 
@@ -690,7 +701,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       { held: true, reason: slot.held ? slot.reason : HELD_STATUS, review: true });
   }
 
-  function applyAttachments(list, revision, { reset = false } = {}) {
+  function applyAttachments(list, revision, { reset = false, lost = false } = {}) {
     const next = normalizeAttachments(list);
     const hasRevision = revision !== undefined && revision !== null && Number.isFinite(Number(revision));
     const rev = hasRevision ? Number(revision) : undefined;
@@ -707,16 +718,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     attachmentRevision = nextRevision;
     if (changed) {
       if (!reset) noteQueuedSelectionChange();
-      publishAttachments();
+      publishAttachments({ lost });
     } else if (reset) {
-      publishAttachments();
+      publishAttachments({ lost });
     }
     return changed;
   }
 
-  function reportAttachments(source, { reset = false } = {}) {
+  function reportAttachments(source, { reset = false, lost = false } = {}) {
     if (!source || typeof source !== 'object') {
-      if (reset) applyAttachments([], 0, { reset: true });
+      if (reset) applyAttachments([], 0, { reset: true, lost });
       return;
     }
     const hasList = Array.isArray(source.attachments);
@@ -726,7 +737,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const list = hasList ? source.attachments : (reset ? [] : activeAttachments);
     const revision = hasRevision ? rawRevision : (reset ? 0 : undefined);
     if (!reset && !hasList && !hasRevision) return;
-    applyAttachments(list, revision, { reset });
+    applyAttachments(list, revision, { reset, lost });
   }
 
   function noteQueuedSelectionChange() {
@@ -2305,7 +2316,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     droppingSession = null;
     startPrivacyOver();
-    reportAttachments({}, { reset: true });
+    if (unknown) markLostDraftsUnavailable();
+    reportAttachments({}, { reset: true, lost: unknown });
     // Keep any unresolved question card in the conversation for review, but
     // retire its live blocking state with the process that asked it.
     clearQuestions();
@@ -3509,6 +3521,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (restored === false) {
         if (ui.queueStatus) ui.queueStatus.textContent = msg("modify.session.finishOrClearTheDraftIn");
         return;
+      }
+      if (entry.submissionId && uncertainSubmission?.id === entry.submissionId) {
+        // The restored draft is now the direct held draft, so a late outcome
+        // clears only this unchanged copy and never an edit or new draft.
+        heldDirectDraft = { submissionId: entry.submissionId, draft: entry.draft };
       }
       releaseSlot();
       publishRun();

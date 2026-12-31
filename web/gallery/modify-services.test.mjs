@@ -424,7 +424,7 @@ const reply = (status, body = {}, headers = {}) => {
   };
 };
 
-function controlledAgent({ attachments = [], revision = 0, prompt, ticket }) {
+function controlledAgent({ attachments = [], revision = 0, prompt, ticket, create }) {
   const calls = [];
   const sources = [];
   const apiFetch = async (url, options = {}) => {
@@ -435,6 +435,7 @@ function controlledAgent({ attachments = [], revision = 0, prompt, ticket }) {
     if (route === "/api/artifacts/art-1") return reply(200, { version_seq: 7 });
     if (route === "/api/agent/key") return reply(200, { configured: true });
     if (route === "/api/agent/sessions" && call.method === "POST") {
+      if (create) return create(call);
       return reply(201, { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
         stream_id: "stream-1", attachments, attachment_revision: revision,
         private_state: false, privacy_revision: 0 });
@@ -611,3 +612,221 @@ function textOf(node) {
   for (const child of node?.children || []) out += " " + textOf(child);
   return out.replace(/\s+/g, " ").trim();
 }
+
+const settleServices = async () => { for (let i = 0; i < 12; i++) await flush(); };
+
+for (const edited of [false, true]) {
+  test(`restoring an uncertain queued file draft ${edited ? "keeps edits" : "clears its unchanged copy"} on late acceptance`, async () => {
+    const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+    const prompts = [];
+    const agent = controlledAgent({
+      attachments: [], revision: 0,
+      prompt: call => {
+        prompts.push(call);
+        if (prompts.length === 2) return reply(503, { error: "unknown" });
+        return reply(202, {});
+      },
+      ticket: call => new URLSearchParams(call.query).get("submission_id")
+        ? reply(503, { error: "unavailable" }) : reply(201, { sse_ticket: "ticket-2" })
+    });
+    const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+      apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+    assert.equal(await page.services.session.prepare(), true);
+    await flush();
+    page.byId("modify-request").value = "First turn";
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await flush();
+    assert.equal(page.services.reuseAttachments("session-1", saved), true);
+    page.byId("modify-request").value = "Follow-up with saved";
+    assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+
+    agent.latest().emit({ type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "First turn" }], timestamp: 1 } });
+    agent.latest().emit({ type: "agent_settled" });
+    await settleServices();
+    assert.equal(prompts.length, 2);
+    const id = prompts[1].headers[submissionHeader];
+    assert.ok(id);
+    assert.equal(page.byId("modify-queue").hidden, false);
+    assert.match(page.byId("modify-queue-status").textContent, /may not have reached/);
+
+    page.byId("modify-queue-restore").click();
+    assert.equal(page.byId("modify-queue").hidden, true);
+    assert.equal(page.byId("modify-request").value, "Follow-up with saved");
+    assert.equal(page.services.composer.hasDraftAttachments(), true);
+    if (edited) page.byId("modify-request").value = "Edited follow-up";
+
+    agent.latest().emit({ type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "Follow-up with saved" }], timestamp: 2 },
+      submission_id: id });
+    agent.latest().emit({ type: "agent_settled", submission_id: id });
+    await settleServices();
+
+    if (!edited) {
+      assert.equal(page.byId("modify-request").value, "", "the unchanged restored draft clears once");
+      assert.equal(page.services.composer.hasDraftAttachments(), false);
+      assert.equal(page.byId("modify-draft-status").textContent, "");
+      assert.equal((await page.services.composer.sendDraft()).kind, "skipped");
+      assert.equal(prompts.length, 2, "a restored draft cannot be sent again after its acceptance");
+    } else {
+      assert.equal(page.byId("modify-request").value, "Edited follow-up", "the edit stays with the person");
+      assert.equal(page.services.composer.hasDraftAttachments(), true);
+      assert.equal(page.byId("modify-draft-status").textContent, "",
+        "the old request's uncertainty warning is cleared");
+      assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+      assert.equal(prompts.length, 3);
+      assert.notEqual(prompts[2].headers[submissionHeader], id, "the edited draft is a new intent");
+      const request = requestOf(prompts[2]);
+      assert.equal(request.message, "Edited follow-up");
+      assert.equal(request.attachments.map(item => item.id).join(","), saved.id);
+    }
+    page.services.dispose();
+  });
+}
+
+function processLossAgent({ firstAttachments = [], failPrompt }) {
+  let creates = 0;
+  const prompts = [];
+  const agent = controlledAgent({
+    prompt: call => {
+      prompts.push(call);
+      return prompts.length === failPrompt ? Promise.reject(new Error("network down")) : reply(202, {});
+    },
+    ticket: call => new URLSearchParams(call.query).get("submission_id")
+      ? reply(409, { process_lost: true, durable: false })
+      : reply(201, { sse_ticket: "ticket-2" }),
+    create: () => {
+      creates++;
+      return reply(201, {
+        id: "session-" + creates, artifact_id: "art-1",
+        sse_ticket: "ticket-" + creates, stream_id: "stream-" + creates,
+        attachments: creates === 1 ? firstAttachments : [],
+        attachment_revision: creates === 1 && firstAttachments.length ? 1 : 0,
+        private_state: false, privacy_revision: 0
+      });
+    }
+  });
+  return { agent, prompts, creates: () => creates };
+}
+
+for (const scenario of [
+  { label: "an implicit active saved file", firstAttachments: true, explicit: false, local: false },
+  { label: "an explicitly reused saved file", firstAttachments: false, explicit: true, local: false },
+  { label: "a mixed saved and local draft", firstAttachments: false, explicit: true, local: true },
+]) {
+  test(`non-durable process loss keeps ${scenario.label} unavailable across a new session until removed`, async () => {
+    const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+    const { agent, prompts, creates } = processLossAgent({
+      firstAttachments: scenario.firstAttachments ? [saved] : [],
+      failPrompt: 1
+    });
+    const apiFetch = async (url, options = {}) => {
+      const [route] = String(url).split("?");
+      if (route.endsWith("/privacy") && options.method === "PUT") {
+        return reply(200, { private_state: false, privacy_revision: 0 });
+      }
+      return agent.apiFetch(url, options);
+    };
+    const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+      apiFetch, apiEventSource: agent.apiEventSource });
+    assert.equal(await page.services.session.prepare(), true);
+    await flush();
+    await page.document.dispatchEvent({
+      type: "jigsmith:agent-session-changed",
+      detail: { sessionId: "session-1", previousSessionId: null }
+    });
+    if (scenario.explicit) assert.equal(page.services.reuseAttachments("session-1", saved), true);
+    page.byId("modify-request").value = "Use the files";
+    if (scenario.local) {
+      await addDraftFile(page, "local.txt");
+      page.byId("modify-request").value = "Use the files";
+    }
+    const held = await page.services.composer.sendDraft();
+    await settleServices();
+    assert.equal(held.kind, "held");
+    assert.equal(prompts.length, 1);
+    assert.equal(page.byId("modify-request").value, "Use the files");
+    assert.match(page.byId("modify-draft-status").textContent, /may not have reached/);
+    const list = page.byId("modify-attachment-list");
+    assert.equal(list.children.length, scenario.local ? 2 : 1);
+    assert.match(list.children[0].className, /is-unavailable/);
+    assert.match(textOf(list.children[0]), /Unavailable/);
+    if (scenario.local) {
+      assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+      assert.match(textOf(list.children[1]), /local\.txt/);
+    }
+    assert.equal(page.byId("modify-send").disabled, true);
+    page.byId("modify-request").value = "Edited after loss";
+    const blocked = await page.services.composer.sendDraft();
+    assert.equal(blocked.kind, "rejected");
+    assert.match(blocked.message, /no longer available/);
+    assert.equal(prompts.length, 1, "no text-only or partial-file resend leaves");
+
+    page.byId("modify-private-toggle").click();
+    await settleServices();
+    assert.equal(creates(), 2, "the replacement session reset attachment state");
+    assert.equal(page.byId("modify-attachment-list").children.length, scenario.local ? 2 : 1,
+      "the unavailable file survives the replacement session reset");
+    assert.match(page.byId("modify-attachment-list").children[0].className, /is-unavailable/);
+    assert.equal(page.byId("modify-send").disabled, true);
+    assert.equal((await page.services.composer.sendDraft()).kind, "rejected");
+    assert.equal(prompts.length, 1);
+
+    await page.byId("modify-attachment-list").children[0].children.at(-1).click();
+    assert.equal(page.byId("modify-send").disabled, false);
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    assert.equal(prompts.length, 2);
+    const request = typeof prompts[1].body === "string"
+      ? JSON.parse(prompts[1].body) : requestOf(prompts[1]);
+    assert.equal(request.message, "Edited after loss");
+    if (scenario.local) {
+      assert.equal(prompts[1].body.getAll("files").map(file => file.name).join(","), "local.txt");
+      assert.equal(request.attachments.map(item => item.file).join(","), "0");
+    } else {
+      assert.equal(typeof prompts[1].body, "string", "explicit removal permits the edited text alone");
+      assert.equal(request.attachments, undefined);
+    }
+    page.services.dispose();
+  });
+}
+
+test("a restored queued mixed file draft keeps saved files unavailable after non-durable process loss", async () => {
+  const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+  const { agent, prompts } = processLossAgent({ firstAttachments: [], failPrompt: 2 });
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  page.byId("modify-request").value = "First turn";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  assert.equal(page.services.reuseAttachments("session-1", saved), true);
+  await addDraftFile(page, "local.txt");
+  page.byId("modify-request").value = "Queued mixed";
+  assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "First turn" }], timestamp: 1 } });
+  agent.latest().emit({ type: "agent_settled" });
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  assert.equal(page.byId("modify-queue").hidden, false);
+  assert.equal(page.byId("modify-queue-restore").hidden, false);
+  assert.equal(page.byId("modify-queue-send").hidden, true);
+  page.byId("modify-queue-restore").click();
+  assert.equal(page.byId("modify-queue").hidden, true);
+  assert.equal(page.byId("modify-request").value, "Queued mixed");
+  const list = page.byId("modify-attachment-list");
+  assert.equal(list.children.length, 2);
+  assert.match(list.children[0].className, /is-unavailable/);
+  assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+  page.byId("modify-request").value = "Edited restored";
+  assert.equal((await page.services.composer.sendDraft()).kind, "rejected");
+  assert.equal(prompts.length, 2);
+  await list.children[0].children.at(-1).click();
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  assert.equal(prompts.length, 3);
+  assert.equal(requestOf(prompts[2]).message, "Edited restored");
+  assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
+  page.services.dispose();
+});

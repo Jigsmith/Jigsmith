@@ -4764,6 +4764,37 @@ for (const durable of [true, false]) {
   });
 }
 
+for (const durable of [true, false]) {
+  test(`an attached process loss publishes lost attachment state only when durable=${durable}`, async () => {
+    const active = [{ id: 'att-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 }];
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: active, attachment_revision: 1
+      }),
+      prompt: () => Promise.reject(new Error('network down')),
+      ticket: call => new URLSearchParams(call.query).get('submission_id')
+        ? json(409, { process_lost: true, durable })
+        : json(201, { sse_ticket: 'ticket-2' })
+    } });
+    const result = await h.session.submit({
+      ...attachedDraft('Lost with saved file', active), attachmentRevision: 1
+    });
+    await h.settle();
+    const last = h.attachmentStates.at(-1);
+    assert.equal(last.lost, durable ? undefined : true);
+    assert.deepEqual(JSON.parse(JSON.stringify(last.attachments)), []);
+    if (durable) {
+      assert.equal(result.kind, 'accepted', 'a durable acceptance still succeeds normally');
+      assert.equal(h.finished[0].outcome, 'done');
+    } else {
+      assert.equal(result.kind, 'held', 'a non-durable loss stays uncertain');
+      assert.equal(h.finished[0].outcome, 'unknown');
+    }
+    h.dispose();
+  });
+}
+
 test('a process lost after an accepted attached turn preserves its question and holds the queue', async () => {
   const h = await harness({ responses: {
     create: () => json(201, {

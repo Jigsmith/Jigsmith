@@ -1132,6 +1132,86 @@ test("an unavailable active file blocks Send until it is removed", async () => {
   f.composer.dispose();
 });
 
+for (const scenario of [
+  { name: "an implicit active saved file", setup: async (f) => {
+    f.composer.setAttachments({ attachments: [{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }], revision: 1 });
+  } },
+  { name: "an explicitly reused saved file", setup: async (f) => {
+    f.composer.setAttachments({ attachments: [], revision: 1 });
+    f.composer.reuseAttachments([{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }]);
+  } },
+  { name: "a mixed saved and local file draft", setup: async (f) => {
+    f.composer.setAttachments({ attachments: [], revision: 1 });
+    f.composer.reuseAttachments([{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }]);
+    await f.cue("Use both files");
+    f.input.files = [fakeFile("local.txt", "text/plain", 4)];
+    await f.input.dispatchEvent({ type: "change" });
+  } },
+  { name: "a restored queued saved file", setup: async (f) => {
+    f.composer.setAttachments({ attachments: [], revision: 1 });
+    f.composer.restoreDraft({ id: "queued-1", text: "Queued change", marks: [],
+      attachments: [{ id: "saved-1", name: "notes.txt", mime_type: "text/plain", size: 5 }],
+      attachmentRevision: 1 });
+  } },
+]) {
+  for (const resolution of ["remove", "reselect"]) {
+    test(`a lost process keeps ${scenario.name} unavailable across resets until explicit ${resolution}`, async () => {
+      const f = await fixture({ attachments: true });
+      await scenario.setup(f);
+      if (f.request.value === "") await f.cue("Use files");
+      f.composer.setAttachments({ attachments: [], revision: 0, lost: true });
+      f.composer.setAttachments({ attachments: [], revision: 0 });
+      await f.document.dispatchEvent({
+        type: "jigsmith:agent-session-changed",
+        detail: { sessionId: "session-replacement", previousSessionId: "session-old" }
+      });
+      f.request.value = "Edited after loss";
+      const before = f.list.children.length;
+      const local = before > 1;
+      assert.match(f.list.children[0].className, /is-unavailable/,
+        "the saved file stays visible as unavailable");
+      assert.match(textOf(f.list.children[0]), /Unavailable/);
+      if (local) {
+        assert.doesNotMatch(f.list.children[1].className, /is-unavailable/,
+          "the local file is still available");
+        assert.match(textOf(f.list.children[1]), /local\.txt/);
+      }
+      assert.equal(f.sendButton.disabled, true);
+      const blocked = await f.composer.sendDraft();
+      assert.equal(blocked.kind, "rejected");
+      assert.match(blocked.message, /no longer available/);
+      assert.equal(f.submissions.length, 0, "no text-only or partial-file send leaves");
+
+      if (resolution === "remove") {
+        await f.list.children[0].children.at(-1).click();
+      } else {
+        assert.equal(f.composer.reuseAttachments([
+          { id: "saved-2", name: "replacement.txt", mime_type: "text/plain", size: 8 }
+        ]), true);
+      }
+      assert.equal(f.list.children.every(chip => !/is-unavailable/.test(chip.className)), true);
+      let captured = null;
+      f.setSubmit(draft => { captured = draft; return { kind: "accepted" }; });
+      assert.equal((await f.composer.sendDraft()).kind, "accepted");
+      assert.equal(captured.text, "Edited after loss");
+      if (local) {
+        assert.equal(captured.attachments.length, resolution === "remove" ? 1 : 2);
+        if (resolution === "remove") {
+          assert.equal(captured.attachments[0].name, "local.txt");
+        } else {
+          assert.equal(captured.attachments[0].id, "saved-2");
+          assert.equal(captured.attachments[1].name, "local.txt");
+        }
+      } else if (resolution === "remove") {
+        assert.equal(captured.attachments?.length || 0, 0, "an explicit removal allows the edited text alone");
+      } else {
+        assert.equal(captured.attachments.map(item => item.id).join(","), "saved-2");
+      }
+      f.composer.dispose();
+    });
+  }
+}
+
 test("server active changes do not overwrite an unsent draft; stale sends hold for review", async () => {
   const f = await fixture({ attachments: true });
   const a1 = { id: "a1", name: "one.png", mime_type: "image/png", size: 10 };
