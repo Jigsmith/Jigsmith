@@ -1417,8 +1417,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return announced ? { ...refused, announced } : held ? { kind: 'held', message: reason } : refused;
   }
 
+  // A retry owns the retained uncertainty only while it still names that
+  // submission on this stream with the same frozen selection. Derive it on
+  // admission for both a fresh retry and a waiting row that already carries
+  // its submission id, before any gate can read it.
+  function retainsUncertainSubmission(entry) {
+    const memo = uncertainSubmission;
+    if (!entry?.submissionId || !entry.submissionSignature || memo?.id !== entry.submissionId) return false;
+    return memo.sessionId === sessionId && memo.streamId === streamId
+      && memo.signature === entry.submissionSignature
+      && entry.hasSelection && selectionIdentity(entry) === memo.signature;
+  }
+
   // Fresh and queued requests share the same admission and version checks.
   async function admit(entry) {
+    entry.retryOfUncertain = retainsUncertainSubmission(entry);
     const refusal = admissionRefusal();
     if (refusal) {
       return ownsUncertainSubmission(entry) ? { kind: 'held', message: refusal } : rejectedSwitch(refusal);
