@@ -1177,25 +1177,28 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // releases only the matching waiting row and admission ownership; another
   // queued change keeps its place and resources.
   function releaseAcceptedSubmission(submissionId) {
-    if (!submissionId) return false;
+    if (!submissionId) return { released: false, directPending: false };
     const direct = heldDirectDraft?.submissionId === submissionId ? heldDirectDraft : null;
     if (direct) heldDirectDraft = null;
     retireUncertainSubmission(submissionId);
     clearUncertainNotice(submissionId);
     let released = false;
+    let directPending = false;
     if (admission?.entry?.submissionId === submissionId && settleAdmission(admission, true)) {
       released = true;
     }
     if (releaseSubmissionSlot(submissionId)) released = true;
     if (direct) {
-      if (typeof onAdmitted === 'function') onAdmitted(direct.draft, { direct: true });
+      const settled = typeof onAdmitted === 'function'
+        ? onAdmitted(direct.draft, { direct: true }) : true;
+      directPending = settled === false;
       released = true;
     }
     if (released) {
       renderSlot();
       publishRun();
     }
-    return released;
+    return { released, directPending };
   }
 
   function recordSubmissionReceipt(run, incoming, { release = !run?.releaseDeferred } = {}) {
@@ -2394,12 +2397,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     droppingSession = null;
     startPrivacyOver();
-    if (unknown) markLostDraftsUnavailable();
-    reportAttachments({}, { reset: true, lost: unknown });
+    // Resolve authoritative acceptance while the composer still has the
+    // selection it compares against, then keep every remaining unsent saved
+    // selection visible as unavailable across the involuntary reset.
+    let directPending = false;
+    if (accepted) ({ directPending } = releaseAcceptedSubmission(submissionId));
+    markLostDraftsUnavailable();
+    reportAttachments({}, { reset: true, lost: unknown || !accepted || directPending });
     // Keep any unresolved question card in the conversation for review, but
     // retire its live blocking state with the process that asked it.
     clearQuestions();
-    if (accepted) releaseAcceptedSubmission(submissionId);
     const run = admitted;
     if (run) {
       if (accepted && run.submissionId === submissionId) {
@@ -2941,7 +2948,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const reviewDraft = {
       ...base,
       ...(attachments ? { attachments, attachmentRevision } : {}),
-      id: base.id || run.request?.draftId || 'paused-question',
+      // A reviewed question is a new waiting draft. Reusing the interrupted
+      // draft's id would let an explicit Restore overwrite later edits the
+      // composer still holds under that same id.
+      id: 'paused-question-' + newSubmissionId(),
       text: message,
       marks: []
     };

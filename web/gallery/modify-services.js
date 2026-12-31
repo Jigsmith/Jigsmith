@@ -108,12 +108,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // has already dropped their notes. A held direct send accepted late clears
     // only its own unchanged composer draft instead.
     onAdmitted: (draft, { direct = false } = {}) => {
-      if (direct) {
-        composer?.acceptDraft?.(draft);
-        return;
-      }
+      if (direct) return composer?.acceptDraft?.(draft);
       for (const mark of Array.isArray(draft?.marks) ? draft.marks : []) marks.remove?.(mark.id);
       releaseAttachmentFiles(draft?.attachments);
+      return true;
     }
   });
   composer = connectModifyComposer({

@@ -503,6 +503,10 @@ function requestOf(call) {
   return JSON.parse(call.body.get("request"));
 }
 
+function promptBodyOf(call) {
+  return typeof call.body === "string" ? JSON.parse(call.body) : requestOf(call);
+}
+
 test("a held direct saved-file send clears its unchanged draft and warning on late acceptance", async () => {
   const page = await lateAcceptancePage({
     page: { sessionAttachments: [{ id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 }],
@@ -678,7 +682,7 @@ for (const edited of [false, true]) {
       assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
       assert.equal(prompts.length, 3);
       assert.notEqual(prompts[2].headers[submissionHeader], id, "the edited draft is a new intent");
-      const request = requestOf(prompts[2]);
+      const request = promptBodyOf(prompts[2]);
       assert.equal(request.message, "Edited follow-up");
       assert.equal(request.attachments.map(item => item.id).join(","), saved.id);
     }
@@ -779,7 +783,7 @@ for (const scenario of [
     assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
     assert.equal(prompts.length, 2);
     const request = typeof prompts[1].body === "string"
-      ? JSON.parse(prompts[1].body) : requestOf(prompts[1]);
+      ? JSON.parse(prompts[1].body) : promptBodyOf(prompts[1]);
     assert.equal(request.message, "Edited after loss");
     if (scenario.local) {
       assert.equal(prompts[1].body.getAll("files").map(file => file.name).join(","), "local.txt");
@@ -828,7 +832,7 @@ test("a restored queued mixed file draft keeps saved files unavailable after non
   await list.children[0].children.at(-1).click();
   assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
   assert.equal(prompts.length, 3);
-  assert.equal(requestOf(prompts[2]).message, "Edited restored");
+  assert.equal(promptBodyOf(prompts[2]).message, "Edited restored");
   assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
   page.services.dispose();
 });
@@ -879,7 +883,7 @@ test("a queued upload retry waits for a pending failed privacy change and keeps 
   assert.equal(prompts.length, 2);
   const oldId = prompts[1].headers[submissionHeader];
   assert.ok(oldId);
-  assert.equal(requestOf(prompts[1]).expect_private_state, false);
+  assert.equal(promptBodyOf(prompts[1]).expect_private_state, false);
   assert.equal(page.byId("modify-queue").hidden, false);
 
   const toggling = page.byId("modify-private-toggle").click();
@@ -905,7 +909,7 @@ test("a queued upload retry waits for a pending failed privacy change and keeps 
   assert.equal(prompts.length, 3);
   assert.notEqual(prompts[2].headers[submissionHeader], oldId,
     "only the explicit reviewed send starts a new intent");
-  assert.equal(requestOf(prompts[2]).expect_private_state, true);
+  assert.equal(promptBodyOf(prompts[2]).expect_private_state, true);
   assert.equal(prompts[2].body.getAll("files")[0].name, "notes.txt");
   page.services.dispose();
 });
@@ -961,7 +965,7 @@ test("a restored queued mixed draft keeps its saved file unavailable across a re
   assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
   await settleServices();
   assert.equal(prompts.length, 3);
-  assert.equal(requestOf(prompts[2]).message, "Edited restored");
+  assert.equal(promptBodyOf(prompts[2]).message, "Edited restored");
   assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
   page.services.dispose();
 });
@@ -992,7 +996,9 @@ test("a paused waiter recovers an uncertain upload, keeps edits and never posts 
     },
     prompt: call => {
       prompts.push(call);
-      return Promise.reject(new Error("network down"));
+      return prompts.length === 1
+        ? Promise.reject(new Error("network down"))
+        : reply(202, {});
     },
     ticket: call => {
       const query = new URLSearchParams(call.query);
@@ -1018,6 +1024,7 @@ test("a paused waiter recovers an uncertain upload, keeps edits and never posts 
   assert.equal((await page.services.composer.sendDraft()).kind, "held");
   assert.equal(prompts.length, 1);
   page.byId("modify-request").value = "Edited while uncertain";
+  await addDraftFile(page, "second.txt");
   paused = true;
   agent.latest().onerror?.();
   await new Promise(resolve => setTimeout(resolve, 1200));
@@ -1033,5 +1040,237 @@ test("a paused waiter recovers an uncertain upload, keeps edits and never posts 
   const next = await page.services.composer.sendDraft();
   assert.equal(next.kind, "held", "a pending paused question holds the edited draft");
   assert.equal(prompts.length, 1);
+
+  const originalGet = page.document.getElementById;
+  page.document.getElementById = id => id === "agent-interaction-q1"
+    ? { querySelector: selector => selector === "form" ? {} : null }
+    : originalGet(id);
+  const detail = { sessionId: "session-1", streamId: "stream-1", requestId: "q1",
+    questions: [{ id: "title", question: "Which title?" }],
+    responseBody: { action: "message", message: "My answer" } };
+  await page.document.dispatchEvent(new CustomEvent("jigsmith:resume-question", { detail }));
+  const answered = await detail.response;
+  assert.equal(answered.retired, true);
+  assert.equal(page.byId("modify-queue").hidden, false);
+  await page.byId("modify-queue-restore").click();
+  assert.equal(page.byId("modify-request").value, "Edited while uncertain",
+    "a reviewed question cannot overwrite later edits under the interrupted id");
+  assert.equal(page.byId("modify-attachment-list").children.length, 2,
+    "the edited draft keeps both its files");
+  assert.equal(page.byId("modify-queue").hidden, false,
+    "the reviewed question stays waiting while the composer is occupied");
+
+  const list = page.byId("modify-attachment-list");
+  while (list.children.length) await list.children[0].children.at(-1).click();
+  page.byId("modify-request").value = "";
+  await page.byId("modify-queue-restore").click();
+  assert.equal(page.byId("modify-queue").hidden, true);
+  assert.match(page.byId("modify-request").value, /Change with file/);
+  assert.match(page.byId("modify-request").value, /My answer/);
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await settleServices();
+  assert.equal(prompts.length, 2);
+  assert.notEqual(prompts[1].headers[submissionHeader], firstId,
+    "the explicitly restored reviewed question is a new intent");
+  assert.equal(prompts[1].body.getAll("files").map(file => file.name).join(","), "notes.txt");
   page.services.dispose();
 });
+
+// --- R13 regressions: involuntary resets preserve unsent saved selections ----
+
+async function savedSessionPage({ prompt, ticket } = {}) {
+  const saved = { id: "att-saved", name: "notes.txt", mime_type: "text/plain", size: 5 };
+  const prompts = [];
+  let creates = 0;
+  const agent = controlledAgent({
+    create: () => {
+      creates++;
+      return reply(201, {
+        id: "session-" + creates, artifact_id: "art-1",
+        sse_ticket: "ticket-" + creates, stream_id: "stream-" + creates,
+        attachments: creates === 1 ? [saved] : [],
+        attachment_revision: creates === 1 ? 1 : 0,
+        private_state: false, privacy_revision: 0
+      });
+    },
+    prompt: call => {
+      prompts.push(call);
+      if (prompts.length === 1) return reply(202, {});
+      return prompt ? prompt(call, prompts.length) : reply(202, {});
+    },
+    ticket: call => ticket ? ticket(call) : reply(201, { sse_ticket: "ticket-2" })
+  });
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource });
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  await page.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-1", previousSessionId: null }
+  });
+  page.byId("modify-request").value = "First turn";
+  assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+  await flush();
+  const firstId = prompts[0].headers[submissionHeader];
+  agent.latest().emit({ type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "First turn" }], timestamp: 1 },
+    attachments: [saved], attachment_revision: 1,
+    ...(firstId ? { submission_id: firstId } : {}) });
+  agent.latest().emit({ type: "agent_settled", ...(firstId ? { submission_id: firstId } : {}) });
+  await settleServices();
+  return { page, agent, prompts, saved };
+}
+
+function pendingSubmissionTicket(call) {
+  const query = new URLSearchParams(call.query);
+  const submissionId = query.get("submission_id");
+  if (!submissionId) return reply(201, { sse_ticket: "ticket-2" });
+  return reply(201, { sse_ticket: "ticket-2", stream_id: "stream-1", running: false,
+    stream_sequence: 0, submission: { id: submissionId, status: "pending", sequence: 0 } });
+}
+
+const savedSelectionScenarios = [
+  { label: "an inherited saved file", explicit: false, local: false },
+  { label: "an explicitly reused saved file", explicit: true, local: false },
+  { label: "a mixed explicit saved and local draft", explicit: true, local: true },
+];
+
+for (const scenario of savedSelectionScenarios) {
+  test(`idle process loss keeps ${scenario.label} unavailable until resolved`, async () => {
+    const { page, agent, prompts, saved } = await savedSessionPage();
+    if (scenario.explicit) {
+      assert.equal(page.services.reuseAttachments("session-1", saved), true);
+    }
+    page.byId("modify-request").value = "Unsent words";
+    if (scenario.local) {
+      await addDraftFile(page, "local.txt");
+      page.byId("modify-request").value = "Unsent words";
+    }
+    agent.latest().emit({ type: "jigsmith_session_closed" });
+    await settleServices();
+
+    const list = page.byId("modify-attachment-list");
+    assert.equal(list.children.length, scenario.local ? 2 : 1);
+    assert.match(list.children[0].className, /is-unavailable/);
+    assert.match(textOf(list.children[0]), /Unavailable/);
+    if (scenario.local) {
+      assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+      assert.match(textOf(list.children[1]), /local\.txt/);
+    }
+    assert.equal(page.byId("modify-request").value, "Unsent words");
+    assert.equal(page.byId("modify-send").disabled, true);
+    const blocked = await page.services.composer.sendDraft();
+    assert.equal(blocked.kind, "rejected");
+    assert.match(blocked.message, /no longer available/);
+    assert.equal(prompts.length, 1, "no text-only or partial send leaves");
+
+    await list.children[0].children.at(-1).click();
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await settleServices();
+    assert.equal(prompts.length, 2);
+    assert.equal(promptBodyOf(prompts[1]).message, "Unsent words");
+    if (scenario.local) {
+      assert.equal(prompts[1].body.getAll("files").map(file => file.name).join(","), "local.txt");
+      assert.equal(promptBodyOf(prompts[1]).attachments.map(item => item.file).join(","), "0");
+    } else {
+      assert.equal(typeof prompts[1].body, "string");
+      assert.equal(promptBodyOf(prompts[1]).attachments, undefined);
+    }
+    page.services.dispose();
+  });
+}
+
+for (const explicit of [false, true]) {
+  test(`durable process loss clears an unchanged ${explicit ? "explicit" : "inherited"} saved-file follow-up`, async () => {
+    let durable = false;
+    const { page, agent, prompts, saved } = await savedSessionPage({
+      prompt: (call, count) => count === 2 ? reply(503, { error: "unavailable" }) : reply(202, {}),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (!query.get("submission_id")) return reply(201, { sse_ticket: "ticket-2" });
+        return durable
+          ? reply(409, { process_lost: true, durable: true })
+          : pendingSubmissionTicket(call);
+      }
+    });
+    if (explicit) assert.equal(page.services.reuseAttachments("session-1", saved), true);
+    page.byId("modify-request").value = "Follow-up";
+    assert.equal((await page.services.composer.sendDraft()).kind, "held");
+    assert.equal(prompts.length, 2);
+    assert.equal(page.byId("modify-request").value, "Follow-up");
+    assert.equal(page.byId("modify-attachment-list").children.length, 1);
+
+    durable = true;
+    agent.latest().emit({ type: "jigsmith_session_closed" });
+    await settleServices();
+
+    assert.equal(page.byId("modify-request").value, "", "the unchanged accepted draft clears once");
+    assert.equal(page.byId("modify-attachment-list").children.length, 0);
+    assert.equal(page.byId("modify-draft-status").textContent, "");
+    assert.equal((await page.services.composer.sendDraft()).kind, "skipped");
+    assert.equal(prompts.length, 2, "no duplicate text-only send reaches a new session");
+    page.services.dispose();
+  });
+}
+
+for (const scenario of savedSelectionScenarios) {
+  test(`durable process loss with later edits keeps ${scenario.label} unavailable`, async () => {
+    let durable = false;
+    const { page, agent, prompts, saved } = await savedSessionPage({
+      prompt: (call, count) => count === 2 ? reply(503, { error: "unavailable" }) : reply(202, {}),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (!query.get("submission_id")) return reply(201, { sse_ticket: "ticket-2" });
+        return durable
+          ? reply(409, { process_lost: true, durable: true })
+          : pendingSubmissionTicket(call);
+      }
+    });
+    if (scenario.explicit) assert.equal(page.services.reuseAttachments("session-1", saved), true);
+    page.byId("modify-request").value = "Follow-up";
+    assert.equal((await page.services.composer.sendDraft()).kind, "held");
+    assert.equal(prompts.length, 2);
+    const followUpId = prompts[1].headers[submissionHeader];
+    page.byId("modify-request").value = "Edited after sending";
+    if (scenario.local) {
+      await addDraftFile(page, "local.txt");
+      page.byId("modify-request").value = "Edited after sending";
+    }
+
+    durable = true;
+    agent.latest().emit({ type: "jigsmith_session_closed" });
+    await settleServices();
+
+    const list = page.byId("modify-attachment-list");
+    assert.equal(page.byId("modify-request").value, "Edited after sending",
+      "the later edit stays with the person");
+    assert.equal(list.children.length, scenario.local ? 2 : 1);
+    assert.match(list.children[0].className, /is-unavailable/);
+    assert.match(textOf(list.children[0]), /Unavailable/);
+    if (scenario.local) {
+      assert.doesNotMatch(list.children[1].className, /is-unavailable/);
+      assert.match(textOf(list.children[1]), /local\.txt/);
+    }
+    assert.equal(page.byId("modify-send").disabled, true);
+    const blocked = await page.services.composer.sendDraft();
+    assert.equal(blocked.kind, "rejected");
+    assert.match(blocked.message, /no longer available/);
+    assert.equal(prompts.length, 2);
+
+    await list.children[0].children.at(-1).click();
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await settleServices();
+    assert.equal(prompts.length, 3);
+    assert.notEqual(prompts[2].headers[submissionHeader], followUpId,
+      "the edited draft is a new submission intent");
+    assert.equal(promptBodyOf(prompts[2]).message, "Edited after sending");
+    if (scenario.local) {
+      assert.equal(prompts[2].body.getAll("files").map(file => file.name).join(","), "local.txt");
+      assert.equal(promptBodyOf(prompts[2]).attachments.map(item => item.file).join(","), "0");
+    } else {
+      assert.equal(typeof prompts[2].body, "string");
+      assert.equal(promptBodyOf(prompts[2]).attachments, undefined);
+    }
+    page.services.dispose();
+  });
+}

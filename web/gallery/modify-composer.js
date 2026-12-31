@@ -295,6 +295,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       && (request ? String(request.value ?? '').trim() : '') === '';
   }
 
+  function hasUnsentDraft() {
+    return !draftIsEmpty() || currentMarks().length > 0;
+  }
+
   // Words are the request. Marks and files are context, so their presence never
   // blocks a send and their absence never makes one. An unavailable selected file
   // does block sending until it is removed or replaced.
@@ -527,7 +531,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function markDraftSavedUnavailable() {
     const entries = currentEntries();
     if (!entries.some(entry => !entry.file)) return false;
+    // Inherited active files are not an unsent selection on their own: once an
+    // accepted draft has cleared (and left the composer empty), the server's
+    // reset must not turn its accepted files into blocking markers.
+    if (selection === null && !hasUnsentDraft()) return false;
     selection = entries.map(entry => entry.file ? entry : { ...entry, unavailable: true });
+    selectionConversationId = conversationId;
     for (const entry of selection) rememberSavedUnavailable(entry);
     return true;
   }
@@ -905,7 +914,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
         paint();
       }
       if (unseenNotice === UNCERTAIN_NOTICE) unseenNotice = '';
-      return true;
+      return false;
     }
     clearAccepted(incoming);
     draftId = nextDraftId();

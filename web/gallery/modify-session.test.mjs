@@ -5335,6 +5335,8 @@ test('a live paused file-bearing question is held for review instead of resendin
   assert.match(h.restored[0].text, /My answer/);
   assert.equal(h.restored[0].attachments[0].id, 'file-1');
   assert.equal(h.restored[0].attachmentRevision, 0, 'the reviewed draft expects the new stream revision');
+  assert.notEqual(h.restored[0].id, 'attached-draft-1',
+    'the reviewed question has a distinct draft identity');
   const resent = await h.session.submit(h.restored[0]);
   assert.equal(resent.kind, 'accepted');
   assert.equal(h.api.prompts().length, 2);
