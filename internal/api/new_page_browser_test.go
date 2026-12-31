@@ -144,6 +144,14 @@ func TestNewPageKeepsDraftPrivateWithoutPromptScript(t *testing.T) {
 	b.run(promptEnter())
 	b.check(`!location.search && document.querySelector('#agent-description').value === 'Personal plans' &&
 		document.querySelector('#agent-title').value === 'Daybook'`)
+	// A failed AI dependency must not strand the import paths.
+	b.run(chromedp.Click(chromedp.CSS("[data-mode=paste]")))
+	b.check(`!document.querySelector('#source-field').hidden && document.querySelector('#agent-panel').hidden`)
+	b.run(chromedp.Click(chromedp.CSS("[data-mode=url]")))
+	b.check(`!document.querySelector('#url-field').hidden`)
+	b.run(chromedp.Click(chromedp.CSS("[data-mode=agent]")))
+	b.check(`document.querySelector('#agent-description').value === 'Personal plans' &&
+		document.querySelector('#agent-panel button[type=submit]').disabled`)
 }
 
 func TestNewPageModeSwitchBrowser(t *testing.T) {

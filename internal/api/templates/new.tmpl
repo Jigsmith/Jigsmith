@@ -159,5 +159,6 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <script src="{{asset "gallery/api.js"}}"></script>
 {{template "componentScripts"}}
 <script type="module" src="{{asset "gallery/new.js"}}"></script>
+{{if not .AgentUnavailable}}<script type="module" src="{{asset "gallery/new-prompt.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

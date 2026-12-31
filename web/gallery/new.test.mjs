@@ -1,5 +1,5 @@
 /* The add-artifact page's build half, driven through the shipped source
- * (web/gallery/new.js) over testdom.
+ * (the AI entry point imports the shared page module) over testdom.
  *
  * A browser that refuses sessionStorage must still let the person
  * copy their brief by hand (Exh-xj41).
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { loadPageScript } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const NEW_JS = path.join(here, "new.js");
+const NEW_JS = path.join(here, "new-prompt.js");
 
 const DESCRIPTION = "Keep my session time";
 const TITLE = "Session timer";

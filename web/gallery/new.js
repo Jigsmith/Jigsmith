@@ -1,7 +1,6 @@
 import { formatNumber, locale, msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
-import { connectPromptBox } from './prompt-box.js';
 
 /* Add-artifact (ingest) page script. Served from the app origin at
  * /assets/gallery/new.js. The page's inline bootstrap <script> defines the
@@ -22,18 +21,7 @@ import { connectPromptBox } from './prompt-box.js';
 
 const agentPanel = document.getElementById('agent-panel');
 const promptField = document.getElementById('agent-description');
-const promptBox = agentPanel && connectPromptBox({
-  root: document,
-  fields: [promptField],
-  onCommand(command) {
-    if (command === 'title') {
-      document.getElementById('agent-title').focus();
-      return;
-    }
-    const option = [...agentPanel.querySelectorAll('[data-starter]')].find(button => button.dataset.starter === command);
-    option?.click();
-  }
-});
+let promptBox;
 let currentMode = agentPanel ? 'agent' : 'templates';
 window.pendingIngestArtifactId = '';
 let ingestPending = false;
@@ -68,7 +56,7 @@ function setMode(mode) {
   });
   const ingesting = mode !== 'agent';
   if (agentPanel) {
-    promptBox.close();
+    promptBox?.close();
     agentPanel.hidden = ingesting;
     if (!ingesting) promptField.focus({ preventScroll: true });
   }
@@ -269,12 +257,13 @@ function showBuildRecovery(id) {
   status.replaceChildren(msgFragment('new.buildRecovery', { link }));
 }
 
-agentPanel?.addEventListener('submit', startBuild);
-promptField?.addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  agentPanel.requestSubmit();
-});
+// Only enable submission when the AI controls are ready. The rest of the
+// page initializes independently, including on servers without an agent.
+export function enableBuild(prompt) {
+  promptBox = prompt;
+  agentPanel.addEventListener('submit', startBuild);
+  lockBuild(false);
+}
 
 // Keep each template's edits in this tab. The empty key holds the draft
 // from before a template was selected.
@@ -659,5 +648,3 @@ for (const field of document.querySelectorAll('#agent-description,#body,#url-inp
 }
 
 initializeStarters();
-// Only enable native submission once the brief's handler owns it.
-if (agentPanel) lockBuild(false);

@@ -12,6 +12,8 @@ test('the missing page labels its search field on a phone', async ({ page }) => 
 });
 
 test('without Pi, ready-made templates and import validation still work', async ({ page }) => {
+  // Offline templates and imports must work without the AI picker's module.
+  await page.route('**/gallery/prompt-box.js', route => route.abort());
   let submissions = 0;
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/artifacts') submissions++;

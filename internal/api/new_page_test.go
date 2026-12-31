@@ -158,6 +158,7 @@ func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/new")
 	assert.NotContains(t, page, `id="agent-panel"`)
+	assert.NotContains(t, page, `/gallery/new-prompt.js`)
 	assert.Contains(t, page, `data-mode="templates" aria-pressed="true"`)
 	assert.Equal(t, 3, strings.Count(page, `data-source="&lt;!doctype html&gt;`))
 	assert.NotContains(t, page, "<script>\nconst form =")
@@ -165,6 +166,7 @@ func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
 	r.cfg.Agent = &agent.Manager{}
 	page = getPage(t, r, "/new")
 	assert.Contains(t, page, `id="agent-panel"`)
+	assert.Contains(t, page, `/gallery/new-prompt.js`)
 	assert.Equal(t, 3, strings.Count(page, `data-starter="`))
 	assert.NotContains(t, page, `data-source=`)
 }

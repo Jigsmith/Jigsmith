@@ -36,7 +36,7 @@ const files = [
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "gallery-previews.js", "gallery-picture-cache.js", "gallery-refresh.js", "duplicate.js",
   "themes.css", "page-theme.js",
   "theme-picker.css",
-  "starters.css", "new.css", "new.js", "prompt-box.css", "prompt-box.js",
+  "starters.css", "new.css", "new.js", "new-prompt.js", "prompt-box.css", "prompt-box.js",
   "home-editor-controller.js", "home-editor.css", "home-preview.js", "home-generation.js",
   "detail.css", "detail.js", "preview-refresh.js", "state-feed.js", "direct-open.js", "pip.js", "pip-placement.js",
   // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
