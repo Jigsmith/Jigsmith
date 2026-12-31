@@ -6,6 +6,11 @@ export function apiFetch(path, options) {
   return window.apiFetch(path, options);
 }
 
+// A promise of the iPhone app's answer, or null in a browser, where nothing asks.
+export function askToUseAI() {
+  return window.askToUseAI?.() ?? null;
+}
+
 // Do not follow a login redirect as if it were an authenticated response.
 // The one classification for an editor mutation's answer.
 // kind: ok (a valid representation, when `validate` is given and
@@ -72,5 +77,6 @@ export function viewerFetch(path, options = {}) {
   for (const [name, value] of [...headers]) {
     if (name.startsWith('x-jigsmith-')) headers.set(name.replace('jigsmith', 'exhibit'), value);
   }
-  return fetch(path, { ...options, headers, credentials: 'same-origin' });
+  const go = () => fetch(path, { ...options, headers, credentials: 'same-origin' });
+  return window.fetchInApp ? window.fetchInApp(path, options, go) : go();
 }

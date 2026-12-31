@@ -43,6 +43,8 @@ var stateEventsLifetime = 5 * time.Minute
 // owner's board in shared mode. A recipient on their own rows is never told
 // when the owner (or another recipient) saved something.
 func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
+	r, end := ro.untilSignedOut(r)
+	defer end()
 	artifactID := urlParamID(r, "artifactID")
 	viewer := stateViewer(r)
 	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)

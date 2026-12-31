@@ -253,6 +253,9 @@ type CreateOpts struct {
 	IdleQuestionStream string
 	// MobileDeviceID is set by the foreground authorization layer only.
 	MobileDeviceID string
+	// PageDeviceID is the device whose web view started the session. It runs
+	// as a browser's does, and ends when the device is revoked.
+	PageDeviceID string
 	// restart is the turn a paused phone conversation continues with.
 	restart *mobileRestart
 	// MobileThemes is whether the app that started this session can show a
@@ -617,6 +620,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 
 		transcriptBaseline: baseline,
 		mobile:             mobile,
+		pageDevice:         opts.PageDeviceID,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -953,6 +957,7 @@ type Session struct {
 	StreamID           string
 	StartedAt          time.Time
 	mobile             *mobileObserver
+	pageDevice         string
 	transcriptBaseline []TranscriptMessage
 
 	// provider and model are the configured credential's, kept for the usage

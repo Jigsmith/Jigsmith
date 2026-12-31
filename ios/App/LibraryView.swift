@@ -72,15 +72,22 @@ struct ApprovedInstallation: View {
                 .font(.brand(.subheadline)).foregroundStyle(.mutedInk)
                 .accessibilityIdentifier("widget-choice")
         }
-        DisclosureGroup("Add to Home Screen", isExpanded: $expanded) { InstallationGuide() }
+        DisclosureGroup("Add to Home Screen", isExpanded: $expanded) { InstallationGuide(code: code) }
     }
 }
 
 /// How to place, choose and remove a widget. iOS leaves all three to the reader.
 struct InstallationGuide: View {
+    /// What the widget picker calls the artifact, where there is just one.
+    var code: Text?
+
     var body: some View {
         TitledRow("Add it", "Touch and hold an empty area on the Home Screen. Tap Edit, then Add Widget. Search for Jigsmith and choose a size.")
-        TitledRow("Choose the artifact", "Touch and hold the widget, then tap Edit Widget. Tap Artifact and choose the code shown under Allowed on this device. Each copy can show a different artifact.")
+        if let code {
+            TitledRow("Choose the artifact", "Touch and hold the widget, then tap Edit Widget. Tap Artifact and choose \(code). Each copy can show a different artifact.")
+        } else {
+            TitledRow("Choose the artifact", "Touch and hold the widget, then tap Edit Widget. Tap Artifact and choose the code shown under Allowed on this device. Each copy can show a different artifact.")
+        }
         TitledRow("Remove a copy", "Touch and hold it, then tap Remove Widget. Other copies and scheduled refreshes keep working.")
     }
 }

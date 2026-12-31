@@ -189,7 +189,7 @@ exec cat >/dev/null
 	rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#messages > *")]
 		.map(row => (row.querySelector("[data-message-source]")?.dataset.messageSource ?? row.textContent).trim())`))
 	require.NoError(t, err)
-	notice := "This conversation is running in another tab. You can answer Jigsmith’s questions here."
+	notice := "This conversation started somewhere else. You can answer Jigsmith’s questions here."
 	if entry == "Reload" {
 		notice = "Reconnected to your conversation."
 	}

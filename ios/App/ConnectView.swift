@@ -223,7 +223,9 @@ struct ConnectView: View {
             }
         } label: {
             Group {
-                if standard {
+                if standard && session.hostedWebsite == nil {
+                    Label("Enter server address", systemImage: "server.rack")
+                } else if standard {
                     Label("Advanced", systemImage: "slider.horizontal.3")
                 } else {
                     Label("Back", systemImage: "arrow.uturn.backward")

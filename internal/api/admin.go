@@ -123,6 +123,9 @@ func (ro *Router) adminRequest(r *http.Request) bool {
 	case PrincipalServiceToken:
 		return true
 	case PrincipalSession:
+		if p.AppDevice != "" {
+			return false // The app shows the library, not the instance.
+		}
 		u, err := ro.cfg.Store.GetUser(ctx, p.OwnerID)
 		if err != nil || u == nil {
 			return false

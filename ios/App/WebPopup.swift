@@ -1,21 +1,25 @@
 import SwiftUI
 import WebKit
 
-/// A window a page opened. An artifact on its own stays in the app. Any other
-/// site, such as a service to connect, opens in the browser.
+/// A window a page opened. An artifact on its own is shown over the gallery, and
+/// a gallery page opens in the gallery’s own view, which has what such pages need
+/// from the app. Any other site, such as a service to connect, opens in the browser.
 @Observable @MainActor
 final class WebPopup: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
-    private(set) var title = ""
+    private(set) var title: String
     @ObservationIgnored let view: WKWebView
     @ObservationIgnored var didOpen: () -> Void = {}
     @ObservationIgnored var didClose: () -> Void = {}
+    @ObservationIgnored var openPage: (URL) -> Void = { _ in }
     @ObservationIgnored var save: (WKDownload) -> Void = { _ in }
     @ObservationIgnored private let app: Origin
     @ObservationIgnored private let render: Origin?
     // Nothing else holds the window until it has a page to show.
     @ObservationIgnored private var opening: WebPopup?
 
-    init(_ configuration: WKWebViewConfiguration, app: Origin, render: Origin?) {
+    /// Opened as the artifact `name`, whose own document may not have a title.
+    init(_ configuration: WKWebViewConfiguration, name: String, app: Origin, render: Origin?) {
+        title = name
         view = WKWebView(frame: .zero, configuration: configuration)
         self.app = app
         self.render = render
@@ -30,15 +34,16 @@ final class WebPopup: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate
         guard action.targetFrame?.isMainFrame == true, let url = action.request.url, url.absoluteString != "about:blank"
         else { return .allow }
         if action.shouldPerformDownload { return .download }
-        let source = Origin.of(url)
-        if source == app && WebRoute(url, app: app) == .page || source != nil && source == render {
+        let route = WebRoute(url, app: app)
+        if route == .page && !Self.showsArtifact(url) { openPage(url) }
+        else if route == .page || Origin.of(url).map({ $0 == render }) == true {
             if opening != nil {
                 didOpen()
                 opening = nil
             }
             return .allow
         }
-        if WebRoute(url, app: app) == .outside { await UIApplication.shared.open(url) }
+        if route == .outside { await UIApplication.shared.open(url) }
         if opening != nil {
             opening = nil
             didClose()
@@ -46,7 +51,14 @@ final class WebPopup: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate
         return .cancel
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { title = webView.title ?? "" }
+    /// Addresses that lead straight to an artifact’s own document or file.
+    private static func showsArtifact(_ url: URL) -> Bool {
+        url.lastPathComponent == "open" || url.path().hasPrefix("/api/") || url.path().hasPrefix("/mobile/open/")
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let own = webView.title, !own.isEmpty { title = own }
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         response.isDownload ? .download : .allow
@@ -98,12 +110,17 @@ struct WebPage: View {
 }
 
 /// Pages set their own type sizes, so larger text enlarges the whole page and
-/// lays it out again in the narrower space that leaves.
+/// lays it out again in the narrower space that leaves. Past the narrowest
+/// layout only the words grow.
 struct PageScale: Equatable {
     /// Pages are laid out for phones down to this width.
     static let narrowest = 320.0
 
+    /// Past this, words outgrow the controls that hold them.
+    static let widest = 1.35
+
     let factor: Double
+    let words: Double
     private let width: Double
 
     init(_ type: DynamicTypeSize, width: Double) {
@@ -117,6 +134,7 @@ struct PageScale: Equatable {
         default: 2
         }
         factor = max(1, min(wanted, width / Self.narrowest))
+        words = min(wanted / factor, Self.widest)
         self.width = width
     }
 
@@ -127,7 +145,8 @@ struct PageScale: Equatable {
         { const viewport = document.querySelector('meta[name="viewport"]');
           if (viewport) viewport.content = viewport.content
             .replace(/\\bwidth=[^,]*/, 'width=\(layout)')
-            .replace(/initial-scale=[^,]*/, 'initial-scale=\(factor)'); }
+            .replace(/initial-scale=[^,]*/, 'initial-scale=\(factor)');
+          document.documentElement.style.fontSize = '\(Int(words * 100))%'; }
         """
     }
 }

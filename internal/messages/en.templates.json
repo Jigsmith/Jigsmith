@@ -3219,6 +3219,50 @@
     "message": "Remove this mark",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that deletes a drawn mark."
   },
+  "templates.modify.introTitle": {
+    "message": "What do you want to change?",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of an empty conversation, above the message box."
+  },
+  "templates.modify.introBody": {
+    "message": "Say it in your own words. The agent can change this artifact and its widgets, and you can undo what it does.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Under the heading “What do you want to change?” in an empty conversation."
+  },
+  "templates.modify.suggestions": {
+    "message": "Suggestions",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Read by screen readers. Names the row of buttons that each write a first message."
+  },
+  "templates.modify.suggestLook": {
+    "message": "Try a new look",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation that writes a first message about the design."
+  },
+  "templates.modify.suggestLookText": {
+    "message": "Suggest a few new looks for this artifact that I can choose from.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Try a new look” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestIdeas": {
+    "message": "Suggest improvements",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation that writes a first message asking for ideas."
+  },
+  "templates.modify.suggestIdeasText": {
+    "message": "Look over this artifact and suggest three improvements. Don’t change anything yet.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Suggest improvements” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestWidgetNew": {
+    "message": "Make a Home Screen widget",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation inside the iPhone app, when the tool has no Home Screen widget."
+  },
+  "templates.modify.suggestWidgetNewText": {
+    "message": "Make a Home Screen widget for this artifact. Show what matters most at a glance.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Make a Home Screen widget” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestWidgetEdit": {
+    "message": "Change the Home Screen widget",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation inside the iPhone app, when the tool already has a Home Screen widget."
+  },
+  "templates.modify.suggestWidgetEditText": {
+    "message": "Change this artifact’s Home Screen widget: ",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The start of a message the button “Change the Home Screen widget” writes. The person finishes the sentence, so it ends with a colon and a space."
+  },
   "templates.modify.replyLabel": {
     "message": "Reply to Jigsmith",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Label of the field for replying to the agent. 'Jigsmith' is the product name, here the agent."

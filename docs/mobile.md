@@ -22,7 +22,7 @@ The [configured website](../ios/README.md#default-sign-in-website) is used
 automatically. **Advanced** offers private sign-in with **Use another
 account** and separate self-hosted setup. The system can show the domain.
 The confirmation page shows the account, device and permissions. Expand
-**Connection details** to check the verified issuer. Always check the
+**Server address** to check the verified issuer. Always check the
 account before consenting. The browser that opens a full tool may still
 be signed in to a different account.
 `GET /mobile/authorize` requires a real session and a query containing
@@ -85,7 +85,31 @@ device, current approval and tool access before redirecting to the exact
 artifact page. A single-user server uses the same owner as its other pages.
 An invalid or mismatched link returns 404 without naming the target.
 
+## Pages in the app
+
+The app shows the gallery, artifact, editor and **New** pages of this server in
+a web view. `POST /api/mobile/v1/web-session` trades the app credential for a
+page session: the cookie name, a value that works for 24 hours, and the render
+origin. The app places the cookie in a web view store kept for this enrollment
+and asks for a new one when an hour has passed or a page asks for a sign-in.
+
+The session belongs to the device. Revoking the device, signing out or disabling
+the account ends it. It reaches only what `appPageAllows` in
+`internal/api/appsession.go` lists. Settings, provider keys, connections, outside
+agents, devices and administration need a login in a browser. See
+[the threat model](security.md#native-app-and-home-screen). A new page or a route
+those pages load must be added there; `TestAppSessionReach` walks every route.
+
+Pages know they are in the app from `InApp` on `pageCredentials`. It changes
+links that only the app can follow: `/mobile/home-screen/{id}` and
+`/mobile/templates` open native screens, and no server route answers them.
+`api.js` asks the app before a request that makes a model read something. The
+app remembers a yes for that sign-in.
+
 ## Conversations
+
+Versions of the app before it showed the web pages use these endpoints. Keep them
+while those versions are supported.
 
 `POST /api/mobile/v1/sessions` starts or resumes a chat. The app then reads
 `GET /sessions/{id}/events?stream_id=…&since=…`, a complete, bounded snapshot

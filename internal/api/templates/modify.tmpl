@@ -177,6 +177,18 @@
       <template id="agent-message-template">{{template "agentMessage" ""}}</template>
       <template id="modify-user-message"><div class="modify-message modify-message-user" data-message-content></div></template>
       <template id="modify-tool-message"><div class="modify-tool" data-message-content></div></template>
+      {{/* Gone with the first message (modify-conversation.css). A suggestion
+           only writes the message, so nothing is sent until the person does. */}}
+      {{if .Modify}}<div class="modify-intro">
+        <h3 class="font-headline">{{msg "templates.modify.introTitle"}}</h3>
+        <p>{{msg "templates.modify.introBody"}}</p>
+        <div class="modify-suggestions" role="group" aria-label="{{msg "templates.modify.suggestions"}}">
+          {{if .InApp}}{{if .Header.Floating.HasHome}}<button type="button" data-modify-suggestion="home-widget" value="{{msg "templates.modify.suggestWidgetEditText"}}"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.modify.suggestWidgetEdit"}}</button>
+          {{else}}<button type="button" data-modify-suggestion="home-widget" value="{{msg "templates.modify.suggestWidgetNewText"}}"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.modify.suggestWidgetNew"}}</button>{{end}}{{end}}
+          <button type="button" data-modify-suggestion="look" value="{{msg "templates.modify.suggestLookText"}}"><i class="ph ph-palette" aria-hidden="true"></i> {{msg "templates.modify.suggestLook"}}</button>
+          <button type="button" data-modify-suggestion="ideas" value="{{msg "templates.modify.suggestIdeasText"}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.modify.suggestIdeas"}}</button>
+        </div>
+      </div>{{end}}
       <div id="messages" class="modify-messages" role="log" aria-label="{{msg "templates.modify.conversation"}}"></div>
       <div id="interaction-load-error" role="status" hidden>{{msg "templates.modify.loadError"}} <button type="button" id="interaction-retry">{{msg "templates.modify.tryAgain"}}</button></div>
       {{/* What the artifact's own source asks the network for, and what the

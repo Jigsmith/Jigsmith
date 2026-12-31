@@ -167,7 +167,7 @@ function mark(id, number, extra = {}) {
     elements: [], detached: false, ...extra };
 }
 
-async function fixture({ secure = true, recognition = FakeRecognition, connectionId, ResizeObserver } = {}) {
+async function fixture({ secure = true, recognition = FakeRecognition, connectionId, ResizeObserver, globals = {} } = {}) {
   FakeRecognition.instances = [];
   const elements = new Map();
   const element = id => {
@@ -227,6 +227,7 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
 
   const storage = new Map();
   const page = loadPageScript([], {
+    ...globals,
     ...(ResizeObserver && { ResizeObserver }),
     SpeechRecognition: recognition,
     isSecureContext: secure,
@@ -886,4 +887,29 @@ test("dispose stops dictation and deafens the manual controls", async () => {
   assert.equal(f.caption().hidden, true);
   await f.captionPart("stop").click();
   assert.equal(recognition.stopped, false);
+});
+
+function tabStorage(held = new Map()) {
+  return { held, getItem: key => held.get(key) ?? null, setItem: (key, value) => held.set(key, value) };
+}
+
+test("words that were never sent are back after a reload, and gone once sent", async () => {
+  const sessionStorage = tabStorage();
+  const before = await fixture({ globals: { sessionStorage } });
+  await before.cue("Make it blue");
+  const after = await fixture({ globals: { sessionStorage } });
+  assert.equal(after.request.value, "Make it blue");
+  await after.composer.sendDraft();
+  const later = await fixture({ globals: { sessionStorage } });
+  assert.equal(later.request.value, "");
+});
+
+test("a no to AI in the iPhone app keeps the words and says why", async () => {
+  const p = await fixture({ globals: { askToUseAI: async () => false } });
+  await p.cue("Make it blue");
+  const result = await p.composer.sendDraft();
+  assert.equal(result.kind, "rejected");
+  assert.equal(p.request.value, "Make it blue");
+  assert.match(p.status.textContent, /Allow AI in the app/);
+  assert.equal(p.submissions.length, 0);
 });

@@ -10,7 +10,9 @@ export default class extends Controller {
     document.body.addEventListener('jigsmith:home-widget-saved', () => {
       const status = this.element.querySelector('[data-home-status]');
       if (!status) return;
-      status.textContent = msg('header.homeAvailable');
+      status.textContent = status.dataset.homeStatus || msg('header.homeAvailable');
+      // The iPhone app has a screen of its own in place of this explanation.
+      if (!this.element.querySelector('#home-install-dialog')) return;
       this.element.querySelector('[data-home-missing]').hidden = true;
       this.element.querySelector('[data-home-available]').hidden = false;
     }, { signal: this.events.signal });

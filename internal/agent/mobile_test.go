@@ -212,6 +212,19 @@ func TestSigningOutForgetsPausedPhoneQuestions(t *testing.T) {
 	require.False(t, waiting)
 }
 
+func TestRevokingAPhoneEndsTheWorkItsPagesStarted(t *testing.T) {
+	m := newLimitedManager(t)
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k", PageDeviceID: "phone"})
+	require.NoError(t, err)
+	require.False(t, s.OnAnyDevice(), "a page runs a browser's conversation")
+	m.CloseDevice(8, "phone")
+	m.CloseDevice(7, "tablet")
+	m.CloseDevice(7, "")
+	require.NotNil(t, m.Get(7, s.ID))
+	m.CloseDevice(7, "phone")
+	waitForConversationRelease(t, m, s.ID)
+}
+
 // restartHook runs while a replacement process is being prepared.
 type restartHook struct {
 	agentStore

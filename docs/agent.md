@@ -796,9 +796,9 @@ Two controls decide it, and the API enforces both in one place
 (`serveAgentGrant`, after the route policy):
 
 - **The artifact's default**, `agent_state_private`, set in Edit under
-  Permissions → Agents, or in the iPhone app under **Artifact settings**. It applies to every credential that has no conversation
-  choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
-  A conversation continued from the native app, which has no toggle, follows
+  Permissions → Agents. It applies to every credential that has no conversation
+  choice: MCP grants, widget/home-widget/theme jobs and sessions of the iPhone
+  app's older native chat. A conversation continued there, with no toggle, follows
   the default there even if Modify made a choice; its saves keep that choice
   for when Modify continues it again. While the app's process is live, a
   browser cannot take it over, by continuing the conversation or through a

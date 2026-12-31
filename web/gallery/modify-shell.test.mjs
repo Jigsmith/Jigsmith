@@ -335,6 +335,8 @@ test('the whole bar lifts by the keyboard while the field has focus', async () =
 
   request.blur();
   request.fire('blur');
+  assert.equal(page.root.style.values['--modify-keyboard-lift'], '300px', 'a tap on Send that took the focus still lands on Send');
+  await new Promise(resolve => setTimeout(resolve));
   assert.equal(page.root.style.values['--modify-keyboard-lift'], '0px', 'a bar with no keyboard under it stays put');
 });
 
@@ -718,6 +720,7 @@ test('the URL entry is one decision, and a live id is only live once the server 
     ['?foo=1', {}, { kind: 'none' }],
     ['?modify=1', {}, { kind: 'modify' }],
     ['?modify=1&build=1', {}, { kind: 'build' }],
+    ['?modify=1&suggest=look', {}, { kind: 'modify', suggestion: 'look' }],
     ['?build=1', {}, { kind: 'none' }, 'build alone enters nothing'],
     ['?conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
     ['?modify=1&conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
@@ -752,6 +755,7 @@ test('the transient entry flags are dropped and the conversation stays bookmarka
   assert.equal(modifyEntryURL(at('?modify=1'), {}), '/artifacts/one', 'a reload in Use stays in Use');
   assert.equal(modifyEntryURL(at('?modify=1&connection=one'), {}), '/artifacts/one', 'a linked account starts only one draft');
   assert.equal(modifyEntryURL(at('?modify=1&build=1'), {}), '/artifacts/one', 'a build sends once');
+  assert.equal(modifyEntryURL(at('?modify=1&suggest=look'), {}), '/artifacts/one', 'a suggestion is written once');
   assert.equal(modifyEntryURL(at('?modify=1&live=s'), {}), '/artifacts/one?live=s', 'a live link is bookmarkable');
   assert.equal(modifyEntryURL(at('?conversation=s'), {}), '/artifacts/one?conversation=s');
   assert.equal(modifyEntryURL(at('?conversation=s', '#turn-4'), {}), '/artifacts/one?conversation=s#turn-4',

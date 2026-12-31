@@ -21,7 +21,9 @@
 // outside.
 
 import { msg } from './messages.js';
+import { askToUseAI } from './api-module.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
+import { keepUnsent, unsent } from './unsent.js';
 
 const SEND_LABEL = msg("modify.composer.send");
 const QUEUE_LABEL = msg("modify.composer.queueChange");
@@ -37,7 +39,7 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 
 // pulseMark points the person's eye at the mark in the artifact (the shell's
 // light); marks.highlight asks the pen to outline it in the frame.
-export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
+export function connectModifyComposer({ root, artifactId, marks, setPen, submit, openComposer, pulseMark }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
   const requestHint = request?.placeholder;
@@ -71,6 +73,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   // The draft: the words and the run's identity. The marks themselves belong to
   // the mark service; this module only shows them.
+  const unsentName = 'request ' + artifactId;
   let draftId = nextDraftId();
   let connectionId = connection?.dataset.connectionId;
   let connectionField = null;
@@ -165,6 +168,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     cleanups.push(() => observer.disconnect());
   }
 
+  if (request && !request.value) request.value = unsent(unsentName) ?? '';
   setMarks(marks.getState?.() ?? null);
   autoGrow();
   paint();
@@ -220,6 +224,13 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       return { kind: 'skipped', message: msg("modify.composer.thereIsNothingToSendYet") };
     }
     cancelSendWindow('');
+    // Before anything says it is being sent.
+    const allowed = askToUseAI();
+    if (allowed && !await allowed) {
+      notice = msg('gallery.aiNotAllowed');
+      paint();
+      return { kind: 'rejected', message: notice };
+    }
     // Freeze first, while the words are still where the person said them.
     voice.stop();
     const submitted = draft();
@@ -533,6 +544,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (disposed) return;
     syncConnection();
     const snapshot = draft();
+    if (request) keepUnsent(unsentName, request.value);
     const ready = sendable(snapshot);
     if (replySend) replySend.disabled = run.phase !== 'asking' && !ready;
     const working = run.phase === 'working' || run.phase === 'asking';

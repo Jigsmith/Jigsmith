@@ -415,7 +415,7 @@ func (m *Manager) CloseDevice(owner int64, device string) {
 	var closing []*Session
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if s.OwnerID == owner && s.OnDevice(device) {
+		if s.OwnerID == owner && device != "" && (s.OnDevice(device) || s.pageDevice == device) {
 			s.markStopping()
 			closing = append(closing, s)
 		}

@@ -16,7 +16,14 @@ final class WebLibrary: NSObject {
     @ObservationIgnored private let client: DeviceClient
     @ObservationIgnored private weak var library: LibrarySession?
     @ObservationIgnored private let origin: Origin
+    /// The page asked for last. A failure and a retry are about this one, which
+    /// may never have opened.
+    @ObservationIgnored private var wanted: URL
+    @ObservationIgnored private var signingIn: Task<Void, Error>?
     @ObservationIgnored private var signedInAt = Date.distantPast
+    /// Signs in again well before the session ends, while the app stays open.
+    @ObservationIgnored private var renewal: Task<Void, Never>?
+    @ObservationIgnored private var question: Task<Bool, Never>?
     @ObservationIgnored private var renderOrigin: Origin?
     @ObservationIgnored private var visiting: String?
     @ObservationIgnored private var downloads = [ObjectIdentifier: URL]()
@@ -26,13 +33,17 @@ final class WebLibrary: NSObject {
         self.client = client
         self.library = library
         self.origin = origin
+        wanted = origin.url.appending(path: "/")
         let configuration = WKWebViewConfiguration()
         // Pages keep unsent drafts and pictures here until sign-out.
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: client.enrollment.generation)
         configuration.allowsInlineMediaPlayback = true
         view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
-        configuration.userContentController.addScriptMessageHandler(AIQuestion(self), contentWorld: .page, name: "jigsmithAI")
+        let page = PageRequests(self)
+        for request in PageRequests.Name.allCases {
+            configuration.userContentController.addScriptMessageHandler(page, contentWorld: .page, name: request.rawValue)
+        }
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -55,6 +66,7 @@ final class WebLibrary: NSObject {
     /// Stops the pages at sign-out. Their data goes once the view is gone.
     @discardableResult
     func close() -> Task<Void, Never> {
+        renewal?.cancel()
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
@@ -73,29 +85,30 @@ final class WebLibrary: NSObject {
     func open(_ path: String) async {
         guard let url = URL(string: path, relativeTo: origin.url)?.absoluteURL, WebRoute(url, app: origin) == .page
         else { return }
+        await show(url)
+    }
+
+    func retry() async { await show(wanted) }
+
+    private func show(_ url: URL) async {
+        wanted = url
         if phase != .ready { phase = .opening }
         do {
             try await signIn()
-            view.load(URLRequest(url: url))
-        } catch { fail(error) }
-    }
-
-    func retry() async {
-        phase = .opening
-        await open(view.url.flatMap(relative) ?? "/")
+            // Another page may have been asked for while this one waited.
+            if wanted == url { view.load(URLRequest(url: url)) }
+        } catch where wanted == url { fail(error) } catch { /* The later page reports its own. */ }
     }
 
     /// Keeps a page that stayed open for hours signed in.
     func resume() async {
         guard phase == .ready, signedInAt.timeIntervalSinceNow < -3600 else { return }
-        do { try await signIn() } catch MobileError.expired { fail(MobileError.expired) } catch { /* Try on the next visit. */ }
+        _ = await renew()
     }
 
     /// Saved data or a definition may have changed since the page opened.
-    func leaveArtifact() async {
-        guard let visiting else { return }
-        self.visiting = nil
-        await library?.didEdit(visiting, using: client)
+    func refreshWidgets() async {
+        if let visiting { await library?.didEdit(visiting, using: client) }
     }
 
     private struct PageSession: Decodable {
@@ -105,7 +118,15 @@ final class WebLibrary: NSObject {
         let renderOrigin: String
     }
 
+    /// Everything that needs a session at once shares one.
     private func signIn() async throws {
+        let task = signingIn ?? Task { try await requestSession() }
+        signingIn = task
+        defer { if signingIn == task { signingIn = nil } }
+        try await task.value
+    }
+
+    private func requestSession() async throws {
         let session: PageSession
         do { session = try await client.request("/web-session", method: "POST", limit: 4096) }
         catch MobileError.missing {
@@ -118,19 +139,38 @@ final class WebLibrary: NSObject {
         renderOrigin = Origin(session.renderOrigin)
         await view.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
         signedInAt = .now
+        let life = Date(timeIntervalSince1970: TimeInterval(session.expires)).timeIntervalSinceNow
+        renewal?.cancel()
+        renewal = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(60, life / 2)))
+            if !Task.isCancelled { _ = await self?.renew() }
+        }
     }
 
-    private func relative(_ url: URL) -> String? {
-        guard Origin.of(url) == origin else { return nil }
-        let query = url.query(percentEncoded: true).map { "?" + $0 } ?? ""
-        return url.path(percentEncoded: true) + query
+    /// Gives the page on screen a new session and says whether it has one. Several
+    /// requests refused together share the one the first of them asked for.
+    fileprivate func renew() async -> Bool {
+        if signingIn == nil && signedInAt.timeIntervalSinceNow > -5 { return true }
+        do {
+            try await signIn()
+            return true
+        } catch {
+            library?.handleExpiration(error, from: client)
+            return false
+        }
     }
 
     private func fail(_ error: Error) {
         library?.handleExpiration(error, from: client)
         // Nothing was sent that could be in doubt, so say what to do about it.
-        let reason = error as? MobileError == .uncertain ? MobileError.offline : error
-        phase = .failed(reason.localizedDescription)
+        let reason = (error as? MobileError == .uncertain ? MobileError.offline : error).localizedDescription
+        guard phase == .ready else { phase = .failed(reason); return }
+        // The page before it is still there, with whatever was being done on it.
+        Task {
+            if await ask(title: String(localized: "Couldn’t open the page"), message: reason, confirm: String(localized: "Try again")) {
+                await retry()
+            }
+        }
     }
 
     // MARK: Asking before AI is used
@@ -140,11 +180,18 @@ final class WebLibrary: NSObject {
     /// Asks once for this sign-in. Pages wait for the answer before sending
     /// anything a model would read.
     fileprivate func allowsAI() async -> Bool {
+        let task = question ?? Task { await askToUseAI() }
+        question = task
+        defer { if question == task { question = nil } }
+        return await task.value
+    }
+
+    private func askToUseAI() async -> Bool {
         if UserDefaults.standard.bool(forKey: allowsAIKey) { return true }
-        let service = client.enrollment.customServer(defaultWebsite: library?.defaultWebsite) ?? "Jigsmith"
+        let service = client.enrollment.customServer(defaultWebsite: library?.defaultWebsite)?.replacing("https://", with: "") ?? "Jigsmith"
         let allowed = await ask(
             title: String(localized: "Use AI in Jigsmith?"),
-            message: String(localized: "When you use the agent, \(service) may share your messages, chat history, artifact contents and saved data with its AI provider. Data you keep private from the agent isn’t shared. The agent can edit your artifacts. Charges may apply."),
+            message: String(localized: "When you use the agent, or an artifact that uses AI, \(service) may share your messages, chat history, artifact contents and saved data with its AI provider. Data you keep private from the agent isn’t shared with it. The agent can edit your artifacts. Charges may apply."),
             confirm: String(localized: "Allow"))
         if allowed { UserDefaults.standard.set(true, forKey: allowsAIKey) }
         return allowed
@@ -167,16 +214,21 @@ final class WebLibrary: NSObject {
     }
 }
 
-/// Artifacts run in frames of the same page and can reach every handler, so
-/// only the page itself gets an answer. Held apart from the view it belongs to,
-/// which would otherwise keep itself alive.
-private final class AIQuestion: NSObject, WKScriptMessageHandlerWithReply {
+/// What a page may ask of the app (api.js). Artifacts run in frames of the same
+/// page and can reach every handler, so only the page itself gets an answer.
+/// Held apart from the view it belongs to, which would otherwise keep itself alive.
+private final class PageRequests: NSObject, WKScriptMessageHandlerWithReply {
+    enum Name: String, CaseIterable { case jigsmithAI, jigsmithSession }
+
     private weak var library: WebLibrary?
     init(_ library: WebLibrary) { self.library = library }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let library, library.isPage(message.frameInfo) else { return (false, nil) }
-        return (await library.allowsAI(), nil)
+        guard let library, library.isPage(message.frameInfo), let name = Name(rawValue: message.name) else { return (false, nil) }
+        return switch name {
+        case .jigsmithAI: (await library.allowsAI(), nil)
+        case .jigsmithSession: (await library.renew(), nil)
+        }
     }
 }
 
@@ -192,25 +244,32 @@ extension WebLibrary: WKNavigationDelegate {
         guard let frame = action.targetFrame, frame.isMainFrame, let url = action.request.url else { return .allow }
         if action.shouldPerformDownload { return .download }
         switch WebRoute(url, app: origin) {
-        case .page: return .allow
+        case .page:
+            wanted = url
+            return .allow
         case .homeScreen(let id): library?.showHomeScreen(id)
         case .templates: library?.sheet = .templates
         case .settings: library?.sheet = .settings
-        case .signIn(let path): Task { await renew(path) }
+        case .signIn(let path): Task { await signInAgain(returnTo: path ?? "/") }
         case .outside: UIApplication.shared.open(url)
         case .refused: break
         }
         return .cancel
     }
 
-    private func renew(_ path: String?) async {
+    private func signInAgain(returnTo path: String) async {
         // A new session that is refused at once will be refused again.
         guard signedInAt.timeIntervalSinceNow < -5 else { return fail(MobileError.unavailable) }
-        await open(path ?? "/")
+        await open(path)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        response.isDownload ? .download : .allow
+        // A server that is down answers with a page that leads nowhere.
+        if response.isForMainFrame, let status = (response.response as? HTTPURLResponse)?.statusCode, status >= 500 {
+            fail(MobileError.unavailable)
+            return .cancel
+        }
+        return response.isDownload ? .download : .allow
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -222,10 +281,16 @@ extension WebLibrary: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        didFail(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { didFail(error) }
+
+    private func didFail(_ error: Error) {
         let error = error as NSError
         // A navigation the app took over, turned into a download or replaced.
         if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" { return }
-        phase = .failed(MobileError.offline.localizedDescription)
+        fail(MobileError.offline)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
@@ -234,10 +299,12 @@ extension WebLibrary: WKNavigationDelegate {
 extension WebLibrary: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        let popup = WebPopup(configuration, app: origin, render: renderOrigin)
+        let name = view.title?.components(separatedBy: " — Jigsmith").first ?? ""
+        let popup = WebPopup(configuration, name: name, app: origin, render: renderOrigin)
         popup.didOpen = { [weak self, weak popup] in self?.popup = popup }
         popup.didClose = { [weak self] in self?.popup = nil }
         popup.save = { [weak self] in self?.keep($0) }
+        popup.openPage = { [weak self] url in Task { await self?.show(url) } }
         return popup.view
     }
 

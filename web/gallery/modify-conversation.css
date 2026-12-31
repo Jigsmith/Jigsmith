@@ -14,6 +14,23 @@
 	line-height:1.55;
 }
 
+/* What a conversation starts from: the question, what an answer can do, and a
+ * few first messages. It stands just above the message box, near the thumb. */
+#modify-conversation .modify-intro{display:grid;gap:var(--space-3);padding:var(--space-6)}
+#modify-current-conversation:has(#messages>*) .modify-intro{display:none}
+#modify-conversation .modify-intro h3{margin:0;font-size:1.625rem;line-height:1.15;text-wrap:balance}
+#modify-conversation .modify-intro p{margin:0;max-width:34rem;color:var(--color-muted);line-height:1.5}
+#modify-conversation .modify-suggestions{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-4)}
+#modify-conversation:has(#modify-reply-text:not(:placeholder-shown)) .modify-suggestions{display:none}
+#modify-conversation .modify-suggestions button{
+	display:inline-flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-5);
+	border:1px solid var(--color-border);border-radius:22px;background:var(--color-panel);
+	color:var(--color-ink);font:inherit;font-size:.9375rem;text-align:start;cursor:pointer;
+}
+#modify-conversation .modify-suggestions button:hover{border-color:var(--color-accent);background:var(--color-accent-tint)}
+#modify-conversation .modify-suggestions button:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+#modify-conversation .modify-suggestions .ph{flex:0 0 auto;font-size:1.125rem;color:var(--color-accent)}
+
 /* Assistant text is full width and reads as the page, not as a card: it is the
  * answer, and a box around it would compete with the artifact behind. */
 #modify-conversation .modify-message{
@@ -198,7 +215,7 @@
 #modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
 #modify-conversation .question-instruction{margin:0 0 var(--space-3)}
 #modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-5)}
-#modify-conversation .agent-questions legend{font-weight:600;padding:0;margin-bottom:var(--space-3);white-space:pre-wrap}
+#modify-conversation .agent-questions legend{font-size:1.1875rem;font-weight:650;line-height:1.3;padding:0;margin-bottom:var(--space-4);white-space:pre-wrap}
 #modify-conversation .agent-questions legend:focus-visible{outline:none}
 #modify-conversation .question-options{display:grid;gap:var(--space-3)}
 #modify-conversation .question-option{
@@ -212,7 +229,7 @@
 #modify-conversation .question-option[aria-pressed="true"]{border-color:var(--color-accent);background:var(--color-accent-tint);color:var(--color-accent-tint-ink)}
 #modify-conversation .question-option[aria-pressed="true"]>i{opacity:1}
 #modify-conversation .question-option:disabled{cursor:default}
-#modify-conversation .question-option-label{display:block;white-space:pre-wrap}
+#modify-conversation .question-option-label{display:block;line-height:1.4;white-space:pre-wrap}
 #modify-conversation .question-option-description{display:block;color:var(--color-muted);font-size:var(--text-helper);margin-top:2px;white-space:pre-wrap}
 #modify-conversation .question-other{margin-top:var(--space-1)}
 #modify-conversation .question-other summary{width:fit-content;min-height:44px;display:flex;align-items:center;color:var(--color-link);font-size:var(--text-helper);cursor:pointer;padding-block:var(--space-3)}
@@ -228,9 +245,11 @@
 #modify-conversation :is(.agent-questions fieldset[aria-invalid="true"] legend,.question-status){color:var(--color-danger-ink)}
 #modify-conversation .question-status{font-size:var(--text-helper);margin:var(--space-4) 0}
 #modify-conversation .question-status:empty{display:none}
-#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
+#modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-4)}
+/* Skipping them all is never beside the way forward, and sits in one place at
+ * every step whatever the other two buttons say. */
+#modify-conversation .question-actions>.question-skip-all{flex-basis:100%;margin-inline-start:calc(-1 * var(--space-3));text-align:start}
 #modify-conversation :is(.question-next,.question-submit){min-height:44px;gap:var(--space-3)}
-#modify-conversation .question-skip-all{margin-inline-start:auto}
 #modify-conversation :is(.question-skip,#interaction-retry){
 	border:0;background:transparent;color:var(--color-muted);font:inherit;
 	font-size:var(--text-helper);cursor:pointer;padding:var(--space-4) var(--space-3);min-height:44px;
@@ -240,8 +259,8 @@
 #modify-conversation .question-skip-confirmation p{margin:0}
 #modify-conversation .question-completed{display:flex;align-items:center;gap:var(--space-2);color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-5)}
 #modify-conversation .question-summary+.question-summary{margin-top:var(--space-6)}
-#modify-conversation .question-summary-prompt{font-weight:500;white-space:pre-wrap}
-#modify-conversation .question-summary-answer{color:var(--color-ink-soft);margin-top:var(--space-1);white-space:pre-wrap}
+#modify-conversation .question-summary-prompt{font-weight:650;line-height:1.35;white-space:pre-wrap}
+#modify-conversation .question-summary-answer{color:var(--color-ink-soft);margin-top:2px;white-space:pre-wrap}
 #modify-conversation .question-message{width:fit-content;margin:var(--space-4) 0 0 auto}
 #modify-conversation .question-skipped{color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-4)}
 #modify-conversation #interaction-load-error{font-size:var(--text-helper);color:var(--color-danger-ink)}

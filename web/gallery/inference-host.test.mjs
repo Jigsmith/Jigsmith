@@ -327,3 +327,24 @@ test('approved preview requests still run after the viewer consents to AI usage'
     }
   }
 });
+
+test("a no in the iPhone app is final for the artifact on screen", async () => {
+  let asked = 0;
+  const p = page(async () => assert.fail('nothing may be sent'));
+  window.fetchInApp = async (path, options, go) => {
+    if (options.method !== 'POST') return go();
+    asked++;
+    return Response.json({ error: 'Allow AI in the app to continue.' }, { status: 403 });
+  };
+  const stop = connectInferenceHost({ artifactId: () => 'a1', title: () => 'Tool' });
+  try {
+    for (let i = 0; i < 2; i++) {
+      const [{ ok, error }] = await p.call({ prompt: 'Hi' });
+      assert.equal(ok, false);
+      assert.equal(error.code, 'not_approved');
+    }
+    assert.equal(asked, 1, 'an artifact that retries cannot nag');
+  } finally {
+    stop();
+  }
+});

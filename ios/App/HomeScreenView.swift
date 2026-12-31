@@ -93,7 +93,7 @@ struct HomeScreenView: View {
             }
             if live.owned {
                 Section {
-                    Button { session.openPage("/artifacts/" + live.id + "?modify=1") } label: {
+                    Button { session.openPage("/artifacts/" + live.id + "?modify=1&suggest=home-widget") } label: {
                         Label(live.hasHomeWidget ? "Change it with the agent" : "Create it with the agent", systemImage: "sparkles")
                     }
                     Button { session.openPage("/artifacts/" + live.id + "/edit#home-screen") } label: {
@@ -103,6 +103,11 @@ struct HomeScreenView: View {
                     if !live.hasHomeWidget { SheetHeading("No widget yet") }
                 } footer: {
                     if !live.hasHomeWidget { SheetNote("Put this artifact’s numbers and buttons on your Home Screen.") }
+                }
+            }
+            Section {
+                Button { session.openPage("/artifacts/" + live.id) } label: {
+                    Label("Open artifact", systemImage: "macwindow")
                 }
             }
             ScheduleSection(tool: live, client: client, model: schedules)

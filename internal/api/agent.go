@@ -115,6 +115,11 @@ func (ro *Router) getAgentKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plain, err := ro.cfg.Secrets.Decrypt(k.KeyCiphertext)
+	if err == nil && principalFromCtx(r.Context()).AppDevice != "" {
+		// Which key it is, and what it runs, are for Settings.
+		writeJSON(w, http.StatusOK, map[string]any{"configured": true})
+		return
+	}
 	if err != nil {
 		// Server secret changed since the key was stored: report unconfigured
 		// so the user re-enters it, rather than 500ing the settings UI.
@@ -178,7 +183,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabledPiBinary"))
 		return agent.CreateOpts{}, false
 	}
-	ownerID := ownerIDFromCtx(r.Context())
+	ownerID, device := ownerIDFromCtx(r.Context()), principalFromCtx(r.Context()).AppDevice
 	// Platform mode (av-siqf): the instance's own credential, resolved here
 	// so both session creators inherit it and the two cannot drift apart on
 	// which key they run. The store is not consulted at all — an owner who
@@ -192,7 +197,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 			writeError(w, http.StatusTooManyRequests, refusal.Message())
 			return agent.CreateOpts{}, false
 		}
-		return agent.CreateOpts{OwnerID: ownerID, Provider: pk.Provider, Model: pk.Model, APIKey: pk.APIKey, PlatformPaid: true,
+		return agent.CreateOpts{OwnerID: ownerID, PageDeviceID: device, Provider: pk.Provider, Model: pk.Model, APIKey: pk.APIKey, PlatformPaid: true,
 			HostedActions: ro.cfg.Actions != nil, NetworkRelayEnabled: ro.cfg.Relay.Enabled, ConnectionsEnabled: ro.cfg.Connections != nil && ro.cfg.Relay.Enabled}, true
 	}
 	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerID)
@@ -210,7 +215,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{}, false
 	}
 	return agent.CreateOpts{
-		OwnerID: ownerID, Provider: k.Provider, Model: k.Model, APIKey: apiKey,
+		OwnerID: ownerID, PageDeviceID: device, Provider: k.Provider, Model: k.Model, APIKey: apiKey,
 		ThinkingLevel: k.ThinkingLevel,
 		HostedActions: ro.cfg.Actions != nil, NetworkRelayEnabled: ro.cfg.Relay.Enabled, ConnectionsEnabled: ro.cfg.Connections != nil && ro.cfg.Relay.Enabled,
 	}, true
@@ -819,7 +824,8 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// Stand in for ownerMiddleware, which this route does not run. Everything
 	// downstream — agentSession here, and any later handler that reads the
 	// owner — then sees the same Principal an API-group request would carry.
-	r = r.WithContext(withPrincipal(r.Context(), p))
+	r, end := ro.untilSignedOut(r.WithContext(withPrincipal(r.Context(), p)))
+	defer end()
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return

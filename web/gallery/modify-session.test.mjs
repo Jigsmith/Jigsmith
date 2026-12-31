@@ -1555,7 +1555,7 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(of('user').length, 1);
   assert.equal(of('assistant').length, 1);
   assert.deepEqual(notices(), [
-    'This conversation is running in another tab. You can answer Jigsmith’s questions here.',
+    'This conversation started somewhere else. You can answer Jigsmith’s questions here.',
     'Saved a change to the artifact.'
   ]);
 
@@ -1955,7 +1955,7 @@ test('a conversation another tab is already running opens as an observer', async
   const result = await h.session.resume({ conversationId: 'session-1' });
 
   assert.equal(result.kind, 'observing');
-  assert.match(result.message, /running in another tab/);
+  assert.match(result.message, /running somewhere else/);
   assert.equal(h.lastRun().observing, true);
   assert.equal(h.lastRun().sessionId, 'session-1');
   assert.deepEqual(h.api.prompts(), []);

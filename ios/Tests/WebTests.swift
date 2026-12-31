@@ -44,7 +44,11 @@ final class WebTests: XCTestCase {
         XCTAssertTrue(PageScale(.large, width: 402).script.contains("width=device-width"))
         XCTAssertEqual(PageScale(.xxLarge, width: 402).factor, 1.2)
         XCTAssertTrue(PageScale(.xxLarge, width: 402).script.contains("width=335"))
+        XCTAssertEqual(PageScale(.xxLarge, width: 402).words, 1)
         XCTAssertEqual(PageScale(.accessibility5, width: 402).factor, 402 / 320)
+        // Then the words alone, as far as controls can hold them.
+        XCTAssertEqual(PageScale(.accessibility1, width: 402).words, 1.5 / (402 / 320), accuracy: 0.001)
+        XCTAssertEqual(PageScale(.accessibility5, width: 402).words, 1.35)
         XCTAssertEqual(PageScale(.accessibility5, width: 1024).factor, 2)
         XCTAssertEqual(PageScale(.accessibility5, width: 320).factor, 1)
         XCTAssertEqual(PageScale(.accessibility5, width: 0).factor, 1)

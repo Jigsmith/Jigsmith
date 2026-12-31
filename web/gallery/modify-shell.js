@@ -117,7 +117,8 @@ export function parseModifyEntry(search, { liveSession = '', reloadSession = fal
   }
   if (params.get('modify') !== '1') return { kind: 'none' };
   if (params.get('build') === '1') return { kind: 'build' };
-  return { kind: 'modify' };
+  const suggestion = params.get('suggest');
+  return suggestion ? { kind: 'modify', suggestion } : { kind: 'modify' };
 }
 
 /* The address left after the transient entry flags are spent: `modify` and
@@ -128,6 +129,7 @@ export function modifyEntryURL(location, entry) {
   const params = new URLSearchParams(location?.search || '');
   params.delete('modify');
   params.delete('build');
+  params.delete('suggest');
   params.delete('connection');
   // A saved_session that is now only a transcript is named as one, so the
   // address keeps reading it and stops asking to reattach.
@@ -1930,7 +1932,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.request, 'focus', applyKeyboardInset);
   // A tap on Send takes the focus first. The pill waits for that tap to land
   // before it drops, or the tap would miss the button.
-  listen(elements.request, 'blur', () => window.setTimeout(applyKeyboardInset));
+  listen(elements.request, 'blur', () => setTimeout(applyKeyboardInset));
   // Typing makes the field taller, which moves the queue row with it.
   listen(elements.request, 'input', measureBar);
   // The first message turns "Describe the change" into "Reply", and anything

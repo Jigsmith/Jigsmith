@@ -97,13 +97,13 @@ with a disposable website. Check the following on iPhone and iPad.
    address field, including in VoiceOver. Cancel browser sign-in and
    try again. iOS may show the domain. Verify the account, device and
    permissions on the confirmation page. The verified address appears
-   only after expanding **Connection details**.
+   only after expanding **Server address**.
 2. In **Advanced**, **Use another account** works without a server field.
    **Use a self-hosted server** reveals an empty field. Enter a URL with
    a path and press Go. Check the error. **Back** clears the custom
    address, error, private sign-in choice and any pairing code.
 3. Sign in using the default. Check that the address stays out of
-   Settings, privacy, widget approval and chat consent. Install a build
+   Settings, privacy, widget approval and the AI question. Install a build
    with a different or empty default. Confirm the original account and
    gallery are still active. Sign out and check the new launch screen.
 4. Repeat with a self-hosted account. Its address should remain visible
@@ -166,10 +166,10 @@ Water. Use one tool of each name per run. Start with clean test data
 and perform these journeys in order. Each waiting assertion allows three
 or four minutes for action on the real Home Screen.
 
-1. **Water.** In **New tool** ask “Make me a water tracker with a goal of
-   eight glasses and a one-tap button.” Allow the turn. Check all sizes,
-   simulate a tap and approve. Compare the code under **Allowed on this
-   device** in chat, the tool screen and the system picker. Install two
+1. **Water.** Tap **+** and ask “Make me a water tracker with a goal of
+   eight glasses and a one-tap button.” Allow the AI question. Open **Home Screen** in the
+   artifact’s menu. Check all sizes, simulate a tap and approve. Compare the code under **Allowed on this
+   device** in **Home Screen** and the system picker. Install two
    placements with that code, small and medium.
    Close the app. Start `run_mobile_journey water-watch`. It adds a glass
    yesterday by using the full tool with a fixed browser clock, then opens
@@ -182,7 +182,7 @@ or four minutes for action on the real Home Screen.
    `run_mobile_journey water-revised`. The browser verifies both days and
    adds today’s third glass. Return to the app. The preview and installed
    copies should reflect 3/10 on refresh.
-2. **Existing tool.** In Reading List choose **Ask for a widget** and ask
+2. **Existing tool.** In Reading List open **Home Screen** → **Create it with the agent** and ask
    for a Home Screen page advance. Alternatively, `run_mobile_journey
    contract` installs the same definition with the owner API and checks
    the initial preview. Do either before the first advance. Approve Reading
@@ -198,7 +198,7 @@ or four minutes for action on the real Home Screen.
    widget. Run `run_mobile_journey checklist-rename`. The original **Plan a
    walk** control must now revert without changing the renamed item. Refresh
    and run `run_mobile_journey checklist-recovered`. Tap **Plan a hike**.
-4. **Beyond the templates.** Ask in **New tool** for “A savings goal of
+4. **Beyond the templates.** Tap **+** and ask for “A savings goal of
    500 fictional credits with two deposit buttons for 5 and 20 and a
    seven-day trend.” Confirm that **Review access** shows both fixed
    amounts, labels and entry limits. Install a large size. Run `run_mobile_journey
@@ -206,7 +206,7 @@ or four minutes for action on the real Home Screen.
    two unique events and the seven-day trend. No payment service is involved.
 5. **Editing.** `run_mobile_journey editor` creates Desk Water, tests
    keyboard access, inert preview, another writer, comparison and recovery.
-   Also open a tool on the phone, select Medium, switch to Safari, make a
+   Also open **Home Screen** for an artifact on the phone, select Medium, switch to Safari, make a
    change and switch back immediately. Keep the selected size, see the new
    saved number and simulate once. The simulated value must stay in preview.
 6. **Revoke last.** With just one iPhone enrolled on iris, run
@@ -216,6 +216,25 @@ or four minutes for action on the real Home Screen.
    Connect as sam with **Use another account**. No iris tools or placements
    may follow. Repeat with a new launcher on a second port for origin
    isolation. Test a keyless template on a fresh `-mock-model=false` run.
+
+## Pages in the app
+
+Check these on iPhone and iPad, in light and dark:
+
+1. Gallery, artifact, **Modify**, **Edit artifact** and **+** reach the edges of
+   the screen, with nothing under the status bar or Home indicator.
+2. In **Modify**, type a request and tap **Send** once with the keyboard open. The
+   first request in a sign-in asks **Use AI in Jigsmith?**. **Cancel** keeps the
+   text and sends nothing.
+3. Answer `mock-ask-questions-mixed` and `mock-choose-theme`.
+4. Focus a small field in an artifact, then close the keyboard. The page returns
+   to its size.
+5. Set text to an accessibility size, and rotate. Pages rewrap without scrolling
+   sideways.
+6. **Open full screen**, **Download HTML**, a link to another site, and
+   **Settings** → **Gallery settings** each open where they should.
+7. Stop the server and relaunch. **Try again** recovers once it is back.
+8. Revoke the device on the web. The next page asks to connect again.
 
 ## VoiceOver
 

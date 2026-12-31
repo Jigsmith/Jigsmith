@@ -170,7 +170,7 @@ final class LibrarySession {
 
     /// The app is leaving. Widgets should show what was just changed.
     func pause() {
-        Task { await web?.leaveArtifact() }
+        Task { await web?.refreshWidgets() }
     }
 
     func showHomeScreen(_ id: String) {
@@ -186,6 +186,7 @@ final class LibrarySession {
     /// Leaves any native screen for a page.
     func openPage(_ path: String) {
         sheet = nil
+        web?.popup = nil
         Task { await web?.open(path) }
     }
 

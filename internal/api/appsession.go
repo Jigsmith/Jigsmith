@@ -5,8 +5,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/store"
 )
@@ -33,8 +35,13 @@ func (ro *Router) browserPrincipal(r *http.Request) (Principal, bool) {
 		return Principal{OwnerID: owner, Kind: PrincipalSession}, true
 	}
 	c, err := r.Cookie(appSessionCookie)
-	if err != nil || !ro.loginEnabled() || !strings.HasPrefix(c.Value, store.MobileTokenPrefix+"web_") ||
+	if err != nil || !strings.HasPrefix(c.Value, store.MobileTokenPrefix+"web_") ||
 		!appPageAllows(r.Method, r.URL.EscapedPath()) {
+		return Principal{}, false
+	}
+	// SameSite=Lax still sends the cookie with a write from a sibling
+	// subdomain, which may be where artifacts are rendered.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !ro.sameMobileOrigin(r) {
 		return Principal{}, false
 	}
 	owner, device, err := ro.cfg.Store.AuthenticateMobileWeb(r.Context(), ro.cfg.AppOrigin, c.Value)
@@ -42,6 +49,41 @@ func (ro *Router) browserPrincipal(r *http.Request) (Principal, bool) {
 		return Principal{}, false
 	}
 	return Principal{OwnerID: owner, Kind: PrincipalSession, AppDevice: device}, true
+}
+
+// fromApp reports whether the app's web view sent r. On an instance without a
+// login such a page is still limited to its session: it is never handed the
+// operator's token because that session ended.
+func fromApp(r *http.Request) bool {
+	_, err := r.Cookie(appSessionCookie)
+	return err == nil
+}
+
+// appSessionRecheck bounds how long an open stream outlives its device.
+var appSessionRecheck = 15 * time.Second
+
+// untilSignedOut ends a long-lived response once the device it was opened from
+// is signed out or revoked. Other requests authenticate each time they are made.
+func (ro *Router) untilSignedOut(r *http.Request) (*http.Request, context.CancelFunc) {
+	if principalFromCtx(r.Context()).AppDevice == "" {
+		return r, func() {}
+	}
+	ctx, end := context.WithCancel(r.Context())
+	go func() {
+		check := time.NewTicker(appSessionRecheck)
+		defer check.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-check.C:
+				if _, ok := ro.browserPrincipal(r); !ok {
+					end()
+				}
+			}
+		}
+	}()
+	return r.WithContext(ctx), end
 }
 
 // appPages and appPagePrefixes are everything the app's web view may ask for:

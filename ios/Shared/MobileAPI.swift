@@ -9,7 +9,7 @@ enum MobileError: LocalizedError, Equatable {
         case .incompatible: String(localized: "This version of Jigsmith couldn’t connect. Check for an app update or try again later.")
         case .badCallback: String(localized: "Sign-in couldn’t be verified. Connect again.")
         case .unavailable: String(localized: "Jigsmith is unavailable. Try again shortly.")
-        case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
+        case .expired: String(localized: "Access on this device has ended. Sign in again to open your gallery.")
         case .denied: String(localized: "This request wasn’t allowed. Check access in Settings.")
         case .missing: String(localized: "This artifact or widget is no longer available. Refresh your gallery.")
         case .conflict: String(localized: "This changed elsewhere. Refresh before continuing.")

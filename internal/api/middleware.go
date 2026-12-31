@@ -556,7 +556,7 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if !ro.loginEnabled() || isPublicPath(r.URL.Path) {
+		if isPublicPath(r.URL.Path) || !ro.loginEnabled() && !fromApp(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

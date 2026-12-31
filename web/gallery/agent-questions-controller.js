@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { respondToInteraction } from './agent-interactions.js';
 import { formatNumber, msg } from './messages.js';
+import { keepUnsent, unsent } from './unsent.js';
 
 function answerTo(question) {
   return {
@@ -19,6 +20,22 @@ function isAnswered(question) {
 // card keeps its place when the conversation moves it.
 export default class extends Controller {
   static targets = ['question', 'progress', 'status', 'back', 'next', 'send', 'skipConfirmation', 'skipTrigger'];
+
+  connect() {
+    const kept = unsent(this.unsentName);
+    if (!kept || kept.answers.length !== this.questionTargets.length) return;
+    kept.answers.forEach(({ selected, text }, index) => {
+      const question = this.questionTargets[index];
+      question.querySelectorAll('[data-question-choice]').forEach(button =>
+        button.setAttribute('aria-pressed', String(selected.includes(button.value))));
+      question.querySelector('textarea').value = text;
+      const other = question.querySelector('details');
+      if (text && other) other.open = true;
+    });
+    this.place(kept.position);
+  }
+
+  get unsentName() { return 'answers ' + this.element.closest('[data-interaction-id]').dataset.interactionId; }
 
   get position() { return this.questionTargets.findIndex(question => !question.hidden); }
 
@@ -48,6 +65,11 @@ export default class extends Controller {
     this.statusTarget.textContent = '';
     this.questionTargets.forEach(question => question.removeAttribute('aria-invalid'));
     this.keepAnswering(false);
+    this.keep();
+  }
+
+  keep() {
+    keepUnsent(this.unsentName, { position: this.position, answers: this.questionTargets.map(answerTo) });
   }
 
   // The primary button and its shortcut: the next question, or after the last
@@ -69,8 +91,20 @@ export default class extends Controller {
   back() { this.show(this.position - 1); }
 
   show(position) {
-    const last = this.questionTargets.length - 1;
     this.edited();
+    this.place(position);
+    this.keep();
+    // The whole card where it fits, and the start of the question regardless.
+    // "Nearest" leaves an element taller than the view where it is, so the
+    // short line at the top of the card is what brings a long question's start in.
+    this.questionTargets[position].querySelector('legend').focus({ preventScroll: true });
+    this.element.scrollIntoView({ block: 'nearest' });
+    this.progressTarget.scrollIntoView({ block: 'nearest' });
+  }
+
+  place(position) {
+    const last = this.questionTargets.length - 1;
+    if (!last) return;   // a lone question has no steps to move between
     this.questionTargets.forEach((question, index) => { question.hidden = index !== position; });
     this.backTarget.hidden = position === 0;
     this.nextTarget.hidden = position === last;
@@ -78,12 +112,6 @@ export default class extends Controller {
     this.progressTarget.textContent = msg('agentQuestions.position', {
       position: formatNumber(position + 1), total: formatNumber(last + 1),
     });
-    // The whole card where it fits, and the start of the question regardless.
-    // "Nearest" leaves an element taller than the view where it is, so the
-    // short line at the top of the card is what brings a long question's start in.
-    this.questionTargets[position].querySelector('legend').focus({ preventScroll: true });
-    this.element.scrollIntoView({ block: 'nearest' });
-    this.progressTarget.scrollIntoView({ block: 'nearest' });
   }
 
   keyDown(event) {
@@ -114,12 +142,17 @@ export default class extends Controller {
   }
 
   focusOther(event) {
-    if (event.target.open) event.target.querySelector('textarea').focus();
+    const answer = event.target.querySelector('textarea');
+    // One that opened to show an answer kept from before takes no focus.
+    if (event.target.open && !answer.value) answer.focus();
   }
 
-  respond(body) {
+  async respond(body) {
     const card = this.element.closest('[data-interaction-id]');
-    return respondToInteraction(card.dataset.sessionId, card.dataset.interactionId, body);
+    const name = this.unsentName;
+    const sent = await respondToInteraction(card.dataset.sessionId, card.dataset.interactionId, body);
+    if (sent) keepUnsent(name, null);
+    return sent;
   }
 }
 
