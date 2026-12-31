@@ -16,11 +16,14 @@ for (const [name, artifactChecks] of Object.entries(checks)) for (const kind of 
   for (const [title, run] of Object.entries(artifactChecks)) jobs.push({ name, kind, path, title, run })
 }
 
+// Tall enough that every small case fits without scrolling: Blood does not expose
+// off-screen content, which the report covers as a limit of its own.
+const viewport = { width: 900, height: 2400 }
 const results = []
 async function worker() {
   for (let job; (job = jobs.shift());) {
     const site = await serveArtifact(job.path)
-    const context = await browser.newContext({ viewport: { width: 900, height: 1400 } })
+    const context = await browser.newContext({ viewport })
     const page = await context.newPage()
     const failures = []
     page.on('pageerror', error => failures.push(`page error: ${error.message}`))

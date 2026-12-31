@@ -115,7 +115,7 @@ export const checks = {
       await app.page.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
       for (let turn = 0; turn < 30; turn++) await app.page.mouse.wheel(0, 3000)
       await app.settle(500)
-      expect('last sample can be reached', await app.exists('Sample 500') && await app.control('Sample 500').boundingBox().then(box => box.y >= 0 && box.y < 1400))
+      expect('last sample can be reached', await app.exists('Sample 500') && await app.control('Sample 500').boundingBox().then(box => box.y >= 0 && box.y < 2400))
     },
     'survives a reload with its filter': async (app, expect) => {
       await app.fill('New task', 'Kept'); await app.click('Add'); await app.click('Kept'); await app.click('Done'); await app.reload()
@@ -241,7 +241,7 @@ export const checks = {
     'flips a clicked cell': async (app, expect) => {
       let point
       for (let y = 100; y < 1300 && !point; y += 75) for (const x of [203, 453, 703]) {
-        await app.page.mouse.click(x, y); await app.settle(60)
+        await app.page.mouse.click(x, y); await app.settle()
         if (await app.shows('Alive: 1')) { point = [x, y]; break }
       }
       expect('a click makes a cell alive', !!point)

@@ -40,7 +40,8 @@ Things to know:
   unstyled `v.field` are always dark.
 - `v.on_click` makes a box clickable. `v.scroll` is the only thing that scrolls.
 - `cmds.after(std.time.millis(50), .Tick)` sends a message later.
-- `v.canvas` draws at most 256 strokes and 128 triangles. Use `v.rect` for more shapes.
+- `v.canvas` draws at most 256 strokes; use `v.rect` or several canvases for more.
+  Blood's browser host does not draw triangles, icons or images at all.
 - Text widths are estimates. The page narrows text that would not fit its box.
 
 ## Limits

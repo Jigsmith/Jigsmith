@@ -30,14 +30,23 @@ export class ArtifactDriver {
     await this.settle()
   }
 
+  field(name) {
+    const options = { name, exact: true }
+    return this.page.getByRole('textbox', options).or(this.page.getByRole('spinbutton', options)).first()
+  }
+
+  // Types like a person. Playwright's fill() adds to a Blood field instead of
+  // replacing its text, which no real way of editing does.
   async fill(name, text) {
-    await this.page.getByRole('textbox', { name, exact: true }).or(this.page.getByRole('spinbutton', { name, exact: true })).first().fill(text, { timeout: 2000 })
+    const { keyboard } = this.page
+    await this.field(name).click({ timeout: 2000 })
+    await keyboard.press('Control+A')
+    await keyboard.press('Delete')
+    await keyboard.type(text)
     await this.settle()
   }
 
-  value(name) {
-    return this.page.getByRole('textbox', { name, exact: true }).or(this.page.getByRole('spinbutton', { name, exact: true })).first().inputValue({ timeout: 2000 })
-  }
+  value(name) { return this.field(name).inputValue({ timeout: 2000 }) }
 
   async isOn(name) {
     const control = this.control(name)
