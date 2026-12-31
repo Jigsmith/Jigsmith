@@ -447,10 +447,12 @@ func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session)
 // the session hands to the model as a tool result (get_selection) rather than as
 // prompt text. Page JS therefore composes no envelope at all (av-e0yj).
 type agentPromptRequest struct {
-	Message      string             `json:"message"`
-	Images       []agentPromptImage `json:"images"`
-	Snippets     []string           `json:"snippets"`
-	ConnectionID string             `json:"connection_id"`
+	Message        string             `json:"message"`
+	Images         []agentPromptImage `json:"images"`
+	Snippets       []string           `json:"snippets"`
+	ConnectionID   string             `json:"connection_id"`
+	ConnectionRefs []string           `json:"connection_refs,omitempty"`
+	Build          bool               `json:"build,omitempty"`
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
@@ -495,19 +497,32 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		// here could attach its marks to a newer, unrelated version.
 		head, _ = strconv.Atoi(r.URL.Query().Get("draft_head"))
 	}
+	if req.Build {
+		req.Message = agent.WithBuildNotice(req.Message)
+	}
+	// Existing connection links and saved single-account drafts use
+	// connection_id. Resolve both forms against the same current directory.
+	refs := req.ConnectionRefs
 	if req.ConnectionID != "" {
-		// Access may have changed while the draft was open. Resolve the
-		// attachment against the session's own artifact at send time.
-		app, err := ro.promptConnection(r.Context(), ownerIDFromCtx(r.Context()), s.ArtifactID(), req.ConnectionID)
+		refs = []string{"linked:" + req.ConnectionID}
+	}
+	if len(refs) != 0 {
+		apps, err := ro.resolvePromptApps(r.Context(), ownerIDFromCtx(r.Context()), s.ArtifactID(), refs)
 		if err != nil {
-			serverError(w, r, "check message connection", err)
+			serverError(w, r, "check message connections", err)
 			return
 		}
-		if app == "" {
+		if len(apps) == 0 {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
 			return
 		}
-		req.Message = agent.WithConnectionNotice(req.Message, app)
+		for _, app := range apps {
+			if app.Linked() {
+				req.Message = agent.WithConnectionNotice(req.Message, app.App)
+			} else {
+				req.Message = agent.WithAppNotice(req.Message, app.App)
+			}
+		}
 	}
 	descriptors := make([]string, 0, len(req.Snippets))
 	for _, descriptor := range req.Snippets {

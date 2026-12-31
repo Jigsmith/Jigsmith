@@ -1,6 +1,7 @@
 import { formatNumber, locale, msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
+import { connectPromptBox } from './prompt-box.js';
 
 /* Add-artifact (ingest) page script. Served from the app origin at
  * /assets/gallery/new.js. The page's inline bootstrap <script> defines the
@@ -20,6 +21,19 @@ import { storeBuildBrief } from './modify-build.js';
  */
 
 const agentPanel = document.getElementById('agent-panel');
+const promptField = document.getElementById('agent-description');
+const promptBox = agentPanel && connectPromptBox({
+  root: document,
+  fields: [promptField],
+  onCommand(command) {
+    if (command === 'title') {
+      document.getElementById('agent-title').focus();
+      return;
+    }
+    const option = [...agentPanel.querySelectorAll('[data-starter]')].find(button => button.dataset.starter === command);
+    option?.click();
+  }
+});
 let currentMode = agentPanel ? 'agent' : 'templates';
 window.pendingIngestArtifactId = '';
 let ingestPending = false;
@@ -53,7 +67,11 @@ function setMode(mode) {
     if (on) document.getElementById('route-description').textContent = tile.querySelector('.route-note').textContent;
   });
   const ingesting = mode !== 'agent';
-  if (agentPanel) agentPanel.hidden = ingesting;
+  if (agentPanel) {
+    promptBox.close();
+    agentPanel.hidden = ingesting;
+    if (!ingesting) promptField.focus({ preventScroll: true });
+  }
   const templates = document.getElementById('template-fields');
   if (templates) {
     templates.hidden = mode !== 'templates';
@@ -120,9 +138,7 @@ const BUILD_PLACEHOLDER_BODY = [
   ''
 ].join('\n');
 
-// Build with agent is the form's submit handler, so the browser has already
-// enforced `required` on the description by the time it runs; the check below
-// is what a submit triggered any other way falls back on.
+// Both Enter and the build button use the same inline validation.
 async function startBuild(event) {
   if (event) event.preventDefault();
   if (buildPending || ingestPending || currentMode !== 'agent' || createdArtifactId) return;
@@ -131,6 +147,7 @@ async function startBuild(event) {
   const descriptionField = document.getElementById('agent-description');
   const title = titleField.value.trim();
   const description = descriptionField.value.trim();
+  const { connectionRefs } = promptBox.snapshot();
   if (!description) { showFieldError(descriptionField, msg("new.describeWhatYouWantTheArtifact")); return; }
 
   // Asked before anything is created: a brief that cannot be stored would leave
@@ -171,7 +188,7 @@ async function startBuild(event) {
     // happens to the hand-off below.
     createdArtifactId = id;
     try {
-      storeBuildBrief({ artifactId: id, title, description });
+      storeBuildBrief({ artifactId: id, description, connectionRefs });
     } catch (err) {
       // The artifact is saved but the brief did not travel with it. Keep the
       // brief on screen and offer the artifact — never a second create.
@@ -180,6 +197,7 @@ async function startBuild(event) {
     }
     setBuildStatus(msg("new.openingYourArtifact"), false);
     buildComplete = true;
+    agentPanel.dataset.building = 'true';
     location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;
   } finally {
     lockBuild(false);
@@ -220,11 +238,12 @@ function lockBuild(pending) {
   const panel = document.getElementById('agent-panel');
   panel.setAttribute('aria-busy', String(pending));
   const created = Boolean(createdArtifactId);
-  for (const field of panel.querySelectorAll('.ingest-field input,.ingest-field textarea')) {
+  promptBox.show(promptField, pending || created);
+  for (const field of panel.querySelectorAll('input, textarea')) {
     field.disabled = pending;
     field.readOnly = created;
   }
-  for (const button of panel.querySelectorAll('.ingest-foot button, [data-starter]')) {
+  for (const button of panel.querySelectorAll('button')) {
     button.disabled = pending || created;
   }
 }
@@ -251,6 +270,11 @@ function showBuildRecovery(id) {
 }
 
 agentPanel?.addEventListener('submit', startBuild);
+promptField?.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  agentPanel.requestSubmit();
+});
 
 // Keep each template's edits in this tab. The empty key holds the draft
 // from before a template was selected.
@@ -267,6 +291,7 @@ function initializeStarters() {
     const { starter, title: name, brief } = button.dataset;
     const deselect = starter === active;
     if (deselect && !description) return; // Ready-made artifacts require a template.
+    promptBox?.close();
     clearFeedback();
     drafts.set(active, { title: title.value, description: description?.value });
     active = deselect ? '' : starter;

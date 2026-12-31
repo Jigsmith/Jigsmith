@@ -88,7 +88,9 @@ function swapAssistantHTML(bubble, ev) {
 // and a notice can sit on top of one another (the page's note precedes the
 // server's), so they are stripped until nothing more comes off.
 const HOST_NOTES = [
-  /\n\n\(The user attached the linked service "[^\n]*" to this message\.\)\s*$/,
+  /(?:\n\n\(The user (?:attached the linked service "[^\n]*" to this message|wants to use "[^\n]*"\. Check list_connections for current access and request setup if needed\. This selection grants no access)\.\))+\s*$/,
+  /\n\n\(This is the first build\. Use get_artifact to check the chosen title, then replace the placeholder page with the requested artifact\.\)\s*$/,
+  /\n\n\(This request was interrupted while waiting for the user\.[^()]*\)\s*$/,
   /\n\n\(This conversation is being continued\.[^()]*\)\s*$/,
   /\n\n\(The user selected \d+ elements? in the artifact preview — read (?:it|them) with get_selection(?:\. The marks are numbered, so make small targeted edits)?\.\)\s*$/,
   /\n\n\(Some marked context was trimmed to fit this request\.\)\s*$/

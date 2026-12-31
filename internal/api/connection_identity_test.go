@@ -33,8 +33,12 @@ func TestConnectionBindingsKeepTheirPinnedService(t *testing.T) {
 		return doJSON(t, ro, http.MethodPost, path, map[string]string{"provider": "team", "reason": "Show my data."}).Code
 	}
 	configure("Linear for Teams", "linear", "https://api.linear.app")
+	apps, err := ro.promptApps(ctx, 1, nil)
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	original := apps[0].Ref
 	grant := connectors.GrantRequest{ConnectionID: account.ID}
-	_, err := ro.cfg.Connections.Grant(ctx, 1, id, grant)
+	_, err = ro.cfg.Connections.Grant(ctx, 1, id, grant)
 	require.NoError(t, err)
 	label, err := ro.promptConnection(ctx, 1, id, account.ID)
 	require.NoError(t, err)
@@ -46,6 +50,9 @@ func TestConnectionBindingsKeepTheirPinnedService(t *testing.T) {
 		{"linear", "https://www.googleapis.com"},
 	} {
 		configure("Calendar", changed.toolkit, changed.origin)
+		selected, err := ro.resolvePromptApps(ctx, 1, id, []string{original})
+		require.NoError(t, err)
+		require.Empty(t, selected, "a new service cannot inherit a previous selection")
 		label, err = ro.promptConnection(ctx, 1, id, account.ID)
 		require.NoError(t, err)
 		require.Empty(t, label)

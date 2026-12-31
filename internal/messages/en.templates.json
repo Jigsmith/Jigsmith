@@ -3003,14 +3003,6 @@
     "message": "Cancel",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button that cancels voice input."
   },
-  "templates.modify.connectionAttached": {
-    "message": "{app} is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub."
-  },
-  "templates.modify.connectionAttachedAccount": {
-    "message": "{app} ({account}) is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
-  },
   "templates.modify.conversation": {
     "message": "Conversation",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that opens the conversation panel."
@@ -3375,6 +3367,70 @@
     "message": "Total",
     "description": "Sum of amounts in the starter expense log."
   },
+  "templates.prompt.account": {
+    "message": "{app} · {account}",
+    "description": "A linked {app} and the name of the {account} that distinguishes it from other sign-ins."
+  },
+  "templates.prompt.actions": {
+    "message": "Prompt actions (/)",
+    "description": "Label of the plus button in the AI composer. Typing a slash opens the same menu."
+  },
+  "templates.prompt.actionsHeading": {
+    "message": "Prompt actions",
+    "description": "Heading above the commands available in the AI prompt."
+  },
+  "templates.prompt.available": {
+    "message": "Set up later",
+    "description": "Status of an app with no saved account in the AI connection picker."
+  },
+  "templates.prompt.choose": {
+    "message": "Add connections (@)",
+    "description": "Button for adding app context to an AI prompt. The @ sign is the keyboard shortcut."
+  },
+  "templates.prompt.chooseAction": {
+    "message": "Add connections",
+    "description": "Prompt command to choose apps to build with."
+  },
+  "templates.prompt.connections": {
+    "message": "Connections",
+    "description": "Label on the toolbar and heading of the app picker in an AI prompt."
+  },
+  "templates.prompt.linked": {
+    "message": "Linked here",
+    "description": "Status of a connection with access to the current artifact in the prompt picker."
+  },
+  "templates.prompt.mark": {
+    "message": "Mark the artifact",
+    "description": "Prompt command to open the artifact with the drawing pen turned on."
+  },
+  "templates.prompt.name": {
+    "message": "Name this artifact",
+    "description": "Prompt command for focusing the optional artifact title."
+  },
+  "templates.prompt.noResults": {
+    "message": "No matches",
+    "description": "Empty result when filtering prompt commands or connections."
+  },
+  "templates.prompt.optionalTitle": {
+    "message": "Title (optional)",
+    "description": "Accessible name for the optional title in the AI composer."
+  },
+  "templates.prompt.saved": {
+    "message": "Saved",
+    "description": "Status of an app with an account that still needs access review for the current artifact."
+  },
+  "templates.prompt.scope": {
+    "message": "AI sees the app name. You approve new access separately.",
+    "description": "Reminder in the connection picker explaining the effect of choosing an app for a prompt."
+  },
+  "templates.prompt.search": {
+    "message": "Find an app",
+    "description": "Search field in the AI composer’s connection picker."
+  },
+  "templates.prompt.title": {
+    "message": "Add a title",
+    "description": "Placeholder for the optional artifact name within the first prompt."
+  },
   "templates.new.agentCompact": {
     "message": "AI builder",
     "description": "Compact tab for building an artifact with AI."
@@ -3396,16 +3452,16 @@
     "description": "On the page for adding a tool. Error when the description is empty."
   },
   "templates.new.descriptionHelp": {
-    "message": "You can refine it with AI after the first build.",
-    "description": "Reassurance below the editable artifact description in the AI builder."
+    "message": "Press Enter to build or Shift and Enter for a new line. Type / for prompt actions.",
+    "description": "Instructions read with the first prompt in the AI builder. The slash is a keyboard shortcut."
   },
   "templates.new.descriptionLabel": {
-    "message": "What should it do?",
-    "description": "On the page for adding a tool. Label of the description field."
+    "message": "What should your artifact do?",
+    "description": "Question above the prompt for creating a new artifact."
   },
   "templates.new.descriptionPlaceholder": {
     "message": "It should grow a little garden as I finish tasks.",
-    "description": "Example answer to “What should it do?” shown when the AI builder’s description field is empty."
+    "description": "Example answer to the question about what a new artifact should do."
   },
   "templates.new.heading": {
     "message": "Add artifact",
@@ -3446,10 +3502,6 @@
   "templates.new.snapshotHelp": {
     "message": "Some files may still need network access.",
     "description": "On the page for adding a tool. Help under that checkbox."
-  },
-  "templates.new.start": {
-    "message": "Start building",
-    "description": "On the page for adding a tool. Button that starts building with the agent."
   },
   "templates.new.title": {
     "message": "Add artifact — Jigsmith",

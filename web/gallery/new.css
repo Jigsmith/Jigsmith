@@ -11,6 +11,50 @@ main{container-type:inline-size;padding:var(--page-top) var(--page-gutter);max-w
 
 .lede h2{font-size:var(--page-title-size);line-height:1.25;letter-spacing:-.01em}
 
+/* Make the first request the page. The title is a quiet, optional part of
+   the toolbar. Template cards and imports stay within reach below it. */
+#agent-panel { margin: clamp(24px, 10svh, 112px) auto 0; max-width: 760px; }
+#agent-panel h2 { margin-bottom: clamp(20px,4svh,36px); font-size: clamp(2rem,4.2vw,3.25rem); line-height: 1.15; text-align: center; text-wrap: balance; letter-spacing: -.035em; }
+#agent-panel .prompt-box { padding: 12px; border-radius: 30px; }
+#agent-description { min-height: 4.8em; max-height: min(16em, 35svh); font-size: max(1.125rem,var(--field-font-size)); line-height: 1.55; }
+@supports (field-sizing:content) { #agent-description { field-sizing: content; } }
+#agent-panel .prompt-tools { margin-top: 12px; }
+.prompt-title { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; gap: 6px; min-height: 44px; padding: 0 10px; color: var(--color-muted); border-radius: 12px; cursor: text; }
+.prompt-title .ph { font-size: 1.125rem; }
+.prompt-title input { width: 100%; min-width: 0; min-height: 44px; border: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--field-font-size); text-overflow: ellipsis; }
+.prompt-title:focus-within { background: var(--color-subtle); outline: 2px solid var(--color-ink); }
+#agent-title:focus-visible { outline: none; }
+#agent-panel .prompt-submit { padding: 10px 18px; font-size: .9375rem; }
+#agent-panel .starter-picker { margin-top: clamp(24px,5svh,44px); margin-bottom: 0; }
+#agent-panel .starter-picker h3 { margin-bottom: 20px; text-align: center; font-weight: 500; font-size: var(--text-secondary); }
+#agent-panel:not([hidden]) ~ .routes { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 16px; margin-top: clamp(22px,5svh,48px); }
+#agent-panel:not([hidden]) ~ .routes .route { display: inline-flex; flex-flow: row; gap: 6px; padding: 6px 10px; border-radius: var(--radius-pill); }
+#agent-panel:not([hidden]) ~ .routes .route-icon { display: flex; font-size: 1.125rem; }
+#agent-panel:not([hidden]) ~ .routes b { font-weight: 500; }
+#agent-panel:not([hidden]) ~ .routes .route-label-wide { display: inline; }
+#agent-panel:not([hidden]) ~ .routes :is([data-mode=agent],.route-note,.route-label-compact),
+#agent-panel:not([hidden]) ~ .route-description { display: none; }
+@container (width < 31rem) {
+  #agent-panel { margin-top: clamp(16px, 6svh, 60px); }
+  #agent-panel .prompt-box { padding: 8px; border-radius: 24px; }
+  #agent-description { font-size: max(1rem,var(--field-font-size)); min-height: 6em; }
+  #agent-panel .prompt-tools { gap: 0; }
+  #agent-panel .prompt-apps span { display: none; }
+  #agent-panel .prompt-submit { padding: 8px 12px; font-size: .875rem; }
+  #agent-panel .prompt-title { padding-inline: 6px; }
+  #agent-panel:not([hidden]) ~ .routes { column-gap: 4px; }
+  #agent-panel:not([hidden]) ~ .routes .route { padding: 6px; }
+}
+@container (width < 21rem) {
+  #agent-panel .prompt-tools { flex-wrap: wrap; margin-top: 0; }
+  #agent-panel .prompt-title { order: -1; flex-basis: 100%; padding-inline: 10px; }
+  #agent-panel .prompt-submit { flex-shrink: 1; overflow-wrap: anywhere; }
+}
+@container (width < 15rem) {
+  #agent-panel h2 { font-size: 1.5rem; overflow-wrap: anywhere; }
+  #agent-panel .prompt-submit { flex-basis: 100%; margin-top: 8px; }
+}
+
 /* The selected method sits on the same paper as the draft. */
 .routes{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px;margin:20px 0 0}
 .route{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;align-items:center;gap:4px 10px;padding:14px;min-width:0;min-height:44px;border:none;border-radius:var(--radius-lg) var(--radius-lg) 0 0;background:none;color:var(--color-ink-mid);font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
@@ -45,13 +89,6 @@ main{container-type:inline-size;padding:var(--page-top) var(--page-gutter);max-w
 .routes:has(.route:first-child.is-selected)~:is(.route-description,.ingest-panel){border-top-left-radius:0}
 .routes:has(.route:last-child.is-selected)~:is(.route-description,.ingest-panel){border-top-right-radius:0}
 .ingest-panel[hidden]{display:none}
-/* The brief's description is prose, not source: it opts out of the monospace
- * code box the ingest textarea rules below establish. An id beats those
- * selectors everywhere, the phone-height override included. */
-#agent-description{height:118px;min-height:5lh;font-family:inherit;font-size:var(--field-font-size);line-height:1.55}
-@supports (field-sizing:content){
-  #agent-description{height:auto;min-height:max(118px,5lh);max-height:18lh;field-sizing:content}
-}
 .ingest-field{margin-bottom:var(--space-6)}
 #template-summary{color:var(--color-ink-mid);line-height:1.5}
 .ingest-field[hidden]{display:none}
@@ -137,7 +174,7 @@ a.btn{text-decoration:none}
 }
 
 .snapshot-row small{display:block;margin-top:4px}
-#agent-description-help{margin-top:var(--space-3);line-height:1.5}
+
 
 .field-error{margin-top:8px;color:var(--color-danger);font-size:var(--text-secondary);line-height:1.5}
 .field-error[hidden]{display:none}

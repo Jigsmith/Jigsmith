@@ -285,6 +285,8 @@ function buildModifyRequest(draft) {
   const images = buildImages(carried);
   const body = { message, images, snippets };
   if (draft.connectionId) body.connection_id = draft.connectionId;
+  if (draft.connectionRefs?.length) body.connection_refs = draft.connectionRefs;
+  if (draft.build) body.build = true;
   return {
     ok: true,
     draft,
@@ -1799,7 +1801,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
-    const attached = entry.draft.connectionId || entry.draft.marks?.length;
+    const attached = entry.draft.connectionId || entry.draft.connectionRefs?.length || entry.draft.marks?.length || entry.draft.build;
     if (observing && !reclaimReloaded()) {
       if (pendingQuestions.size && !attached) {
         return answerQuestion(entry);

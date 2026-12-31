@@ -231,7 +231,9 @@ func TestTranscriptUserTextOmitsTheSessionsNotices(t *testing.T) {
 	// The notice kept before this revision, which old conversations still carry.
 	const earlierNotice = "(The user selected 1 element in the artifact preview — read it with get_selection.)"
 	cases := map[string]string{
-		WithConnectionNotice("My day", "Google Calendar"):                                                       "My day",
+		WithAppNotice(WithConnectionNotice(WithBuildNotice("My week"), "Tasks"), "Calendar (work)") + "\n\n" + selectionNotice(2) + "\n\n" + resumedNotice: "My week",
+		WithBuildNotice("Just a timer"):                   "Just a timer",
+		WithConnectionNotice("My day", "Google Calendar"): "My day",
 		WithConnectionNotice("My day", "Example (work)") + "\n\n" + selectionNotice(1) + "\n\n" + resumedNotice: "My day",
 		"Make it blue\n\n" + interruptedNotice + "\n\n" + resumedNotice:                                         "Make it blue",
 		"Make it blue":                                                   "Make it blue",

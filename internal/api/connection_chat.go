@@ -2,89 +2,156 @@ package api
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/momja/Jigsmith/internal/store"
 )
 
-type connectionChatStart struct {
+// A prompt can name an app before there is an artifact to link it to.
+// Only an approved link has a connection ID. A reference to a service is
+// an intention to use it, never an account selection or permission.
+type promptApp struct {
+	Ref         string
 	ID          string
 	App         string
 	Account     string
 	Icon        string
 	ShowAccount bool
+	Saved       bool
 }
 
-func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactID, connectionID string) (string, error) {
-	a, err := ro.cfg.Store.GetArtifact(ctx, ownerID, artifactID)
-	if err != nil || a == nil {
-		return "", err
-	}
-	link, err := ro.verifiedConnection(ctx, a, connectionID)
-	if err != nil || link == nil {
-		return "", err
-	}
-	return link.App, nil
-}
+func (app promptApp) Linked() bool { return app.ID != "" }
 
-// Account labels are for the user choosing between sign-ins. Keep that
-// lookup and the account name out of the service notice sent to the model.
-func (ro *Router) connectionChat(ctx context.Context, a *store.Artifact, id string) (*connectionChatStart, error) {
-	start, err := ro.verifiedConnection(ctx, a, id)
-	if err != nil || start == nil {
-		return start, err
-	}
-	accounts, err := ro.cfg.Connections.List(ctx, a.OwnerID)
-	if err != nil {
-		return nil, err
-	}
-	cards := connectionCards(accounts)
-	for _, selected := range cards {
-		if selected.ID != id {
-			continue
+type promptApps []promptApp
+
+func (apps promptApps) linked(id string) *promptApp {
+	for i := range apps {
+		if id != "" && apps[i].ID == id {
+			return &apps[i]
 		}
-		start.Account = selected.Label
-		for _, other := range cards {
-			if other.ID != id && other.Provider == selected.Provider && other.Kind == selected.Kind {
-				start.ShowAccount = start.Account != start.App
-				break
-			}
-		}
-		return start, nil
 	}
-	return nil, nil
+	return nil
 }
 
-// A URL can point to a link, never supply words for the composer. Recheck the
-// owner's grant and service destinations in case they changed since review.
-// Account labels and agent-supplied reasons are display data, not instructions.
-func (ro *Router) verifiedConnection(ctx context.Context, a *store.Artifact, id string) (*connectionChatStart, error) {
+// The picker and the send gate use the same directory. A linked reference
+// cannot turn into an unlinked suggestion after a revocation. Named apps
+// appear once, even when several accounts are saved. The person chooses
+// which account to use in the normal access review.
+func (ro *Router) promptApps(ctx context.Context, ownerID int64, a *store.Artifact) (promptApps, error) {
 	service := ro.cfg.Connections
-	if id == "" || service == nil || !ro.cfg.Relay.Enabled {
+	if service == nil || !ro.cfg.Relay.Enabled || (a != nil && a.OwnerID != ownerID) {
 		return nil, nil
 	}
-	grants, err := service.Grants(ctx, a.OwnerID, a.ID)
+	var artifactID string
+	if a != nil {
+		artifactID = a.ID
+	}
+	accounts, linkedAccounts, err := service.PromptAccounts(ctx, ownerID, artifactID)
 	if err != nil {
 		return nil, err
 	}
-	for _, grant := range grants {
-		c := grant.Connection
-		if c.ID != id {
+	directory := ro.connectionDirectory()
+	accountCount := make(map[string]int)
+	for _, c := range accounts {
+		accountCount[connectionSetupID(c.Kind, c.Provider)]++
+	}
+	linked := make(map[string]bool)
+	saved := make(map[string]bool)
+	custom := make(map[string]bool)
+	var apps promptApps
+	for _, card := range connectionCards(accounts) {
+		c := card.Connection
+		card.App = directory.forAccount(c)
+		name := card.App.Name
+		if c.Kind == "native" {
+			name = connectionHost(c.Origins)
+		}
+		if name == "" || c.Status != "active" || (c.Kind != "native" && card.App.ID == "") {
 			continue
 		}
-		card := connectionCard{Connection: c, Linked: true,
-			App:            ro.connectionDirectory().forAccount(c),
-			MissingOrigins: missingConnectionOrigins(c, a)}
-		if !card.CanChat() {
+		card.Linked = linkedAccounts[c.ID]
+		if card.Linked {
+			card.MissingOrigins = missingConnectionOrigins(c, a)
+		}
+		if card.CanChat() {
+			if c.Kind == "native" {
+				linked["saved:"+name] = true
+			} else {
+				linked[card.App.ID] = true
+			}
+			multiple := accountCount[connectionSetupID(c.Kind, c.Provider)] > 1
+			apps = append(apps, promptApp{Ref: "linked:" + c.ID, ID: c.ID, App: name, Icon: card.App.Icon,
+				Account: card.Label, ShowAccount: multiple && card.Label != name})
+		} else if c.Kind == "native" {
+			// Custom services have no provider name. Only their verified host
+			// identifies them, never the label, path or credential.
+			custom[name] = true
+		} else {
+			saved[card.App.ID] = true
+		}
+	}
+	for name := range custom {
+		ref := "saved:" + name
+		if !linked[ref] {
+			apps = append(apps, promptApp{Ref: ref, App: name, Saved: true})
+		}
+	}
+	for _, p := range directory.providers {
+		key := connectionSetupID(p.kind, p.ID)
+		if !p.Enabled || p.kind == "native" || linked[key] {
+			continue
+		}
+		// As in access review, a provider ID can be repointed between
+		// selection and sending. Bind the choice to the service itself.
+		if identity := service.RequestFingerprint(p.ID); identity != "" {
+			apps = append(apps, promptApp{Ref: "app:" + identity, App: p.Name, Icon: p.icon, Saved: saved[key]})
+		}
+	}
+	slices.SortFunc(apps, func(a, b promptApp) int {
+		if a.Linked() != b.Linked() {
+			if a.Linked() {
+				return -1
+			}
+			return 1
+		}
+		if a.Saved != b.Saved {
+			if a.Saved {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.App), strings.ToLower(b.App))
+	})
+	return apps, nil
+}
+
+// Resolve again for the session's own artifact at submission. Never take a
+// service name, account label or claim of access from a draft or a URL.
+func (ro *Router) resolvePromptApps(ctx context.Context, ownerID int64, artifactID string, refs []string) (promptApps, error) {
+	a, err := ro.cfg.Store.GetArtifact(ctx, ownerID, artifactID)
+	if err != nil || a == nil {
+		return nil, err
+	}
+	apps, err := ro.promptApps(ctx, ownerID, a)
+	if err != nil {
+		return nil, err
+	}
+	if len(refs) > len(apps) {
+		return nil, nil
+	}
+	available := make(map[string]promptApp, len(apps))
+	for _, app := range apps {
+		available[app.Ref] = app
+	}
+	var selected promptApps
+	for _, ref := range refs {
+		app, ok := available[ref]
+		if !ok {
 			return nil, nil
 		}
-		start := &connectionChatStart{ID: id, App: card.App.Name, Account: c.Name, Icon: card.App.Icon}
-		if c.Kind == "native" {
-			start.App = connectionHost(c.Origins)
-			if start.App == "" {
-				return nil, nil
-			}
-		}
-		return start, nil
+		selected = append(selected, app)
+		delete(available, ref)
 	}
-	return nil, nil
+	return selected, nil
 }

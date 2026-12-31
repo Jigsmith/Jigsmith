@@ -21,8 +21,12 @@ for (const [key, title] of [['checklist', 'Checklist'], ['timer', 'Focus timer']
     await expect(tool.getByRole('heading', { name, exact: true })).toBeVisible();
     if (key === 'timer') {
       await expect(tool.getByRole('timer')).toHaveText('25:00');
+      await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'));
       await tool.getByRole('button', { name: 'Start' }).click();
-      await expect(tool.getByRole('timer')).toHaveText(/^24:\d{2}$/);
+      await page.clock.setFixedTime(new Date('2026-01-01T12:00:01Z'));
+      await expect(tool.getByRole('timer')).toHaveText('24:59');
+      await page.clock.setFixedTime(new Date('2026-01-01T12:15:55Z'));
+      await expect(tool.getByRole('timer')).toHaveText('09:05');
       await tool.getByRole('button', { name: 'Pause' }).click();
       await tool.getByRole('button', { name: 'Reset' }).click();
       await expect(tool.getByRole('timer')).toHaveText('25:00');

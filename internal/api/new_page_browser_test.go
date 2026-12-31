@@ -48,13 +48,25 @@ func TestNewPageChooserBrowser(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/new")))
 				for _, mode := range []string{"agent", "paste", "url"} {
-					require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.route[data-mode="`+mode+`"]`))))
+					if mode != "agent" {
+						require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.route[data-mode="`+mode+`"]`))))
+					}
 					fits, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
 						const routes = [...document.querySelectorAll('.route')];
 						const selected = document.querySelector('.route[aria-pressed="true"]');
 						if (document.querySelectorAll('.route[aria-pressed="true"]').length !== 1) return false;
 						if (document.documentElement.scrollWidth > innerWidth) return false;
-						if (!routes.every(el => {const r = el.getBoundingClientRect(); return r.width >= 44 && r.height >= 44})) return false;
+						const hit = el => { const r = el.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; };
+						if (selected.dataset.mode === 'agent') {
+							const box = document.querySelector('#agent-panel .prompt-box');
+							const starters = document.querySelector('.starter-picker');
+							return !selected.getClientRects().length && routes.slice(1).every(hit) &&
+								[...box.querySelectorAll('button,input,textarea')].every(hit) &&
+								box.getBoundingClientRect().bottom < starters.getBoundingClientRect().top &&
+								starters.getBoundingClientRect().bottom < document.querySelector('.routes').getBoundingClientRect().top &&
+								document.querySelector('.routes').getBoundingClientRect().bottom < innerHeight;
+						}
+						if (!routes.every(hit)) return false;
 						const note = document.querySelector('#route-description');
 						if (innerWidth > 640) return !note.getClientRects().length && routes.every(el => el.querySelector('.route-note').getClientRects().length);
 						const panel = document.querySelector('.ingest-panel:not([hidden])');
@@ -93,9 +105,9 @@ func TestNewPageChooserBrowser(t *testing.T) {
 				for _, mode := range []string{"agent", "paste", "url"} {
 					require.NoError(t, chromedp.Do(ctx,
 						chromedp.Click(chromedp.CSS(`.route[data-mode="`+mode+`"]`)),
-						chromedp.Evaluate[chromedp.Void](`window.scrollTo(0, document.documentElement.scrollHeight)`)))
+						chromedp.Evaluate[chromedp.Void](`document.querySelector('#agent-panel:not([hidden]) button[type=submit],.ingest-panel:not([hidden]) .ingest-foot button').scrollIntoView({block:'center'})`)))
 					fits, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
-						const action = document.querySelector('.ingest-panel:not([hidden]) .ingest-foot button').getBoundingClientRect();
+						const action = document.querySelector('#agent-panel:not([hidden]) button[type=submit],.ingest-panel:not([hidden]) .ingest-foot button').getBoundingClientRect();
 						return document.documentElement.scrollWidth <= innerWidth && action.top >= 0 && action.bottom <= innerHeight - 34 &&
 							[...document.querySelectorAll('.route')].every(el => el.scrollWidth <= el.clientWidth);
 					})()`))
@@ -176,7 +188,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 				document.querySelector('#agent-description-error').textContent === 'Describe what the artifact should do.' &&
 				document.querySelector('#agent-status').textContent === ''`)
 			run(chromedp.SendKeys(chromedp.CSS(`#agent-title`), "Session timer"), chromedp.SendKeys(chromedp.CSS(`#agent-description`), "Keep my session time"),
-				chromedp.Focus(chromedp.CSS(`[data-mode="agent"]`)), chromedp.KeyEvent(kb.Tab))
+				chromedp.Focus(chromedp.CSS(`[data-starter="expenses"]`)), chromedp.KeyEvent(kb.Tab))
 			check(`document.activeElement.dataset.mode === 'paste' && document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`)
 			run(chromedp.KeyEvent(kb.Enter), chromedp.WaitVisible(chromedp.CSS(`.cm-editor`)))
 			check(`document.activeElement.dataset.mode === 'paste' && document.querySelector('#snapshot-row').hidden && document.querySelector('#url-field').hidden`)
@@ -313,7 +325,7 @@ func TestArtifactStartersBrowser(t *testing.T) {
 			b.capture("timer", width)
 			if width == 320 {
 				b.eval(`document.documentElement.style.fontSize = '200%'`)
-				b.check(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.route b')].every(label => label.getBoundingClientRect().height <= parseFloat(getComputedStyle(label).lineHeight) + 1)`)
+				b.check(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.route b,.prompt-submit')].every(label => label.scrollWidth <= label.clientWidth)`)
 				b.eval(`document.documentElement.style.fontSize = ''`)
 			}
 			b.eval(`window.titleField = document.querySelector('#agent-title'); window.brief = document.querySelector('#agent-description')`)

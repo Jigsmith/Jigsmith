@@ -52,8 +52,8 @@ function agentPanel() {
   const panel = element("agent-panel", "form");
   panel.querySelectorAll = selector => {
     const found = [];
-    if (selector.includes(".ingest-field input")) found.push(title, description);
-    if (selector.includes(".ingest-foot button")) found.push(submit);
+    if (selector === "input, textarea") found.push(title, description);
+    if (selector === "button") found.push(submit);
     return found;
   };
   title.value = TITLE;

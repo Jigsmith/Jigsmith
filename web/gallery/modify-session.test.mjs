@@ -489,6 +489,19 @@ test('an attached connection travels beside the words and cannot send a blank re
   h.dispose();
 });
 
+test('an initial prompt sends the selected apps separately from the words', async () => {
+  const h = await harness();
+  const apps = ['app:calendar', 'app:issues'];
+  const result = await h.session.submit({ ...draft('Plan my week'), build: true, connectionRefs: apps });
+  assert.equal(result.kind, 'accepted');
+  const [body] = h.api.promptBodies();
+  assert.deepEqual(body.connection_refs, apps);
+  assert.equal(body.build, true);
+  assert.equal(body.message, 'Plan my week');
+  assert.equal(body.connection_id, undefined);
+  h.dispose();
+});
+
 test('the prompt is the words and the bounded snippets, never an instruction of this page’s own', async () => {
   const h = await harness();
   const mark = {
@@ -2320,6 +2333,9 @@ test('a watched echo shows the person’s words without the notes the model was 
   const earlierNotice = '(The user selected 2 elements in the artifact preview — read them with get_selection.)';
   const trimmed = '(Some marked context was trimmed to fit this request.)';
   const attached = '(The user attached the linked service "Google Calendar" to this message.)';
+  const requested = '(The user wants to use "Linear". Check list_connections for current access and request setup if needed. This selection grants no access.)';
+  const build = '(This is the first build. Use get_artifact to check the chosen title, then replace the placeholder page with the requested artifact.)';
+  assert.equal(withoutHostNotes(['Plan my week', build, requested, attached, notice, resume].join('\n\n')), 'Plan my week');
   assert.equal(withoutHostNotes('My day\n\n' + attached + '\n\n' + notice + '\n\n' + resume), 'My day');
 
   assert.equal(withoutHostNotes('Make it blue\n\n' + resume), 'Make it blue');

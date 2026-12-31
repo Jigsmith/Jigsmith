@@ -102,6 +102,17 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     marks,
     setPen: enabled => shell.setPen(enabled),
+    onCommand(command) {
+      if (command === 'history') {
+        shell.openConversation();
+        history?.showList();
+      } else if (command === 'mark') {
+        shell.closeConversation();
+        const pen = root.querySelector('#modify-pen-toggle');
+        if (pen.getAttribute('aria-pressed') !== 'true') pen.click();
+        pen.focus();
+      }
+    },
     submit: draft => {
       // Nothing is sent on a page with no agent behind it (Exh-xj41).
       const refused = noAgentRefusal(root);

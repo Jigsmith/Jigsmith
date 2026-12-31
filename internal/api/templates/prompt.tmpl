@@ -1,0 +1,50 @@
+{{/* A prompt stays a native textarea. These controls work with touch as
+     well as / and @. Each page has one picker and one set of attachments,
+     even as Modify moves the draft between the artifact and conversation. */}}
+{{define "promptActions"}}<button type="button" class="prompt-tool prompt-actions" data-prompt-open="commands" aria-label="{{msg "templates.prompt.actions"}}" title="{{msg "templates.prompt.actions"}}" aria-haspopup="listbox" aria-controls="prompt-options" aria-expanded="false"><i class="ph ph-plus" aria-hidden="true"></i></button>{{end}}
+
+{{define "promptTools"}}
+  {{template "promptActions"}}
+  {{if .}}<button type="button" class="prompt-tool prompt-apps" data-prompt-open="apps" aria-label="{{msg "templates.prompt.choose"}}" title="{{msg "templates.prompt.choose"}}" aria-haspopup="listbox" aria-controls="prompt-options" aria-expanded="false"><i class="ph ph-at" aria-hidden="true"></i><span>{{msg "templates.prompt.connections"}}</span></button>{{end}}
+{{end}}
+
+{{define "promptTags"}}<div id="prompt-tags" class="prompt-tags" hidden>
+  {{with .}}
+  <button id="modify-connection" class="prompt-chip" type="button" data-connection-id="{{.ID}}" data-app-ref="{{.Ref}}"
+          aria-label="{{if .ShowAccount}}{{msg "templates.modify.removeConnectionShown" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}" title="{{if ne .App .Account}}{{msg "templates.modify.removeConnectionAccount" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}">
+    <span class="prompt-chip-face">
+      {{template "connectionIcon" .Icon}}
+      <span class="prompt-chip-label">{{.App}}</span>{{if .ShowAccount}}<span class="modify-connection-account"> · {{.Account}}</span>{{end}}
+      <i class="ph ph-x" aria-hidden="true"></i>
+    </span>
+  </button>
+  {{end}}
+</div>{{end}}
+
+{{define "promptMenu"}}
+<span id="prompt-context" class="sr-only"></span>
+<span id="prompt-announcement" class="sr-only" role="status"></span>
+<template id="prompt-chip"><button class="prompt-chip" type="button"><span class="prompt-chip-face"><span class="prompt-chip-label"></span><i class="ph ph-x" aria-hidden="true"></i></span></button></template>
+<div id="prompt-menu" class="prompt-menu" popover="manual" hidden>
+  <div class="prompt-menu-heading">
+    <b id="prompt-heading">
+      <span data-prompt-heading="commands">{{msg "templates.prompt.actionsHeading"}}</span>
+      <span data-prompt-heading="apps">{{msg "templates.prompt.connections"}}</span>
+    </b>
+    <button type="button" data-prompt-close aria-label="{{msg "templates.common.close"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+  </div>
+  <input type="search" class="field" id="prompt-search" placeholder="{{msg "templates.prompt.search"}}" aria-label="{{msg "templates.prompt.search"}}" autocomplete="off" hidden>
+  <div id="prompt-options" role="listbox" tabindex="-1" aria-labelledby="prompt-heading">
+    {{if .}}<button type="button" role="option" tabindex="-1" data-command="connect"><i class="ph ph-at" aria-hidden="true"></i><span>{{msg "templates.prompt.chooseAction"}}</span><kbd></kbd></button>{{end}}
+    {{range .}}
+    <button type="button" role="option" tabindex="-1" data-app-ref="{{.Ref}}" data-app-name="{{.App}}" data-app-label="{{if .ShowAccount}}{{msg "templates.prompt.account" "app" .App "account" .Account}}{{else}}{{.App}}{{end}}">
+      {{template "connectionIcon" .Icon}}
+      <span>{{.App}}{{if .ShowAccount}}<small>{{.Account}}</small>{{end}}</span>
+      <small>{{if .Linked}}{{msg "templates.prompt.linked"}}{{else if .Saved}}{{msg "templates.prompt.saved"}}{{else}}{{msg "templates.prompt.available"}}{{end}}</small>
+    </button>
+    {{end}}
+  </div>
+  <p id="prompt-empty" role="status" hidden>{{msg "templates.prompt.noResults"}}</p>
+  <p id="prompt-scope" hidden>{{msg "templates.prompt.scope"}}</p>
+</div>
+{{end}}

@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/starters.css"}}">
+{{if not .AgentUnavailable}}<link rel="stylesheet" href="{{asset "gallery/prompt-box.css"}}">{{end}}
 <link rel="stylesheet" href="{{asset "gallery/new.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
@@ -24,9 +25,35 @@
 <body>
 {{template "appHeader" .Header}}
 <main>
-<div class="lede">
-  <h2 class="font-headline">{{msg "templates.new.heading"}}</h2>
-</div>
+{{if not .AgentUnavailable}}
+<form id="agent-panel" autocomplete="off" novalidate>
+  <h2 class="font-headline"><label for="agent-description">{{msg "templates.new.descriptionLabel"}}</label></h2>
+  <div class="prompt-box">
+    {{template "promptTags"}}
+    <textarea id="agent-description" name="description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
+    <div class="prompt-tools">
+      {{template "promptTools" .PromptApps}}
+      <label class="prompt-title"><i class="ph ph-pencil-simple" aria-hidden="true"></i>
+        <input type="text" id="agent-title" name="title" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
+      </label>
+      <button class="btn prompt-submit" type="submit"><span>{{msg "templates.new.agentWide"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <p class="sr-only" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
+  <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
+  <div id="agent-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  {{template "starterPicker" .}}
+</form>
+<template id="prompt-commands">
+  <button type="button" role="option" tabindex="-1" data-command="title"><i class="ph ph-pencil-simple" aria-hidden="true"></i><span>{{msg "templates.prompt.name"}}</span><kbd></kbd></button>
+  {{range .Starters}}
+  <button type="button" role="option" tabindex="-1" data-command="{{.Key}}"><i class="ph {{if eq .Key "checklist"}}ph-check-square{{else if eq .Key "timer"}}ph-timer{{else}}ph-chart-bar{{end}}" aria-hidden="true"></i><span>{{.Title}}</span><kbd></kbd></button>
+  {{end}}
+</template>
+{{template "promptMenu" .PromptApps}}
+{{else}}
+<div class="lede"><h2 class="font-headline">{{msg "templates.new.heading"}}</h2></div>
+{{end}}
 
 <div class="routes" role="group" aria-label="{{msg "templates.new.creationMethod"}}">
   {{if .AgentUnavailable}}
@@ -56,32 +83,6 @@
 {{/* Phones show only the selected method’s explanation. */}}
 <p class="route-description" id="route-description" aria-live="polite">{{if .AgentUnavailable}}{{msg "templates.starters.offline"}}{{else}}{{msg "templates.new.agentNote"}}{{end}}</p>
 
-{{if not .AgentUnavailable}}
-<form class="card ingest-panel" id="agent-panel" novalidate>
-  {{template "starterPicker" .}}
-  <div class="ingest-field">
-    <label class="ingest-label" for="agent-description">{{msg "templates.new.descriptionLabel"}}</label>
-    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
-    <p class="text-sm muted" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
-    <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
-  </div>
-
-  <div class="ingest-field">
-    <label class="ingest-label" for="agent-title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
-    <input class="field" type="text" id="agent-title" name="title">
-  </div>
-  {{/* Create, then hand off: the artifact exists before anything is built, so
-       a refusal or a failed first turn lands on a page that can show it. */}}
-  <div id="agent-status" role="status" aria-live="polite" aria-atomic="true"></div>
-
-  <div class="ingest-foot">
-    <span class="spacer"></span>
-    <a class="btn btn-sec" href="/">{{msg "templates.common.cancel"}}</a>
-    <button class="btn" type="submit"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.new.start"}}</button>
-  </div>
-</form>
-
-{{end}}
 <form class="card ingest-panel" id="ingest-panel" novalidate{{if not .AgentUnavailable}} hidden{{end}}>
   {{if .AgentUnavailable}}
   <div id="template-fields">

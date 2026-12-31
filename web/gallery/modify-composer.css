@@ -23,7 +23,7 @@
 	gap: 2px;
 	flex: 1 1 auto;
 	min-width: 0;
-	padding: 2px 2px 2px 10px;
+	padding: 2px;
 	border: 1px solid var(--color-field-border);
 	border-radius: 24px;
 	background: var(--color-field);
@@ -45,90 +45,20 @@
 	min-width: 0;
 }
 
-/* The same field follows the draft into the conversation. With little room,
- * the words wrap below the attachment and keep the full width for typing. */
-.modify-prompt { display: contents; }
-
-.modify-prompt:has(#modify-connection:not([hidden])) {
-	display: flex;
-	flex: 1 1 0;
-	min-width: 0;
-	flex-wrap: wrap;
-	align-items: flex-start;
+/* Keep a full line for writing under attached apps. */
+.modify-prompt {
+  display: grid;
+  grid-template-columns: var(--modify-hit) minmax(0, 1fr);
+  grid-template-areas: "tags tags" "add request";
+  align-items: end;
+  flex: 1 1 0;
+  min-width: 0;
 }
-
-#modify-connection {
-	display: inline-flex;
-	align-items: center;
-	max-width: 100%;
-	min-height: var(--modify-hit);
-	padding: 0;
-	border: 0;
-	border-radius: var(--radius-lg);
-	background: transparent;
-	color: var(--color-ink);
-	font: inherit;
-	cursor: pointer;
+.modify-prompt .prompt-tags {
+  grid-area: tags;
+  margin-inline: 8px;
 }
-
-#modify-connection[hidden] { display: none; }
-#modify-connection:disabled { cursor: wait; }
-#modify-connection:disabled .ph-x { visibility: hidden; }
-
-.modify-connection-pill {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-1);
-	min-width: 0;
-	padding: var(--space-2) var(--space-3);
-	border-radius: var(--radius-pill);
-	background: color-mix(in srgb, var(--color-ink) 9%, var(--color-field));
-	font-size: var(--text-label);
-	line-height: 1.25;
-	font-weight: 600;
-}
-
-#modify-connection:enabled:is(:hover, :focus-visible) .modify-connection-pill {
-	background: color-mix(in srgb, var(--color-ink) 16%, var(--color-field));
-}
-
-.modify-connection-pill .connection-icon { font-size: 1rem; }
-.modify-connection-pill .ph-x { font-size: .875rem; color: var(--color-muted); }
-#modify-connection-name { display: flex; min-width: 0; }
-.modify-connection-app, .modify-connection-account { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
-/* Preserve the account distinction even on the narrowest phone. */
-.modify-connection-account { flex-shrink: 0; max-width: 60%; }
-
-#modify-connection:not([hidden]) + textarea {
-	/* Let a short prompt sit beside the app. Longer drafts take a full
-	 * line below it, with the native caret and scrolling intact. */
-	flex: 1 1 max-content;
-	field-sizing: content;
-	width: auto;
-	min-width: min(100%, 6.25em);
-	max-width: 100%;
-	padding-block: calc((var(--modify-hit) - 1.4em) / 2);
-	padding-inline: var(--space-3) var(--space-1);
-	border: 0;
-	background: transparent;
-}
-
-#modify-reply .modify-prompt:has(#modify-connection:not([hidden])) {
-	padding-inline: var(--space-3);
-	border: 1px solid var(--color-field-border);
-	border-radius: var(--radius-md);
-	background: var(--color-field);
-}
-
-#modify-mode .modify-prompt:has(#modify-connection:not([hidden])) textarea:focus-visible {
-	outline: none;
-	box-shadow: none;
-}
-
-#modify-reply .modify-prompt:has(#modify-connection:not([hidden]) + textarea:focus-visible) {
-	outline: 2px solid var(--brand-blue);
-	outline-offset: 1px;
-}
+.modify-prompt .prompt-actions { grid-area: add; }
 
 .modify-field-actions {
 	display: flex;
@@ -138,6 +68,7 @@
 }
 
 #modify-request {
+	grid-area: request;
 	flex: 1 1 auto;
 	min-width: 0;
 	width: auto;
@@ -167,7 +98,7 @@
 /* The way back to the pen's help, until the draft holds anything: by then the
  * person knows what to do, and the room is theirs. */
 .modify-field-row .help-tip-btn { display: none; }
-#modify-mode[data-pen="on"] #modify-pill:has(#modify-notes[hidden]):has(#modify-request:placeholder-shown):not(:has(#modify-connection:not([hidden]))) .help-tip-btn {
+#modify-mode[data-pen="on"] #modify-pill:has(#modify-notes[hidden]):has(#modify-request:placeholder-shown):not(:has(.prompt-tags:not([hidden]))) .help-tip-btn {
 	display: inline-grid;
 }
 
@@ -204,7 +135,7 @@
 }
 
 /* Send is the loudest thing in the pill when it can send, and quiet when it
- * cannot: an accent-filled plane that goes plain is the whole state, with no
+ * cannot: an accent-filled arrow that goes plain is the whole state, with no
  * word to read. While the agent works, the press queues instead, and the small
  * dot says so — the accessible name and tooltip carry the words. */
 #modify-send {
@@ -271,31 +202,19 @@
 		padding: 2px 4px 0;
 	}
 
-	#modify-request {
+	.modify-field-row .modify-prompt {
 		grid-area: text;
-		padding: 10px 14px;
+		padding-inline-end: 12px;
 		border: 1px solid var(--color-field-border);
 		border-radius: 16px;
 		background: var(--color-field);
 	}
-
-	#modify-request:focus-visible {
+	.modify-field-row .modify-prompt:focus-within {
 		border-color: var(--brand-blue);
 		box-shadow: 0 0 0 1px var(--brand-blue);
 	}
-
-	.modify-field-row .modify-prompt:has(#modify-connection:not([hidden])) {
-		grid-area: text;
-		padding-inline: var(--space-3);
-		border: 1px solid var(--color-field-border);
-		border-radius: 16px;
-		background: var(--color-field);
-	}
-
-	.modify-field-row .modify-prompt:has(#modify-connection:not([hidden]) + textarea:focus-visible) {
-		border-color: var(--brand-blue);
-		box-shadow: 0 0 0 1px var(--brand-blue);
-	}
+	#modify-request { width: 100%; padding-block: 10px; }
+	#modify-mode[data-pen=on] #modify-pill:has(#modify-notes[hidden]) #modify-request:placeholder-shown { padding-right: 32px; }
 
 	/* The row of controls is full, so it takes the empty end of the field. */
 	.modify-field-row .help-tip-btn {

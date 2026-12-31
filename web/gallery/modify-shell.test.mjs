@@ -115,7 +115,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       setProperty(key, value) { this.values[key] = value; },
       removeProperty(key) { delete this.values[key]; }
     },
-    querySelector: (selector) => page.byId(selector.slice(1)),
+    querySelector: (selector) => selector.startsWith('#prompt-') ? null : page.byId(selector.slice(1)),
     querySelectorAll: (selector) => selector === '[data-modify-enter]'
       ? [page.byId('modify-enter'), page.byId('modify-enter-menu')]
       : []
@@ -175,7 +175,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   harness.window.location.pathname = '/artifacts/abc123';
   // A recording document: the shell dispatches the bar lock on it and listens
   // for keys and visibility there.
-  harness.document.getElementById = page.byId;
+  harness.document.getElementById = id => id === 'modify-connection' ? null : page.byId(id);
   harness.document.addEventListener = (type, fn) => { (documentListeners[type] ||= []).push(fn); };
   harness.document.removeEventListener = (type, fn) => { documentListeners[type] = (documentListeners[type] || []).filter((other) => other !== fn); };
   harness.document.dispatchEvent = async (event) => {
@@ -1163,7 +1163,7 @@ test('an automatically sent build brief clears from the open conversation reply'
   storeBuildBrief({ artifactId: 'abc123', title: 'Session timer', description: 'A timer for work and breaks.' });
   assert.equal(await startModifyBuild({ root: page.root, artifactId: 'abc123', shell, composer }), true);
 
-  assert.deepEqual(sent, ['Build this artifact, replacing the placeholder page.\n\nTitle: Session timer\n\nA timer for work and breaks.']);
+  assert.deepEqual(sent, ['A timer for work and breaks.']);
   assert.equal(replyDuringAdmission, sent[0], 'the reply holds the brief while admission is pending');
   assert.equal(request.value, '');
   assert.equal(reply.value, '', 'the conversation reply clears with the canonical draft');

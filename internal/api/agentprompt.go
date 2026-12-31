@@ -26,6 +26,9 @@ func (req agentPromptRequest) validate(loc messages.Locale) ([]agent.ImageConten
 	if strings.TrimSpace(req.Message) == "" {
 		return nil, errors.New(messages.Text(loc, "server.api.agentprompt.messageRequired"))
 	}
+	if req.ConnectionID != "" && len(req.ConnectionRefs) > 0 {
+		return nil, errors.New(messages.Text(loc, "server.api.agentprompt.connectionUnavailable"))
+	}
 	if !agent.ValidTimeZone(req.TimeZone) {
 		return nil, errors.New(messages.Text(loc, "server.api.agentprompt.invalidTimeZone"))
 	}

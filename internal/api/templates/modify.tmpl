@@ -58,13 +58,14 @@
     <div id="modify-notes" class="modify-notes"></div>
     <div class="modify-field-row">
       <div class="modify-prompt">
-        <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
+        {{template "promptActions"}}
+        <textarea id="modify-request" aria-describedby="prompt-context" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
       </div>
       {{/* Offered while the pen is on and the draft is empty; the stylesheet decides. */}}
       {{template "helpTipButton" (helpTipButton "modify-pen-help" (msg "templates.modify.penAbout"))}}
       <div class="modify-field-actions">
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="{{msg "templates.modify.sayChange"}}" title="{{msg "templates.modify.sayChange"}}" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
-        <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="{{msg "templates.modify.send"}}" title="{{msg "templates.modify.send"}}" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
+        <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="{{msg "templates.modify.send"}}" title="{{msg "templates.modify.send"}}" disabled><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
       </div>
     </div>
     {{/* A mark is a token: its number, in the same red circle the ink uses, and
@@ -229,25 +230,14 @@
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
-      <div class="modify-prompt">
-        {{with .ModifyConnection}}
-        {{/* A single removable attachment follows the draft between both fields. */}}
-        <button id="modify-connection" type="button" data-connection-id="{{.ID}}"
-                aria-label="{{if .ShowAccount}}{{msg "templates.modify.removeConnectionShown" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}" title="{{if ne .App .Account}}{{msg "templates.modify.removeConnectionAccount" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.removeConnection" "app" .App}}{{end}}">
-          <span class="modify-connection-pill">
-            {{template "connectionIcon" .Icon}}
-            <span id="modify-connection-name">
-              {{/* The visible name is hidden from the description, which reads one whole sentence. */}}
-              <span class="modify-connection-app" aria-hidden="true">{{.App}}</span>{{if .ShowAccount}}<span class="modify-connection-account" aria-hidden="true"> · {{.Account}}</span>{{end}}
-              <span class="sr-only">{{if ne .App .Account}}{{msg "templates.modify.connectionAttachedAccount" "app" .App "account" .Account}}{{else}}{{msg "templates.modify.connectionAttached" "app" .App}}{{end}}</span>
-            </span>
-            <i class="ph ph-x" aria-hidden="true"></i>
-          </span>
-        </button>
-        {{end}}
-        <textarea id="modify-reply-text" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}"></textarea>
+      <div class="prompt-box">
+        {{template "promptTags" .ModifyConnection}}
+        <textarea id="modify-reply-text"{{if .Modify}} aria-describedby="prompt-context"{{end}} rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}"></textarea>
+        <div class="prompt-tools">
+          {{if .Modify}}{{template "promptTools" .PromptApps}}{{end}}
+          <button type="submit" class="btn prompt-submit" aria-label="{{msg "templates.modify.sendReply"}}" title="{{msg "templates.modify.sendReply"}}"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+        </div>
       </div>
-      <button type="submit" class="btn" aria-label="{{msg "templates.modify.sendReply"}}" title="{{msg "templates.modify.sendReply"}}"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key
          is set up in Settings (Exh-mwgn). The conversation itself lives here. */}}
@@ -347,6 +337,13 @@
      pieces that float over the page. */}}
 {{define "modifyShell"}}{{template "modifyGrabber" .}}
 {{template "modifyConversation" .}}
+{{if .Modify}}
+<template id="prompt-commands">
+  <button type="button" role="option" tabindex="-1" data-command="mark"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i><span>{{msg "templates.prompt.mark"}}</span><kbd></kbd></button>
+  <button type="button" role="option" tabindex="-1" data-command="history"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>{{msg "templates.modify.earlierConversations"}}</span><kbd></kbd></button>
+</template>
+{{template "promptMenu" .PromptApps}}
+{{end}}
 {{template "modifyFloat" .}}
 {{/* The queued request's one slot sits above the bar, where the conversation
      can reach it too (the pill is hidden there). The shell measures the bar into

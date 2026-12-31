@@ -14,6 +14,7 @@ ph-arrow-down
 ph-arrow-left
 ph-arrow-square-out
 ph-arrow-up
+ph-at
 ph-arrows-clockwise
 ph-books
 ph-camera

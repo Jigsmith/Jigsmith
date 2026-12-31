@@ -18,21 +18,15 @@ import { msg } from './messages.js';
 
 const BUILD_BRIEF_KEY = 'exhibit:modify-build-brief';
 
-// The first prompt an artifact built this way travels with. It is shown as the
-// person's own message and names the conversation in History, so it is said in
-// their words: what to build, then the title and description verbatim. The
-// agent already knows the artifact is a placeholder to replace.
-const BUILD_INSTRUCTION = msg("modify.build.buildThisToolReplacingThePlaceholder");
-
 // storeBuildBrief writes the hand-off record for one created artifact. It is
 // the only writer of the key, and it may throw: the browser can refuse
 // sessionStorage entirely (blocked site data, private mode, quota), and New has
 // to be able to say so instead of navigating into a page with no brief on it.
-export function storeBuildBrief({ artifactId, title = '', description = '' } = {}) {
+export function storeBuildBrief({ artifactId, description = '', connectionRefs } = {}) {
   sessionStorage.setItem(BUILD_BRIEF_KEY, JSON.stringify({
     artifactId: String(artifactId ?? ''),
-    title: String(title ?? ''),
-    description: String(description ?? '')
+    description: String(description ?? ''),
+    connectionRefs
   }));
 }
 
@@ -51,7 +45,7 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   // record: the brief is still the person's, and the artifact entry that can
   // use it has not been reached.
   if (!composer?.restoreDraft || !composer?.sendDraft) return false;
-  const brief = takeBuildBrief(artifactId);
+  const brief = readBuildBrief(artifactId);
   if (!brief) return false;
 
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
@@ -61,7 +55,13 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
 
   // The draft is the brief, restored where the person can still edit it; the
   // conversation opens so the send they are about to see has somewhere to land.
-  composer.restoreDraft({ text: buildPrompt(brief), marks: [] });
+  // Keep the person's words intact in the composer and conversation. The
+  // server adds the first-build instruction only to the model's context.
+  const restored = composer.restoreDraft({ text: brief.description, build: true, connectionRefs: brief.connectionRefs, marks: [] });
+  if (restored === false) return false;
+  // Never spend the brief on a different draft. Once restored, consume it
+  // synchronously before the send so a reload cannot repeat the request.
+  removeBuildBrief();
   shell?.openConversation?.({ source: 'build' });
 
   let result = null;
@@ -92,25 +92,18 @@ export async function startModifyBuild({ root, artifactId, shell, composer, buil
   return true;
 }
 
-// buildPrompt is the fixed instruction followed by the answers New collected.
-// An empty title is left out rather than rendered as a blank line.
-function buildPrompt({ title, description }) {
-  const heading = title ? msg("modify.build.title", { title }) : '';
-  return [BUILD_INSTRUCTION, heading, description].filter(part => part !== '').join('\n\n');
-}
-
 function setStatus(status, message, review, text, shown) {
   if (message) message.textContent = text;
   if (status) status.hidden = !shown;
   if (review) review.hidden = !shown;
 }
 
-// takeBuildBrief removes and returns the hand-off that belongs to this
+// readBuildBrief returns the hand-off that belongs to this
 // artifact, or null. A record that can never be used again — unreadable, or
 // with no description to send — is dropped rather than left to be retried on
 // every visit; a readable record for a different artifact is left alone,
 // because it is that artifact's entry to consume.
-function takeBuildBrief(artifactId) {
+function readBuildBrief(artifactId) {
   let raw = null;
   try {
     raw = sessionStorage.getItem(BUILD_BRIEF_KEY);
@@ -134,13 +127,14 @@ function takeBuildBrief(artifactId) {
   }
   if (String(record.artifactId ?? '') !== String(artifactId ?? '')) return null;
 
-  // Spent here, before the send: a reload or a cache restore must not repeat
-  // the prompt, whatever the admission then decides.
-  removeBuildBrief();
   const description = typeof record.description === 'string' ? record.description.trim() : '';
-  if (description === '') return null;
-  const title = typeof record.title === 'string' ? record.title.trim() : '';
-  return { title, description };
+  if (description === '') {
+    removeBuildBrief();
+    return null;
+  }
+  const connectionRefs = Array.isArray(record.connectionRefs)
+    ? [...new Set(record.connectionRefs.filter(ref => typeof ref === 'string' && ref))] : [];
+  return { description, connectionRefs };
 }
 
 function removeBuildBrief() {
