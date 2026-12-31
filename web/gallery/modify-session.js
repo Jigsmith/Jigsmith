@@ -525,7 +525,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
-  let admission = null;          // queued admission awaiting headers: { entry, submissionId, settled, accepted }
+  let admission = null;          // queued admission awaiting its answer: { entry, settled, accepted }
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId, request, draft, display, draftId, startSeq }
   let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
   let droppingSession = null;     // the session whose final reconciliation is in flight
@@ -961,7 +961,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // cannot leave a newer draft where this one used to be.
   async function admitSlot(entry) {
     if (admission) return { kind: 'held', message: UNCERTAIN_STATUS };
-    const current = { entry, submissionId: entry.submissionId || null, settled: false, accepted: false };
+    const current = { entry, settled: false, accepted: false };
     admission = current;
     renderSlot();
     let result;
@@ -974,7 +974,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (current.accepted) {
       // An authoritative receipt already cleaned this admission and its slot;
       // a late HTTP answer must not touch a newer queued entry.
-      reconsiderQueue();
       return { kind: 'accepted' };
     }
     if (result.kind === 'accepted') {
@@ -1049,7 +1048,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
-      complete: true, echoMatched: false, submissionPositive: false, submissionStatus: '', external: false,
+      complete: true, echoMatched: false, submissionPositive: false, submissionStatus: '',
+      releaseDeferred: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
     return admitted;
@@ -1105,7 +1105,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!submissionId) return false;
     retireUncertainSubmission(submissionId);
     let released = false;
-    if (admission?.submissionId === submissionId && settleAdmission(admission, true)) {
+    if (admission?.entry?.submissionId === submissionId && settleAdmission(admission, true)) {
       released = true;
     }
     if (releaseSubmissionSlot(submissionId)) released = true;
@@ -1116,14 +1116,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return released;
   }
 
-  function recordSubmissionReceipt(run, incoming) {
+  function recordSubmissionReceipt(run, incoming, { release = !run?.releaseDeferred } = {}) {
     if (!run?.submissionId) return '';
     const next = String(incoming || '').toLowerCase();
     if (!next) return run.submissionStatus || '';
     const status = strongerSubmissionStatus(run.submissionStatus, next);
     run.submissionStatus = status;
     if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
-    if (isAdmittedSubmissionStatus(next)) {
+    if (isAdmittedSubmissionStatus(next) && release) {
       releaseAcceptedSubmission(run.submissionId);
     }
     return status;
@@ -1387,18 +1387,28 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const attachmentDraft = !!entry.submissionId;
     if (attachmentDraft) {
-      const markAccepted = (status = 'accepted') => {
-        recordSubmissionReceipt(run, status);
+      const markAccepted = (status = 'accepted', { release = true } = {}) => {
+        recordSubmissionReceipt(run, status, { release });
         rememberSession(run.sessionId);
         if (admitted === run && phase === 'sending') setPhase('working');
       };
       if (response?.ok) {
         const status = submissionStatusOf(response);
-        markAccepted(isAdmittedSubmissionStatus(status) ? status : 'accepted');
-        if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
+        // A terminal or replayed receipt only proves what this process knew.
+        // Reconcile through the ticket before releasing a queued draft so a
+        // non-durable process loss can still hold its files for review.
+        const reconcile = !run.finished
+          && (isTerminalSubmissionStatus(status) || submissionReplayed(response));
+        if (reconcile) run.releaseDeferred = true;
+        markAccepted(isAdmittedSubmissionStatus(status) ? status : 'accepted', { release: !reconcile });
+        if (reconcile) {
           const refreshed = await refreshSubmissionStatus(run);
           const reconciled = reconciledSubmissionResult(run);
-          if (reconciled) return reconciled;
+          run.releaseDeferred = false;
+          if (reconciled) {
+            if (reconciled.kind === 'accepted') releaseAcceptedSubmission(entry.submissionId);
+            return reconciled;
+          }
           if (refreshed?.processLost) {
             const durable = refreshed.durable === true;
             dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
@@ -1406,9 +1416,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
             });
             return durable ? { kind: 'accepted' }
               : { kind: 'held', message: UNCERTAIN_STATUS, review: true };
-          } else if (!refreshed?.status && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
+          }
+          if (!refreshed?.status && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
             applySubmissionTicket(run, { id: entry.submissionId, status });
           }
+          releaseAcceptedSubmission(entry.submissionId);
+          return reconciledSubmissionResult(run) || { kind: 'accepted' };
         }
         return reconciledSubmissionResult(run) || { kind: 'accepted' };
       }
@@ -1796,10 +1809,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (outcome === 'failed' || outcome === 'unknown') return msg("modify.session.thePreviousChangeDidNotFinish");
     if (!complete) return msg("modify.session.thePreviousChangeCouldNotBe");
     return HELD_STATUS;
-  }
-
-  function reconsiderQueue() {
-    Promise.resolve().then(() => maybeAutoAdmit()).catch(() => {});
   }
 
   async function maybeAutoAdmit() {

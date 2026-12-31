@@ -282,7 +282,7 @@ function multipartOf(call) {
   };
 }
 
-function acceptedSubmission(status = 'accepted') {
+function acceptedSubmission(status = 'accepted', { replayed = false } = {}) {
   return {
     ok: true,
     status: 202,
@@ -290,6 +290,7 @@ function acceptedSubmission(status = 'accepted') {
       get: name => {
         const key = String(name).toLowerCase();
         if (key === 'x-jigsmith-submission-status') return status;
+        if (replayed && key === 'x-jigsmith-submission-replayed') return 'true';
         return null;
       }
     },
@@ -5922,3 +5923,246 @@ test('durable acceptance releases its queued upload while a distinct waiting dra
   assert.equal(h.admitted.length, 0, 'the accepted submission does not release the distinct draft');
   h.dispose();
 });
+
+// --- admission ordering regressions (Exh-b81t) ------------------------------
+
+test('an explicit retry after a queued upload refusal binds its regenerated id', async () => {
+  const retryGate = deferred();
+  const thirdGate = deferred();
+  let promptCalls = 0;
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return acceptedSubmission();
+      if (promptCalls === 2) {
+        return json(409, { error: 'Not accepted' }, { 'X-Jigsmith-Submission-Status': 'refused' });
+      }
+      return promptCalls === 3 ? retryGate.promise : thirdGate.promise;
+    }
+  } });
+  assert.equal((await h.session.submit({ ...draft('First change'), id: 'first-draft' })).kind, 'accepted');
+  const upload = {
+    ...attachedDraft('Uploaded retry', [{ file: new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+      name: 'notes.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'upload-draft'
+  };
+  assert.equal((await h.session.submit(upload)).kind, 'queued');
+  h.echo('First change');
+  h.emit({ type: 'agent_settled' });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(h.api.prompts().length, 2);
+  const refusedId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+  assert.ok(refusedId);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.sendHidden(), false, 'the refusal holds the queued upload for retry');
+
+  const retrySend = h.queueRow.send();
+  await h.settle(); await h.settle();
+  assert.equal(h.api.prompts().length, 3);
+  const retryId = h.api.promptHeaders()[2]['X-Jigsmith-Submission-ID'];
+  assert.ok(retryId && retryId !== refusedId, 'the retry owns a regenerated submission id');
+
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: 'Uploaded retry', timestamp: 2 }, submission_id: retryId });
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true, 'the matching echo releases the retried upload');
+  const third = {
+    ...attachedDraft('Third change', [{ id: 'saved-3', name: 'third.txt', mime_type: 'text/plain', size: 5 }]),
+    id: 'third-draft'
+  };
+  assert.equal((await h.session.submit(third)).kind, 'queued');
+  h.questionCards.set('agent-interaction-q-retry', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-retry', pending: true, submission_id: retryId });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-retry', pending: false, submission_id: retryId });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 3, 'the third change waits for a clean settlement');
+
+  h.emit({ type: 'agent_settled', submission_id: retryId });
+  await h.settle(); await h.settle(); await h.settle();
+  assert.equal(h.api.prompts().length, 4, 'the third change advances after the clean settlement');
+  const thirdId = h.api.promptHeaders()[3]['X-Jigsmith-Submission-ID'];
+  assert.ok(thirdId && thirdId !== retryId && thirdId !== refusedId);
+  assert.equal(h.queueRow.prompt(), 'Third change — files: third.txt');
+  assert.equal(h.queueRow.status(), 'Sending…');
+
+  retryGate.resolve(acceptedSubmission());
+  await h.settle();
+  await retrySend;
+  assert.equal(h.api.prompts().length, 4, 'the delayed HTTP answer neither admits nor displaces the third change');
+  assert.equal(h.queueRow.prompt(), 'Third change — files: third.txt');
+  assert.equal(h.queueRow.status(), 'Sending…');
+
+  thirdGate.resolve(acceptedSubmission());
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), true);
+  assert.equal(h.admitted.filter(item => item.id === 'upload-draft').length, 1,
+    'the retried upload releases its files once');
+  assert.equal(h.admitted.filter(item => item.id === 'third-draft').length, 1,
+    'the third change releases its own files once');
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: 'Third change', timestamp: 3 }, submission_id: thirdId });
+  h.emit({ type: 'agent_settled', submission_id: thirdId });
+  await h.settle();
+  assert.equal(h.finished.find(item => item.draftId === 'third-draft')?.complete, true);
+  h.dispose();
+});
+
+for (const httpBeforeFinish of [true, false]) {
+  test(`a delayed HTTP acceptance waits for unresolved onFinished (${httpBeforeFinish ? 'HTTP first' : 'finish first'})`, async () => {
+    const uploadGate = deferred();
+    const thirdGate = deferred();
+    const finishedGate = deferred();
+    let promptCalls = 0;
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+      }),
+      prompt: () => {
+        promptCalls++;
+        if (promptCalls === 1) return acceptedSubmission();
+        return promptCalls === 2 ? uploadGate.promise : thirdGate.promise;
+      }
+    } });
+    assert.equal((await h.session.submit({ ...draft('First change'), id: 'first-draft' })).kind, 'accepted');
+    const upload = {
+      ...attachedDraft('Uploaded change', [{ file: new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+        name: 'notes.txt', mime_type: 'text/plain', size: 5 }]),
+      id: 'upload-draft'
+    };
+    assert.equal((await h.session.submit(upload)).kind, 'queued');
+    h.echo('First change');
+    h.emit({ type: 'agent_settled' });
+    await h.settle(); await h.settle(); await h.settle();
+    assert.equal(h.api.prompts().length, 2);
+    const uploadId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+    assert.ok(uploadId);
+    h.setFinishedGate(finishedGate);
+
+    h.emit({ type: 'message_end',
+      message: { role: 'user', content: 'Uploaded change', timestamp: 2 }, submission_id: uploadId });
+    h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: uploadId });
+    await h.settle();
+    const third = {
+      ...attachedDraft('Third change', [{ id: 'saved-3', name: 'third.txt', mime_type: 'text/plain', size: 5 }]),
+      id: 'third-draft'
+    };
+    assert.equal((await h.session.submit(third)).kind, 'queued');
+    h.emit({ type: 'agent_settled', submission_id: uploadId });
+    await h.settle(); await h.settle();
+    assert.equal(h.finished.find(item => item.draftId === 'upload-draft')?.artifactSaved, true);
+    assert.equal(h.api.prompts().length, 2, 'the third change waits for onFinished');
+
+    if (httpBeforeFinish) {
+      uploadGate.resolve(acceptedSubmission());
+      await h.settle(); await h.settle();
+      assert.equal(h.api.prompts().length, 2,
+        'a delayed HTTP acceptance cannot dispatch before onFinished resolves');
+      finishedGate.resolve();
+      await h.settle(); await h.settle();
+    } else {
+      finishedGate.resolve();
+      await h.settle(); await h.settle();
+      assert.equal(h.api.prompts().length, 3, 'the completion gate advances the third change');
+      uploadGate.resolve(acceptedSubmission());
+      await h.settle(); await h.settle();
+      assert.equal(h.api.prompts().length, 3,
+        'a late HTTP acceptance does not dispatch the third change twice');
+    }
+    assert.equal(h.api.prompts().length, 3, 'the third change dispatches once after the gate');
+    assert.equal(h.queueRow.prompt(), 'Third change — files: third.txt');
+    assert.equal(h.queueRow.status(), 'Sending…');
+    thirdGate.resolve(acceptedSubmission());
+    await h.settle();
+    assert.equal(h.queueRow.hidden(), true);
+    assert.equal(h.admitted.filter(item => item.id === 'upload-draft').length, 1);
+    assert.equal(h.admitted.filter(item => item.id === 'third-draft').length, 1);
+    h.dispose();
+  });
+}
+
+for (const mode of [
+  { label: 'terminal', status: 'done', replayed: false, echo: false },
+  { label: 'replayed', status: 'accepted', replayed: true, echo: false },
+  { label: 'terminal plus echo while reconciling', status: 'done', replayed: false, echo: true }
+]) {
+  for (const durable of [true, false]) {
+    test(`a queued upload with ${mode.label} ${durable ? 'releases' : 'is preserved'} after process loss durable=${durable}`, async () => {
+      const receiptGate = deferred();
+      let promptCalls = 0;
+      const h = await harness({ responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+        }),
+        prompt: () => {
+          promptCalls++;
+          return promptCalls === 1
+            ? acceptedSubmission()
+            : acceptedSubmission(mode.status, { replayed: mode.replayed });
+        },
+        ticket: call => {
+          const query = new URLSearchParams(call.query);
+          if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+          return receiptGate.promise;
+        }
+      } });
+      assert.equal((await h.session.submit({ ...draft('First change'), id: 'first-draft' })).kind, 'accepted');
+      const upload = {
+        ...attachedDraft('Uploaded change', [{ file: new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+          name: 'notes.txt', mime_type: 'text/plain', size: 5 }]),
+        id: 'upload-draft'
+      };
+      assert.equal((await h.session.submit(upload)).kind, 'queued');
+      h.echo('First change');
+      h.emit({ type: 'agent_settled' });
+      await h.settle(); await h.settle(); await h.settle();
+      assert.equal(h.api.prompts().length, 2);
+      const uploadId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+      assert.ok(uploadId);
+      const lookup = h.api.tickets().find(call =>
+        new URLSearchParams(call.query).get('submission_id') === uploadId);
+      assert.ok(lookup, 'the terminal or replayed receipt asks the ticket route before releasing the draft');
+      if (mode.echo) {
+        h.emit({ type: 'message_end',
+          message: { role: 'user', content: 'Uploaded change', timestamp: 2 }, submission_id: uploadId });
+        await h.settle();
+      }
+      assert.equal(h.queueRow.hidden(), false, 'the queued draft stays reserved through reconciliation');
+      assert.equal(h.queueRow.prompt(), 'Uploaded change — files: notes.txt');
+      assert.equal(h.admitted.filter(item => item.id === 'upload-draft').length, 0);
+
+      receiptGate.resolve(json(409, { process_lost: true, durable }));
+      await h.settle(); await h.settle(); await h.settle();
+      const finished = h.finished.find(item => item.draftId === 'upload-draft');
+      if (durable) {
+        assert.equal(h.queueRow.hidden(), true, 'durable acceptance releases its own queued upload');
+        assert.equal(h.admitted.filter(item => item.id === 'upload-draft').length, 1);
+        assert.equal(finished?.outcome, 'done');
+        assert.equal(finished?.complete, false);
+        assert.equal((await h.session.submit(draft('After durable'))).kind, 'accepted');
+      } else {
+        assert.equal(h.queueRow.hidden(), false);
+        assert.equal(h.queueRow.prompt(), 'Uploaded change — files: notes.txt');
+        assert.equal(h.queueRow.status(), 'The request may not have reached the agent. Check the conversation before sending it again.');
+        assert.equal(h.queueRow.restoreHidden(), false);
+        assert.equal(h.queueRow.sendHidden(), true);
+        assert.equal(h.admitted.filter(item => item.id === 'upload-draft').length, 0);
+        assert.equal(finished?.outcome, 'unknown');
+        assert.equal(finished?.complete, false);
+        const next = await h.session.submit(draft('Blocked by held upload'));
+        assert.equal(next.kind, 'rejected');
+        assert.equal(h.api.prompts().length, 2);
+        await h.queueRow.restore();
+        assert.equal(h.restored.at(-1).text, 'Uploaded change');
+        assert.equal(h.restored.at(-1).attachments[0].name, 'notes.txt');
+      }
+      h.dispose();
+    });
+  }
+}
