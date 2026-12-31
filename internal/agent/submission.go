@@ -82,6 +82,9 @@ type submissionReceipt struct {
 	fromFence      bool
 	done           chan struct{}
 	doneClosed     bool
+	// onRefused releases caller-owned new inventory when this receipt becomes
+	// a terminal refusal. It is taken exactly once and never for acceptance.
+	onRefused func()
 }
 
 type submissionRun struct {
@@ -146,6 +149,15 @@ func (s *Session) submissionResultLocked(r *submissionReceipt, replayed bool) Su
 	}
 }
 
+func (s *Session) takeRefusedCleanupLocked(r *submissionReceipt) func() {
+	if r == nil {
+		return nil
+	}
+	fn := r.onRefused
+	r.onRefused = nil
+	return fn
+}
+
 func (s *Session) acceptSubmissionLocked(id string, sequence uint64) {
 	r := s.submissions[id]
 	if r == nil {
@@ -154,14 +166,15 @@ func (s *Session) acceptSubmissionLocked(id string, sequence uint64) {
 	if r.status == SubmissionPending || r.status == SubmissionUnknown {
 		r.status = SubmissionAccepted
 		r.sequence = sequence
+		r.onRefused = nil
 		s.closeSubmissionDoneLocked(r)
 	}
 }
 
-func (s *Session) refuseGuardBlockedLocked(id string, sequence uint64) {
+func (s *Session) refuseGuardBlockedLocked(id string, sequence uint64) func() {
 	r := s.submissions[id]
 	if r == nil || (r.status != SubmissionPending && r.status != SubmissionUnknown) {
-		return
+		return nil
 	}
 	r.status = SubmissionRefused
 	r.sequence = sequence
@@ -172,6 +185,7 @@ func (s *Session) refuseGuardBlockedLocked(id string, sequence uint64) {
 	if s.activeSubmission == id {
 		s.activeSubmission = ""
 	}
+	return s.takeRefusedCleanupLocked(r)
 }
 
 func (s *Session) settleSubmissionLocked(r *submissionReceipt, status string, sequence uint64) {
@@ -185,6 +199,9 @@ func (s *Session) settleSubmissionLocked(r *submissionReceipt, status string, se
 		r.status = status
 		r.sequence = sequence
 		s.closeSubmissionDoneLocked(r)
+	}
+	if r.status != SubmissionRefused {
+		r.onRefused = nil
 	}
 	if s.activeSubmission == r.id {
 		s.activeSubmission = ""
@@ -242,6 +259,7 @@ func (s *Session) finishActiveSubmissionOnExitLocked() {
 		r.sequence = s.eventSequence
 		s.closeSubmissionDoneLocked(r)
 	}
+	r.onRefused = nil
 	s.activeSubmission = ""
 }
 
@@ -280,8 +298,8 @@ func stampSubmissionID(line []byte, id string) []byte {
 
 func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if len(line) > maxEventLineBytes {
+		s.mu.Unlock()
 		return 0
 	}
 	id := meta.submission
@@ -294,6 +312,7 @@ func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	if meta.attribute && id != "" {
 		line = stampSubmissionID(line, id)
 		if len(line) > maxEventLineBytes {
+			s.mu.Unlock()
 			return 0
 		}
 	}
@@ -302,8 +321,9 @@ func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	if meta.accept && id != "" {
 		s.acceptSubmissionLocked(id, sequence)
 	}
+	var cleanup func()
 	if meta.guardBlocked {
-		s.refuseGuardBlockedLocked(id, sequence)
+		cleanup = s.refuseGuardBlockedLocked(id, sequence)
 	}
 	if meta.settle != nil {
 		s.settleSubmissionLocked(meta.settle, meta.settleStatus, sequence)
@@ -321,6 +341,10 @@ func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	}
 	for sub := range s.subs {
 		sub.enqueue(event)
+	}
+	s.mu.Unlock()
+	if cleanup != nil {
+		cleanup()
 	}
 	return sequence
 }
@@ -393,6 +417,9 @@ func (s *Session) promptSubmissionWithReferences(ctx context.Context, id string,
 			return SubmissionResult{}, ErrSubmissionCapacity
 		}
 		r = newSubmissionReceipt(id, fingerprint, s.eventSequence)
+		if refs != nil {
+			r.onRefused = refs.OnRefused
+		}
 		s.submissions[id] = r
 		s.mu.Unlock()
 		run := &submissionRun{id: id, receipt: r}
@@ -457,16 +484,18 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 		refusal = &v
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var cleanup func()
 	if err != nil {
 		switch r.status {
 		case SubmissionRefused:
 			if r.refusal == nil && refusal != nil {
 				r.refusal = refusal
 			}
+			cleanup = s.takeRefusedCleanupLocked(r)
 		case SubmissionAccepted, SubmissionDone, SubmissionStopped, SubmissionFailed:
 			// Stream evidence already established the outcome; a late HTTP
 			// error must not reopen or downgrade it.
+			r.onRefused = nil
 		default:
 			if run.rejected || !run.dispatched || errors.Is(err, errInteractionDeliveryFailed) {
 				if refusal == nil {
@@ -479,6 +508,7 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 				if s.activeSubmission == r.id {
 					s.activeSubmission = ""
 				}
+				cleanup = s.takeRefusedCleanupLocked(r)
 			} else if r.status == SubmissionPending {
 				r.status = SubmissionUnknown
 				r.sequence = s.eventSequence
@@ -490,9 +520,15 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 	} else if r.status == SubmissionPending || r.status == SubmissionUnknown {
 		r.status = SubmissionAccepted
 		r.sequence = s.eventSequence
+		r.onRefused = nil
 		s.closeSubmissionDoneLocked(r)
 	}
-	return s.submissionResultLocked(r, false), err
+	result := s.submissionResultLocked(r, false)
+	s.mu.Unlock()
+	if cleanup != nil {
+		cleanup()
+	}
+	return result, err
 }
 
 // AbortSubmission stops exactly one submission id. Before dispatch it fences

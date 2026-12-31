@@ -197,3 +197,153 @@ func TestGuardRefusalAfterCallerLossReleasesStagedReference(t *testing.T) {
 	require.NoError(t, s.admitReferences(nextStaged), "terminal refusal must release the pending binding")
 	s.discardStagedReferences(nextStaged)
 }
+
+func TestRealPiReferencesDisconnectDuringScreeningKeepsAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block bool
+	}{
+		{name: "late allow"},
+		{name: "late refusal", block: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test"})
+			provider.guardEntered = make(chan struct{}, 4)
+			provider.guardRelease = make(chan struct{})
+			if tc.block {
+				provider.blockMarker = "DISCONNECT_POLICY_MARKER"
+			}
+			s := createReferenceSession(t, m, "")
+			data := []byte("name,value\nDISCONNECT_FILE_MARKER,1\n")
+			if tc.block {
+				data = []byte("name,value\nDISCONNECT_POLICY_MARKER,1\n")
+			}
+			stageReferenceAttachment(t, sqlite, s.ID, "att-disconnect", "disconnect.csv", "text/csv", data)
+			refs := &ReferenceSet{Revision: 0, Files: []ReferenceFile{{
+				Summary: store.AttachmentSummary{ID: "att-disconnect", Name: "disconnect.csv", MIMEType: "text/csv", Size: int64(len(data))},
+				Data:    data,
+			}}}
+			events, unsubscribe, _ := s.Subscribe()
+			defer unsubscribe()
+
+			ctxA, cancelA := context.WithCancel(context.Background())
+			defer cancelA()
+			type promptOutcome struct {
+				result SubmissionResult
+				err    error
+			}
+			doneA := make(chan promptOutcome, 1)
+			go func() {
+				result, err := s.PromptWithReferences(ctxA, "sub-disconnect", referenceSubmissionFingerprint("sub-disconnect"), true, nil,
+					"A disconnected message", nil, nil, "", referenceSubmissionRefusal, refs)
+				doneA <- promptOutcome{result: result, err: err}
+			}()
+			select {
+			case <-provider.guardEntered:
+			case <-time.After(15 * time.Second):
+				t.Fatal("A's screening never started")
+			}
+			cancelA()
+			var outcomeA promptOutcome
+			select {
+			case outcomeA = <-doneA:
+			case <-time.After(5 * time.Second):
+				t.Fatal("disconnected A did not return promptly")
+			}
+			require.ErrorIs(t, outcomeA.err, context.Canceled)
+			assert.Equal(t, SubmissionUnknown, outcomeA.result.Status)
+
+			doneB := make(chan error, 1)
+			go func() { doneB <- s.Prompt(context.Background(), "B plain message", nil, nil, "") }()
+			select {
+			case <-provider.guardEntered:
+				t.Fatal("B reached Pi input screening while A's decision was still pending")
+			case <-time.After(400 * time.Millisecond):
+			}
+			close(provider.guardRelease)
+
+			var promptErr error
+			select {
+			case promptErr = <-doneB:
+			case <-time.After(20 * time.Second):
+				t.Fatal("plain B did not finish after A's decision")
+			}
+			if tc.block {
+				require.NoError(t, promptErr, "plain B is admitted once the late refusal clears the pending binding")
+			} else {
+				require.ErrorIs(t, promptErr, ErrAttachmentsChanged, "plain B cannot claim A's accepted binding")
+			}
+
+			var userEchoes []map[string]any
+			blocked := false
+			deadline := time.After(20 * time.Second)
+			for {
+				select {
+				case event := <-events:
+					var parsed map[string]any
+					require.NoError(t, json.Unmarshal(event.Data, &parsed))
+					switch parsed["type"] {
+					case "jigsmith_guard_blocked":
+						blocked = true
+					case "message_end":
+						if message, ok := parsed["message"].(map[string]any); ok && message["role"] == "user" {
+							userEchoes = append(userEchoes, parsed)
+						}
+					case "agent_settled":
+						goto settled
+					}
+				case <-deadline:
+					t.Fatal("turn did not settle")
+				}
+			}
+		settled:
+			require.Len(t, userEchoes, 1, "only the admitted prompt reached Pi")
+			assert.Equal(t, 1, provider.agentCount(), "only one prompt reached the agent model")
+			request, _ := provider.agentRequestAt(t, 0)
+			if tc.block {
+				assert.True(t, blocked)
+				assert.Equal(t, 2, provider.guardCount(), "A's screen and B's screen ran")
+				assert.Contains(t, request, "B plain message")
+				assert.NotContains(t, request, "A disconnected message")
+				assert.NotContains(t, request, "DISCONNECT_POLICY_MARKER")
+				_, hasSubmission := userEchoes[0]["submission_id"]
+				assert.False(t, hasSubmission, "B must not inherit A's submission id")
+				_, hasAttachments := userEchoes[0]["attachments"]
+				assert.False(t, hasAttachments, "B must not inherit A's file label")
+				state := s.AttachmentState()
+				assert.Empty(t, state.Attachments)
+				assert.Zero(t, state.AttachmentRevision)
+			} else {
+				assert.False(t, blocked)
+				assert.Equal(t, 1, provider.guardCount(), "B was refused before reaching Pi's screen")
+				assert.Contains(t, request, "A disconnected message")
+				assert.Contains(t, request, "DISCONNECT_FILE_MARKER")
+				assert.NotContains(t, request, "B plain message")
+				assert.Equal(t, "sub-disconnect", userEchoes[0]["submission_id"])
+				assert.Equal(t, []string{"att-disconnect"}, referenceEchoAttachments(t, userEchoes[0]))
+				state := s.AttachmentState()
+				require.Len(t, state.Attachments, 1)
+				assert.Equal(t, "att-disconnect", state.Attachments[0].ID)
+				assert.Equal(t, uint64(1), state.AttachmentRevision)
+			}
+			require.Eventually(t, func() bool {
+				return len(mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir))) == 0 &&
+					len(referenceScratchManifests(t, s)) == 0
+			}, 5*time.Second, 10*time.Millisecond)
+			sessionBytes, err := os.ReadFile(s.sessionFile)
+			require.NoError(t, err)
+			if tc.block {
+				assert.Contains(t, string(sessionBytes), "B plain message")
+				assert.NotContains(t, string(sessionBytes), "A disconnected message")
+				assert.NotContains(t, string(sessionBytes), `"jigsmith_attachments"`)
+			} else {
+				assert.Contains(t, string(sessionBytes), "A disconnected message")
+				assert.Contains(t, string(sessionBytes), `"attachments":["att-disconnect"]`)
+				assert.NotContains(t, string(sessionBytes), "B plain message")
+			}
+			spend, err := sqlite.InstanceAgentSpend(context.Background(), time.Time{})
+			require.NoError(t, err)
+			assert.Greater(t, spend.InputTokens, int64(0), "the guard screen's usage is still metered")
+		})
+	}
+}

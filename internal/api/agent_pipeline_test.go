@@ -48,6 +48,10 @@ type transcriptRecorder struct {
 	// responseGate lets a test keep a model request unanswered while it
 	// controls the session's shutdown ordering.
 	responseGate chan struct{}
+	// guardEntered/guardRelease hold a usage-policy screen so a test can
+	// disconnect the prompt while the screen is still pending.
+	guardEntered chan struct{}
+	guardRelease chan struct{}
 	// declared holds, per recorded turn, the tool names Pi advertised to the
 	// model. It is what the model was actually offered, which no server-side
 	// list can show.
@@ -88,6 +92,24 @@ func (rec *transcriptRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			rec.mu.Unlock()
 		}
 	}
+	if bytes.Contains(raw, []byte("You are a usage-policy screen")) {
+		rec.mu.Lock()
+		entered, release := rec.guardEntered, rec.guardRelease
+		rec.mu.Unlock()
+		if entered != nil {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+		}
+		if release != nil {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}
 	rec.mu.Lock()
 	gate := rec.responseGate
 	rec.mu.Unlock()
@@ -114,6 +136,27 @@ func (rec *transcriptRecorder) holdResponses() func() {
 			}
 			rec.mu.Unlock()
 			close(gate)
+		})
+	}
+}
+
+// holdGuard blocks every later usage-policy screen until the returned release
+// is called, and signals when the first screen arrives.
+func (rec *transcriptRecorder) holdGuard() (<-chan struct{}, func()) {
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	rec.mu.Lock()
+	rec.guardEntered, rec.guardRelease = entered, release
+	rec.mu.Unlock()
+	var once sync.Once
+	return entered, func() {
+		once.Do(func() {
+			rec.mu.Lock()
+			if rec.guardRelease == release {
+				rec.guardEntered, rec.guardRelease = nil, nil
+			}
+			rec.mu.Unlock()
+			close(release)
 		})
 	}
 }

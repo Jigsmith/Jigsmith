@@ -804,3 +804,251 @@ func TestModifyPromptPresentationKeepsUserEchoMetadata(t *testing.T) {
 	require.Len(t, attachments, 1)
 	assert.Equal(t, "att-1", attachments[0].(map[string]any)["id"])
 }
+
+func TestModifyPromptDisconnectedGuardRefusalReleasesStagedInventory(t *testing.T) {
+	h := newPiHarnessWith(t, false, mockGuardrail)
+	r := h.router
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "LateRefusal", "body": greenButtonArtifact})
+	sessionID := startSessionFor(t, r, artifactID)
+	live := r.cfg.Agent.Get(defaultOwnerID, sessionID)
+	require.NotNil(t, live)
+	streamID := live.StreamID
+	before := storageUsed(t, r)
+	beforeSpend, err := r.cfg.Store.InstanceAgentSpend(context.Background(), time.Time{})
+	require.NoError(t, err)
+
+	entered, release := h.llm.holdGuard()
+	deferredRelease := true
+	defer func() {
+		if deferredRelease {
+			release()
+		}
+	}()
+	body, contentType := modifyTestMultipart(t, map[string]any{
+		"message": "mock-policy-violation use this image", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}, []modifyTestFile{{name: "shot.png", contentType: "image/png", data: modifyTestPNG(t, 2, 2)}}, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/agent/sessions/"+sessionID+"/prompt?idle_only=1&stream_id="+streamID, bytes.NewReader(body))
+	req = req.WithContext(ctx)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set(agentSubmissionIDHeader, "sub-late-guard-refusal")
+	response := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		r.ServeHTTP(response, req)
+		close(done)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("guard screen never started")
+	}
+	rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the new upload is staged while the screen runs")
+	assert.Greater(t, storageUsed(t, r), before, "the staged upload is charged before the delayed refusal")
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("disconnected prompt did not return")
+	}
+	require.Equal(t, http.StatusServiceUnavailable, response.Code, response.Body.String())
+	assert.Equal(t, agent.SubmissionUnknown, response.Header().Get(agentSubmissionStatusHeader))
+
+	release()
+	deferredRelease = false
+	require.Eventually(t, func() bool {
+		_, _, ticket := modifyPromptTicketState(t, r, sessionID, streamID, "sub-late-guard-refusal")
+		return ticket.Status == agent.SubmissionRefused
+	}, 10*time.Second, 20*time.Millisecond, "the delayed screen never recorded the terminal refusal")
+	require.Eventually(t, func() bool {
+		rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+		return err == nil && len(rows) == 0 && storageUsed(t, r) == before
+	}, 10*time.Second, 20*time.Millisecond, "the terminal refusal must release the staged row and its storage charge")
+	pending, err := r.cfg.Store.PendingBlobDeletions(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, pending, "the released upload leaves no pending blob cleanup")
+	spend, err := r.cfg.Store.InstanceAgentSpend(context.Background(), time.Time{})
+	require.NoError(t, err)
+	assert.Greater(t, spend.InputTokens, beforeSpend.InputTokens, "the screening usage is recorded even after the caller disconnected")
+	closeAndWait(t, r, sessionID)
+}
+
+func TestModifyPromptDisconnectDuringGuardKeepsAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block bool
+	}{
+		{name: "late allow"},
+		{name: "late refusal", block: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPiHarnessWith(t, false, mockGuardrail)
+			r := h.router
+			r.cfg.ModifyAttachmentsEnabled = true
+			artifactID := createArtifact(t, r, map[string]any{"title": "GuardAdmission", "body": greenButtonArtifact})
+			sessionID := startSessionFor(t, r, artifactID)
+			live := r.cfg.Agent.Get(defaultOwnerID, sessionID)
+			require.NotNil(t, live)
+			streamID := live.StreamID
+			events, unsubscribe, _ := live.Subscribe()
+			defer unsubscribe()
+			before := storageUsed(t, r)
+			beforeSpend, err := r.cfg.Store.InstanceAgentSpend(context.Background(), time.Time{})
+			require.NoError(t, err)
+
+			entered, release := h.llm.holdGuard()
+			released := false
+			defer func() {
+				if !released {
+					release()
+				}
+			}()
+			message := "list state with attached file"
+			if tc.block {
+				message = "mock-policy-violation list state"
+			}
+			fileData := []byte("name\nGUARD_DISCONNECT_MARKER\n")
+			body, contentType := modifyTestMultipart(t, map[string]any{
+				"message": message, "attachment_revision": 0,
+				"attachments": []any{map[string]any{"file": 0}},
+			}, []modifyTestFile{{name: "guard.csv", contentType: "text/csv", data: fileData}}, true)
+			ctxA, cancelA := context.WithCancel(context.Background())
+			defer cancelA()
+			reqA := httptest.NewRequest(http.MethodPost,
+				"/api/agent/sessions/"+sessionID+"/prompt?idle_only=1&stream_id="+streamID, bytes.NewReader(body))
+			reqA = reqA.WithContext(ctxA)
+			reqA.Header.Set("Content-Type", contentType)
+			reqA.Header.Set("Authorization", authHeader())
+			reqA.Header.Set(agentSubmissionIDHeader, "sub-guard-disconnect")
+			responseA := httptest.NewRecorder()
+			doneA := make(chan struct{})
+			go func() {
+				r.ServeHTTP(responseA, reqA)
+				close(doneA)
+			}()
+			select {
+			case <-entered:
+			case <-time.After(30 * time.Second):
+				t.Fatal("guard screen never started")
+			}
+			rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			attachmentID := rows[0].ID
+			assert.Greater(t, storageUsed(t, r), before, "the staged upload is charged before the screen answers")
+
+			cancelA()
+			select {
+			case <-doneA:
+			case <-time.After(5 * time.Second):
+				t.Fatal("disconnected prompt did not return")
+			}
+			require.Equal(t, http.StatusServiceUnavailable, responseA.Code, responseA.Body.String())
+			assert.Equal(t, agent.SubmissionUnknown, responseA.Header().Get(agentSubmissionStatusHeader))
+
+			doneB := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				doneB <- modifyPromptJSONRequest(r, "/api/agent/sessions/"+sessionID+"/prompt", "", map[string]any{"message": "plain B list state"})
+			}()
+			select {
+			case <-entered:
+				t.Fatal("plain B reached Pi screening while A's decision was still pending")
+			case <-time.After(400 * time.Millisecond):
+			}
+			release()
+			released = true
+			var responseB *httptest.ResponseRecorder
+			select {
+			case responseB = <-doneB:
+			case <-time.After(20 * time.Second):
+				t.Fatal("plain B did not finish after A's decision")
+			}
+
+			var userEchoes []map[string]any
+			blocked := false
+			deadline := time.After(20 * time.Second)
+			for {
+				select {
+				case event := <-events:
+					var parsed map[string]any
+					require.NoError(t, json.Unmarshal(event.Data, &parsed))
+					switch parsed["type"] {
+					case "jigsmith_guard_blocked":
+						blocked = true
+					case "message_end":
+						if message, ok := parsed["message"].(map[string]any); ok && message["role"] == "user" {
+							userEchoes = append(userEchoes, parsed)
+						}
+					case "agent_settled":
+						goto settled
+					}
+				case <-deadline:
+					t.Fatal("turn did not settle")
+				}
+			}
+		settled:
+			require.Len(t, userEchoes, 1, "only the admitted prompt reached Pi")
+			spend, err := r.cfg.Store.InstanceAgentSpend(context.Background(), time.Time{})
+			require.NoError(t, err)
+			assert.Greater(t, spend.InputTokens, beforeSpend.InputTokens, "screening usage is recorded after the decision")
+			if tc.block {
+				assert.True(t, blocked)
+				require.Equal(t, http.StatusAccepted, responseB.Code, responseB.Body.String())
+				require.Eventually(t, func() bool {
+					rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+					return err == nil && len(rows) == 0 && storageUsed(t, r) == before
+				}, 10*time.Second, 20*time.Millisecond, "the terminal refusal releases the staged upload and its storage charge")
+				_, hasSubmission := userEchoes[0]["submission_id"]
+				assert.False(t, hasSubmission, "B must not inherit A's submission id")
+				_, hasAttachments := userEchoes[0]["attachments"]
+				assert.False(t, hasAttachments, "B must not inherit A's file label")
+				assert.Empty(t, live.AttachmentState().Attachments)
+				_, _, ticket := modifyPromptTicketState(t, r, sessionID, streamID, "sub-guard-disconnect")
+				assert.Equal(t, agent.SubmissionRefused, ticket.Status)
+				requests := modifyPromptProviderRequests(h)
+				foundB := false
+				for _, request := range requests {
+					if strings.Contains(request, "You are the artifact builder") {
+						assert.NotContains(t, request, "mock-policy-violation", "the blocked prompt never reached the agent model")
+						if strings.Contains(request, "plain B list state") {
+							foundB = true
+						}
+					}
+				}
+				assert.True(t, foundB, "B ran after the late refusal cleared admission")
+			} else {
+				assert.False(t, blocked)
+				require.Equal(t, http.StatusConflict, responseB.Code, responseB.Body.String())
+				var conflict struct {
+					Code string `json:"code"`
+				}
+				require.NoError(t, json.Unmarshal(responseB.Body.Bytes(), &conflict))
+				assert.Equal(t, "attachment_changed", conflict.Code)
+				assert.Equal(t, "sub-guard-disconnect", userEchoes[0]["submission_id"])
+				assert.Equal(t, []string{attachmentID}, modifyPromptEchoIDs(t, userEchoes[0]))
+				waitModifyPromptSaved(t, r, artifactID, sessionID, []string{attachmentID})
+				assert.Equal(t, before+int64(len(fileData)), storageUsed(t, r), "an accepted upload stays stored in History")
+				requests := modifyPromptProviderRequests(h)
+				foundFile := false
+				for _, request := range requests {
+					if strings.Contains(request, "You are the artifact builder") {
+						assert.NotContains(t, request, "plain B list state", "the refused legacy prompt never reached the model")
+						if strings.Contains(request, "GUARD_DISCONNECT_MARKER") {
+							foundFile = true
+						}
+					}
+				}
+				assert.True(t, foundFile, "the accepted turn projected its attachment to the model")
+			}
+			closeAndWait(t, r, sessionID)
+		})
+	}
+}

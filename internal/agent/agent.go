@@ -1438,7 +1438,12 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 // its saves with its own prompt.
 func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, sub *submissionRun, refs *referenceAdmission) error {
 	s.promptMu.Lock()
-	defer s.promptMu.Unlock()
+	holdingPrompt := true
+	defer func() {
+		if holdingPrompt {
+			s.promptMu.Unlock()
+		}
+	}()
 	if sub != nil {
 		s.mu.Lock()
 		waiting := sub.receipt.status != SubmissionPending || sub.receipt.stopRequested
@@ -1555,7 +1560,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
-	response, err := s.callWithAdmission(ctx, cmd, func() error {
+	response, decision, err := s.callPromptWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
 				return err
@@ -1592,6 +1597,17 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		s.interactionsStopped = false
 		return nil
 	})
+	if decision != nil {
+		// Once the prompt is in Pi, its input decision keeps prompt admission
+		// reserved even though this HTTP caller has gone away. Release the
+		// reservation only when Pi actually answers or the process ends.
+		holdingPrompt = false
+		go func() {
+			decision.wait()
+			s.promptMu.Unlock()
+		}()
+		return err
+	}
 	resp := response.line
 	if err != nil {
 		return err
@@ -1762,9 +1778,11 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 	return s.callWithAdmission(ctx, cmd, nil)
 }
 
-// The optional admission check runs under the writer lock, immediately before
-// a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
-func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
+// beginRPC registers one correlated response channel, then writes the command
+// with the optional admission check under the writer lock. The caller owns the
+// pending entry until it receives the response, hands the wait to a detached
+// decision, or clears it on failure.
+func (s *Session) beginRPC(ctx context.Context, cmd map[string]any, admit func() error) (string, chan rpcResponse, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
 	ch := make(chan rpcResponse, 1)
@@ -1772,24 +1790,37 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return rpcResponse{}, fmt.Errorf("session closed")
+		return "", nil, fmt.Errorf("session closed")
 	}
 	s.pending[id] = ch
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-	}()
 
 	line, err := json.Marshal(cmd)
 	if err != nil {
+		s.clearPendingRPC(id)
+		return "", nil, err
+	}
+	if err := s.writePi(ctx, append(line, '\n'), admit); err != nil {
+		s.clearPendingRPC(id)
+		return "", nil, fmt.Errorf("write to pi: %w", err)
+	}
+	return id, ch, nil
+}
+
+func (s *Session) clearPendingRPC(id string) {
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+}
+
+// The optional admission check runs under the writer lock, immediately before
+// a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
+func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
+	id, ch, err := s.beginRPC(ctx, cmd, admit)
+	if err != nil {
 		return rpcResponse{}, err
 	}
-	err = s.writePi(ctx, append(line, '\n'), admit)
-	if err != nil {
-		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
-	}
+	defer s.clearPendingRPC(id)
 
 	timeout := time.NewTimer(2 * time.Minute)
 	defer timeout.Stop()
@@ -1802,6 +1833,52 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 		return rpcResponse{}, fmt.Errorf("timed out waiting for pi response")
 	case <-ctx.Done():
 		return rpcResponse{}, ctx.Err()
+	}
+}
+
+// promptDecisionWait retains one already-written prompt's pending response so
+// prompt serialization survives caller cancellation until Pi decides the input.
+type promptDecisionWait struct {
+	session *Session
+	id      string
+	ch      <-chan rpcResponse
+	timeout *time.Timer
+}
+
+func (w *promptDecisionWait) wait() {
+	defer w.session.clearPendingRPC(w.id)
+	defer w.timeout.Stop()
+	select {
+	case <-w.ch:
+	case <-w.session.done:
+	case <-w.timeout.C:
+	}
+}
+
+// callPromptWithAdmission is callWithAdmission for a prompt. If the caller's
+// context ends after the prompt was written, the response wait is returned to
+// the caller to keep prompt admission reserved through Pi's actual decision.
+func (s *Session) callPromptWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, *promptDecisionWait, error) {
+	id, ch, err := s.beginRPC(ctx, cmd, admit)
+	if err != nil {
+		return rpcResponse{}, nil, err
+	}
+
+	timeout := time.NewTimer(2 * time.Minute)
+	select {
+	case resp := <-ch:
+		timeout.Stop()
+		s.clearPendingRPC(id)
+		return resp, nil, nil
+	case <-s.done:
+		timeout.Stop()
+		s.clearPendingRPC(id)
+		return rpcResponse{}, nil, fmt.Errorf("agent process exited")
+	case <-timeout.C:
+		s.clearPendingRPC(id)
+		return rpcResponse{}, nil, fmt.Errorf("timed out waiting for pi response")
+	case <-ctx.Done():
+		return rpcResponse{}, &promptDecisionWait{session: s, id: id, ch: ch, timeout: timeout}, ctx.Err()
 	}
 }
 

@@ -54,6 +54,10 @@ type ReferenceFile struct {
 type ReferenceSet struct {
 	Revision uint64
 	Files    []ReferenceFile
+	// OnRefused runs once if this prompt reaches a terminal refusal. The API
+	// uses it to release the new inventory rows staged for this send even after
+	// its HTTP request disconnected and returned without the outcome.
+	OnRefused func()
 }
 
 var (
@@ -404,7 +408,7 @@ func (s *Session) admitReferences(st *stagedReferences) error {
 func (s *Session) rejectLegacyReferences() error {
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
-	if len(s.activeReferences) > 0 {
+	if len(s.activeReferences) > 0 || s.pendingReferences != nil {
 		return ErrAttachmentsChanged
 	}
 	return nil

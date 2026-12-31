@@ -188,11 +188,11 @@ func (ro *Router) writeModifyResolutionError(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-func (ro *Router) releaseRefusedModifyStaged(ctx context.Context, ownerID int64, artifactID, sessionID string, resolved *modifyReferenceResolution) {
-	if resolved == nil || len(resolved.StagedIDs) == 0 {
+func (ro *Router) releaseRefusedModifyStaged(ctx context.Context, ownerID int64, artifactID, sessionID string, stagedIDs []string) {
+	if len(stagedIDs) == 0 {
 		return
 	}
-	if _, err := ro.ReleaseModifyStagedUploads(ctx, ownerID, artifactID, sessionID, resolved.StagedIDs); err != nil {
+	if _, err := ro.ReleaseModifyStagedUploads(ctx, ownerID, artifactID, sessionID, stagedIDs); err != nil {
 		slog.WarnContext(context.WithoutCancel(ctx), "release refused modify attachment upload",
 			slog.String("session_id", sessionID), slog.String("err", err.Error()))
 	}
@@ -330,11 +330,21 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 		files[i] = agent.ReferenceFile{Summary: file.Summary, Data: file.Data}
 	}
 	refs := &agent.ReferenceSet{Revision: upload.Revision, Files: files}
+	if len(resolved.StagedIDs) > 0 {
+		// The HTTP handler can be gone by the time Pi decides. Release exactly
+		// this send's new staged rows when admission reaches a terminal
+		// refusal, without retaining the resolved file bytes in the callback.
+		stagedIDs := append([]string(nil), resolved.StagedIDs...)
+		artifactID, sessionID := s.ArtifactID(), s.ID
+		refs.OnRefused = func() {
+			ro.releaseRefusedModifyStaged(context.Background(), ownerID, artifactID, sessionID, stagedIDs)
+		}
+	}
 	heldTo := ro.modifyPromptHeldTo(r, s, req.ExpectPrivateState)
 	result, promptErr := s.PromptWithReferences(r.Context(), submissionID, fingerprint, idleOnly, heldTo,
 		req.Message, upload.MarkImages, descriptors, req.TimeZone, refusalFn, refs)
 	if modifySubmissionShouldReleaseStaged(resolved, result, promptErr) {
-		ro.releaseRefusedModifyStaged(r.Context(), ownerID, s.ArtifactID(), s.ID, resolved)
+		ro.releaseRefusedModifyStaged(r.Context(), ownerID, s.ArtifactID(), s.ID, resolved.StagedIDs)
 	}
 	releaseResolution()
 	ro.writePromptSubmissionOutcome(w, r, s, result, promptErr)
