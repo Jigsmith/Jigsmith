@@ -2449,7 +2449,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // exact idle waiter even if the browser slept through the stream event.
   function pauseQuestion(id) {
     if (!admitted || observing || admitted.stopRequested || admitted.external ||
-        pendingQuestions.get(id) !== 'questions' || !streamId ||
+        pendingQuestions.get(id)?.kind !== 'questions' || !streamId ||
         !document.getElementById('agent-interaction-' + id)?.querySelector('form')) return false;
     closeEvents();
     admitted.paused = id;
@@ -2520,7 +2520,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       run.request = previous;
       run.exchanges = exchanges;
       run.retryQuestion = requestId;
-      pendingQuestions.set(requestId, 'questions');
+      pendingQuestions.set(requestId, { kind: 'questions', submissionId: run.submissionId || null });
       settleQuestionPhase();
       return { ok: false, retryStream: streamId, message: result.message };
     }
