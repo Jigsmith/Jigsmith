@@ -10,6 +10,9 @@ node build.mjs --check my-tool          # type-check, and run app_tests.blood if
 node build.mjs my-tool my-tool.html     # build
 ```
 
+[benchmark](benchmark/README.md) compares five artifacts built both ways. `npm test` checks
+the runtime.
+
 Needs Linux, Node 22+, `flock`, and Clang and LLD 19 (`apt install clang-19 lld-19`).
 The first build downloads Blood 0.0.29 to `~/.cache/jigsmith/blood` and checks its
 SHA-256. It takes a minute or two; later builds take seconds to a minute. Builds
@@ -49,7 +52,10 @@ Things to know:
 - Text is painted on a canvas. Controls have real accessible elements, and other
   visible text is copied to a hidden element, but people cannot select it or find it
   with the browser's search, and off-screen content is not exposed.
-- Each file carries the whole ui runtime.
+- A swipe scrolls, but stops when the finger lifts.
+- Setting a field from a script, as Playwright's `fill` does, adds to its text instead
+  of replacing it.
+- Each file carries the whole ui runtime, about 660 KB.
 - Blood is pre-alpha and its ABI changes. The version is pinned, and the build edits
   a few lines of its browser host; it stops if they no longer match.
 
