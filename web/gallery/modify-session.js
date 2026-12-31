@@ -1417,16 +1417,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return announced ? { ...refused, announced } : held ? { kind: 'held', message: reason } : refused;
   }
 
-  // A retry owns the retained uncertainty only while it still names that
-  // submission on this stream with the same frozen selection. Derive it on
-  // admission for both a fresh retry and a waiting row that already carries
-  // its submission id, before any gate can read it.
+  // Matching the retained submission id owns its incomplete observation even
+  // when the current privacy choice no longer matches the frozen request. A
+  // privacy mismatch is held separately before dispatch; it does not rewrite
+  // the outcome of the earlier submission.
   function retainsUncertainSubmission(entry) {
     const memo = uncertainSubmission;
-    if (!entry?.submissionId || !entry.submissionSignature || memo?.id !== entry.submissionId) return false;
-    return memo.sessionId === sessionId && memo.streamId === streamId
-      && memo.signature === entry.submissionSignature
-      && entry.hasSelection && selectionIdentity(entry) === memo.signature;
+    return Boolean(entry?.submissionId && entry.hasSelection
+      && memo?.id === entry.submissionId
+      && memo.sessionId === sessionId && memo.streamId === streamId);
   }
 
   // Fresh and queued requests share the same admission and version checks.

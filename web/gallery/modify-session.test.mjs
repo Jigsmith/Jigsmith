@@ -7181,84 +7181,198 @@ for (const change of ['none', 'replacement', 'clear']) {
   });
 }
 
+// Bring an uncertain upload (direct from the composer or originally queued) to
+// the point where its next retry can start behind a controllable gate.
+async function uncertainUploadForRetry({ retryPath, privacy = privacyStub(false) } = {}) {
+  const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
+  let composer;
+  let gate = null;
+  let h;
+  h = await harness({
+    privacy,
+    beforeSend: async () => gate ? gate.promise : { headSeq: 7, frameCurrent: true },
+    onAttachments: state => composer?.setAttachments?.(state),
+    onAdmitted: (draft, meta = {}) => { if (meta.direct) composer?.acceptDraft?.(draft); },
+    responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [original], attachment_revision: 1,
+        private_state: false, privacy_revision: 0
+      }),
+      prompt: () => {
+        const calls = h.api.prompts().length;
+        if (retryPath === 'queued' && calls === 1) return acceptedSubmission();
+        return calls === (retryPath === 'queued' ? 2 : 1)
+          ? Promise.reject(new Error('network down')) : acceptedSubmission();
+      },
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+        return json(201, {
+          sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
+          attachments: [original], attachment_revision: 1,
+          submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
+        });
+      }
+    }
+  });
+  let id;
+  if (retryPath === 'direct') {
+    assert.equal(await h.session.prepare(), true);
+    composer = await attachComposer(h);
+    h.page.byId('modify-request').value = 'Change with file';
+    assert.equal((await composer.sendDraft()).kind, 'held');
+    id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  } else {
+    assert.equal((await h.session.submit(draft('First ordinary'))).kind, 'accepted');
+    const upload = { ...attachedDraft('Change with file', [original]),
+      id: 'queued-upload', attachmentRevision: 1 };
+    assert.equal((await h.session.submit(upload)).kind, 'queued');
+    h.echo('First ordinary');
+    h.emit({ type: 'agent_settled' });
+    await h.settle(); await h.settle(); await h.settle();
+    assert.equal(h.api.prompts().length, 2);
+    id = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
+    assert.equal(h.queueRow.hidden(), false, 'the uncertain upload waits in the queue');
+  }
+  return {
+    h, composer, id, original, privacy,
+    startRetry() {
+      gate = deferred();
+      return {
+        sending: retryPath === 'direct' ? composer.sendDraft() : h.queueRow.send(),
+        resolveGate: value => gate.resolve(value)
+      };
+    }
+  };
+}
+
+// Shift the privacy toggle either to a pending press (its write still open) or
+// through the stream's server-reported state. Both change what a retry means.
+async function shiftPrivacy(h, privacy, mode) {
+  assert.equal(privacy.intended, false);
+  privacy.intended = true;
+  if (mode === 'reported') {
+    h.emit({ type: 'jigsmith_privacy', private_state: true, privacy_revision: 1 });
+    await h.settle();
+    assert.equal(privacy.enabled, true);
+    return { finish: async () => {} };
+  }
+  privacy.busy = true;
+  const answer = deferred();
+  h.api.set('privacy', () => answer.promise);
+  const changing = h.session.setPrivate(true);
+  return {
+    async finish() {
+      answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+      await changing;
+      privacy.busy = false;
+    }
+  };
+}
+
 for (const retryPath of ['direct', 'queued']) {
   test(`an accepted ${retryPath} retry during failed preflight settles incomplete and holds the queue`, async () => {
-    const original = { id: 'saved-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 };
-    let gate = null;
-    let composer;
-    const h = await harness({
-      beforeSend: async () => gate ? gate.promise : { headSeq: 7, frameCurrent: true },
-      onAttachments: state => composer?.setAttachments?.(state),
-      onAdmitted: (draft, meta = {}) => { if (meta.direct) composer?.acceptDraft?.(draft); },
-      responses: {
-        create: () => json(201, {
-          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
-          attachments: [original], attachment_revision: 1
-        }),
-        prompt: () => retryPath === 'queued' && h.api.prompts().length === 1
-          ? acceptedSubmission() : Promise.reject(new Error('network down')),
-        ticket: call => {
-          const query = new URLSearchParams(call.query);
-          if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
-          return json(201, {
-            sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 0,
-            attachments: [original], attachment_revision: 1,
-            submission: { id: query.get('submission_id'), status: 'unknown', sequence: 0 }
-          });
-        }
-      }
-    });
-    let id;
-    let sending;
+    const u = await uncertainUploadForRetry({ retryPath });
+    const retry = u.startRetry();
+    await u.h.settle();
     if (retryPath === 'direct') {
-      assert.equal(await h.session.prepare(), true);
-      composer = await attachComposer(h);
-      h.page.byId('modify-request').value = 'Change with file';
-      assert.equal((await composer.sendDraft()).kind, 'held');
-      id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
-      gate = deferred();
-      sending = composer.sendDraft();
-      await h.settle();
-      assert.equal((await h.session.submit(draft('Queued follow-up'))).kind, 'queued');
+      assert.equal((await u.h.session.submit(draft('Queued follow-up'))).kind, 'queued');
     } else {
-      assert.equal((await h.session.submit(draft('First ordinary'))).kind, 'accepted');
-      const upload = { ...attachedDraft('Change with file', [original]),
-        id: 'queued-upload', attachmentRevision: 1 };
-      assert.equal((await h.session.submit(upload)).kind, 'queued');
-      h.echo('First ordinary');
-      h.emit({ type: 'agent_settled' });
-      await h.settle(); await h.settle(); await h.settle();
-      assert.equal(h.api.prompts().length, 2);
-      id = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
-      assert.equal(h.queueRow.hidden(), false, 'the uncertain upload waits in the queue');
-      gate = deferred();
-      sending = h.queueRow.send();
-      await h.settle();
-      assert.equal(h.api.prompts().length, 2, 'the waiting-row retry waits on its preflight');
+      assert.equal(u.h.api.prompts().length, 2, 'the waiting-row retry waits on its preflight');
     }
-    h.emit({ type: 'message_end',
-      message: { role: 'user', content: 'Change with file', timestamp: 1 }, submission_id: id });
+    u.h.emit({ type: 'message_end',
+      message: { role: 'user', content: 'Change with file', timestamp: 1 }, submission_id: u.id });
     if (retryPath === 'queued') {
-      assert.equal((await h.session.submit(draft('Queued follow-up'))).kind, 'queued');
+      assert.equal((await u.h.session.submit(draft('Queued follow-up'))).kind, 'queued');
     }
-    h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: id });
-    h.emit({ type: 'agent_settled', submission_id: id });
-    await h.settle();
-
-    gate.resolve(null);
-    await h.settle();
-    const result = await sending;
+    u.h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: u.id });
+    u.h.emit({ type: 'agent_settled', submission_id: u.id });
+    await u.h.settle();
+    retry.resolveGate(null);
+    await u.h.settle();
+    const result = await retry.sending;
     if (retryPath === 'direct') assert.equal(result.kind, 'accepted', 'acceptance during preflight is honored');
-    assert.equal(h.api.prompts().length, retryPath === 'direct' ? 1 : 2,
+    assert.equal(u.h.api.prompts().length, retryPath === 'direct' ? 1 : 2,
       'the failed retry dispatches nothing');
-    assert.equal(h.finished.at(-1).outcome, 'done');
-    assert.equal(h.finished.at(-1).complete, false, 'the retry stays incomplete and withholds Undo');
-    assert.equal(h.queueRow.hidden(), false, 'the held queue stays for review');
-    assert.equal(h.queueRow.prompt(), 'Queued follow-up');
-    assert.equal(h.queueRow.sendHidden(), false);
-    composer?.dispose();
-    h.dispose();
+    assert.equal(u.h.finished.at(-1).outcome, 'done');
+    assert.equal(u.h.finished.at(-1).complete, false, 'the retry stays incomplete and withholds Undo');
+    assert.equal(u.h.queueRow.hidden(), false, 'the held queue stays for review');
+    assert.equal(u.h.queueRow.prompt(), 'Queued follow-up');
+    assert.equal(u.h.queueRow.sendHidden(), false);
+    u.composer?.dispose();
+    u.h.dispose();
   });
+}
+
+// R25: a privacy mismatch with an uncertain queued upload must never turn the
+// original submission into a complete observed run or resend its frozen wire.
+for (const retryPath of ['direct', 'queued']) {
+  for (const toggle of ['pending', 'reported']) {
+    test(`a ${toggle} privacy change holds a ${retryPath} uncertain retry and keeps late acceptance incomplete`, async () => {
+      const pass = await uncertainUploadForRetry({ retryPath });
+      let pending = retryPath === 'queued' ? await shiftPrivacy(pass.h, pass.privacy, toggle) : null;
+      const passRetry = pass.startRetry();
+      await pass.h.settle();
+      if (retryPath === 'direct') pending = await shiftPrivacy(pass.h, pass.privacy, toggle);
+      passRetry.resolveGate({ headSeq: 8, frameCurrent: true });
+      await pass.h.settle();
+      if (toggle === 'pending') {
+        assert.equal(pass.h.api.prompts().length, retryPath === 'queued' ? 2 : 1,
+          'the pending privacy write keeps the retry before dispatch');
+        await pending.finish();
+        await pass.h.settle();
+      }
+      const held = await passRetry.sending;
+      if (retryPath === 'direct') {
+        assert.equal(held.kind, 'held');
+        assert.equal(held.review, true);
+        assert.match(held.message, /private mode changed/);
+      } else {
+        assert.match(pass.h.queueRow.status(), /private mode changed/);
+        assert.equal(pass.h.queueRow.sendHidden(), true, 'the mismatched retry needs review');
+        assert.equal(pass.h.queueRow.restoreHidden(), false);
+      }
+      assert.equal(pass.h.api.prompts().length, retryPath === 'queued' ? 2 : 1,
+        'the mismatched frozen request is never resent');
+
+      const reviewed = retryPath === 'queued'
+        ? (pass.h.queueRow.restore(), await pass.h.session.submit({
+          ...attachedDraft('Change with file', [pass.original]), attachmentRevision: 1
+        }))
+        : await pass.composer.sendDraft();
+      assert.equal(reviewed.kind, 'accepted');
+      assert.equal(pass.h.api.promptHeaders().at(-1)['X-Jigsmith-Submission-ID'] !== pass.id, true,
+        'only the explicitly reviewed send starts a new intent');
+      assert.equal(pass.h.api.promptBodies().at(-1).expect_private_state, true);
+      pass.composer?.dispose();
+      pass.h.dispose();
+
+      const fail = await uncertainUploadForRetry({ retryPath });
+      const pendingFail = retryPath === 'queued' ? await shiftPrivacy(fail.h, fail.privacy, toggle) : null;
+      const failRetry = fail.startRetry();
+      await fail.h.settle();
+      const pendingFailNow = retryPath === 'direct'
+        ? await shiftPrivacy(fail.h, fail.privacy, toggle) : pendingFail;
+      fail.h.emit({ type: 'message_end',
+        message: { role: 'user', content: 'Change with file', timestamp: 1 }, submission_id: fail.id });
+      fail.h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated', submission_id: fail.id });
+      fail.h.emit({ type: 'agent_settled', submission_id: fail.id });
+      await fail.h.settle();
+      failRetry.resolveGate(null);
+      await fail.h.settle();
+      const accepted = await failRetry.sending;
+      if (retryPath === 'direct') assert.equal(accepted.kind, 'accepted');
+      await pendingFailNow.finish();
+      assert.equal(fail.h.api.prompts().length, retryPath === 'queued' ? 2 : 1,
+        'no wrong-privacy or duplicate retry is dispatched');
+      assert.equal(fail.h.finished.at(-1).outcome, 'done');
+      assert.equal(fail.h.finished.at(-1).complete, false, 'Undo is withheld');
+      assert.equal(fail.h.queueRow.hidden(), true, 'matching acceptance releases the queued upload');
+      fail.composer?.dispose();
+      fail.h.dispose();
+    });
+  }
 }
 
 test('matching acceptance during a failed retry preflight keeps the run, Stop and paused answer', async () => {
