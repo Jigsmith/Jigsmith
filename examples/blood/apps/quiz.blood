@@ -1,0 +1,152 @@
+/// Compact arithmetic quiz for the browser preview wrapper.
+namespace preview
+
+@derive(Copy)
+enum Msg { Answer4, Answer5, Answer6, Restart }
+
+struct Model {
+    index: u64 = 0
+    score: u64 = 0
+}
+
+priv fn prompt(index: u64) -> str {
+    match index {
+        0u64 => "2 + 3"
+        1u64 => "4 + 2"
+        2u64 => "9 - 5"
+        _ => "Done"
+    }
+}
+
+priv fn is_correct(index: u64, answer: u64) -> bool {
+    match index {
+        0u64 => answer == 5u64
+        1u64 => answer == 6u64
+        2u64 => answer == 4u64
+        _ => false
+    }
+}
+
+priv fn submit(mut s: Model, answer: u64) {
+    if s.index < 3u64 {
+        if is_correct(s.index, answer) {
+            s.score += 1u64
+        }
+        s.index += 1u64
+    }
+}
+
+/// Draws the quiz from `s`.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let wide = v.vp().w >= 520.0
+    let edge = if wide { 32.0 } else { 16.0 }
+    let card_w = if wide { 480.0 } else { v.vp().w - edge * 2.0 }
+    let card_pad = if wide { 26.0 } else { 20.0 }
+    let card_gap = if wide { 18.0 } else { 14.0 }
+    let button_pad = if wide { ui.Insets.xy(30.0, 15.0) } else { ui.Insets.xy(22.0, 13.0) }
+    let bg = ui.Color.from_rgb(0x0e141cu32, 1.0)
+    let surface = ui.Color.from_rgb(0x172231u32, 1.0)
+    let panel = ui.Color.from_rgb(0x1e2c3fu32, 1.0)
+    let border = ui.Color.from_rgb(0x2d415au32, 1.0)
+    let text = ui.Color.from_rgb(0xf2f6fbu32, 1.0)
+    let muted = ui.Color.from_rgb(0x96a8bdu32, 1.0)
+    let accent = ui.Color.from_rgb(0x58d6acu32, 1.0)
+    let button_bg = ui.Color.from_rgb(0x24374fu32, 1.0)
+    let root_style = v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.all(edge) })
+    let card_style = v.style(ui.Style {
+        bg: .Some(surface)
+        border: .Some(border)
+        border_w: 1.0
+        radius: 20.0
+        pad: ui.Insets.all(card_pad)
+        shadow_blur: 24.0
+        shadow_dy: 8.0
+        shadow_alpha: 0.35
+    })
+    let title_style = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(if wide { 24.0 } else { 20.0 }, ui.FACE_SEMIBOLD) })
+    let subtitle_style = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+    let badge_style = v.style(ui.Style {
+        bg: .Some(panel)
+        border: .Some(border)
+        border_w: 1.0
+        radius: 999.0
+        pad: ui.Insets.xy(14.0, 7.0)
+    })
+    let score_style = v.style(ui.Style { color: .Some(accent), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let panel_style = v.style(ui.Style {
+        bg: .Some(panel)
+        border: .Some(border)
+        border_w: 1.0
+        radius: 14.0
+        pad: ui.Insets.xy(16.0, 16.0)
+    })
+    let progress_style = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let question_style = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(if wide { 42.0 } else { 34.0 }, ui.FACE_SEMIBOLD) })
+    let done_style = v.style(ui.Style { color: .Some(accent), font: ui.Font.sized(if wide { 40.0 } else { 32.0 }, ui.FACE_SEMIBOLD) })
+    let answer_style = v.style(ui.Style {
+        bg: .Some(button_bg)
+        hover_bg: .Some(ui.Color.over_srgb(button_bg, text, 0.12))
+        pressed_bg: .Some(ui.Color.over_srgb(button_bg, text, 0.22))
+        border: .Some(border)
+        border_w: 1.0
+        radius: 14.0
+        pad: button_pad
+        color: .Some(text)
+        font: ui.Font.sized(if wide { 22.0 } else { 20.0 }, ui.FACE_SEMIBOLD)
+    })
+    let restart_style = v.style(ui.Style {
+        bg: .Some(panel)
+        hover_bg: .Some(ui.Color.over_srgb(panel, text, 0.10))
+        pressed_bg: .Some(ui.Color.over_srgb(panel, text, 0.18))
+        border: .Some(border)
+        border_w: 1.0
+        radius: 12.0
+        pad: ui.Insets.xy(20.0, 10.0)
+        color: .Some(muted)
+        hover_color: .Some(text)
+        font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+    })
+    v.col("root", ui.Box { style: root_style, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+        v.col("card", ui.Box { style: card_style, w: .Fixed { pt: card_w }, gap: card_gap }, |mut v| {
+            v.row("header", ui.Box { align: .Center, justify: .SpaceBetween }, |mut v| {
+                v.col("titles", ui.Box { gap: 3.0, w: .Fill }, |mut v| {
+                    v.text("title", "Quick Math", title_style)
+                    v.text("subtitle", "Three sums, one score", subtitle_style)
+                })
+                v.row("score-badge", ui.Box { style: badge_style, align: .Center, w: .Hug }, |mut v| {
+                    v.text("score", "Score ${s.score}", score_style)
+                })
+            })
+            v.col("question-panel", ui.Box { style: panel_style, align: .Center, gap: 6.0 }, |mut v| {
+                v.text("progress", if s.index < 3u64 { "Question ${s.index + 1u64} of 3" } else { "Quiz complete" }, progress_style)
+                if s.index < 3u64 {
+                    v.text("question", prompt(s.index), question_style)
+                } else {
+                    v.text("done", "Done", done_style)
+                }
+            })
+            v.row("answers", ui.Box { align: .Center, justify: .Center, gap: if wide { 18.0 } else { 12.0 } }, |mut v| {
+                v.button_styled("answer-4", "4", answer_style, .Answer4)
+                v.button_styled("answer-5", "5", answer_style, .Answer5)
+                v.button_styled("answer-6", "6", answer_style, .Answer6)
+            })
+            v.row("footer", ui.Box { align: .Center, justify: .Center }, |mut v| {
+                v.button_styled("restart", "Restart", restart_style, .Restart)
+            })
+        })
+    })
+}
+
+/// Applies `msg` to `s` and returns the command sink.
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        Msg.Answer4 => submit(mut s, 4u64)
+        Msg.Answer5 => submit(mut s, 5u64)
+        Msg.Answer6 => submit(mut s, 6u64)
+        Msg.Restart => {
+            s.index = 0
+            s.score = 0
+        }
+    }
+    cmds
+}

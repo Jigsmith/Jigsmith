@@ -144,6 +144,8 @@ make run         # go run ./cmd/server
 make lint        # golangci-lint run ./...
 ```
 
+For experimental offline WebAssembly artifacts, see [Building with Blood UI](examples/blood/README.md).
+
 ### Linting
 
 `make lint` runs [golangci-lint](https://golangci-lint.run) (config in

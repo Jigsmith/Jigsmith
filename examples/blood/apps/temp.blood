@@ -1,0 +1,96 @@
+/// Compact responsive thermostat for the browser preview wrapper.
+namespace preview
+
+@derive(Copy)
+enum Msg { Warmer, Cooler, ToggleUnits, Reset }
+
+struct Model {
+    temp: u64 = 20
+    fahrenheit: bool = false
+}
+
+priv fn reading(s: Model) -> str {
+    if s.fahrenheit {
+        let f: u64 = (s.temp * 18 + 325) / 10
+        "${f} F"
+    } else {
+        "${s.temp} C"
+    }
+}
+
+/// Draws the thermostat from `s`.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let wide = v.vp().w >= 520.0
+    let edge = if wide { 32.0 } else { 16.0 }
+    let card_pad = if wide { 28.0 } else { 20.0 }
+    let card_gap = if wide { 20.0 } else { 16.0 }
+    let bg = ui.Color.from_rgb(0x0f1720u32, 1.0)
+    let surface = ui.Color.from_rgb(0x172331u32, 1.0)
+    let panel = ui.Color.from_rgb(0x1e2d3eu32, 1.0)
+    let border = ui.Color.from_rgb(0x2d4055u32, 1.0)
+    let text = ui.Color.from_rgb(0xf1f5f9u32, 1.0)
+    let muted = ui.Color.from_rgb(0x93a4b8u32, 1.0)
+    let accent = ui.Color.from_rgb(0x4cc9f0u32, 1.0)
+    let warm = ui.Color.from_rgb(0xff9f6bu32, 1.0)
+    let root_style = v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.all(edge) })
+    let card_style = v.style(ui.Style {
+        bg: .Some(surface)
+        border: .Some(border)
+        border_w: 1.0
+        radius: 22.0
+        pad: ui.Insets.all(card_pad)
+        shadow_blur: 26.0
+        shadow_dy: 8.0
+        shadow_alpha: 0.35
+    })
+    let title_style = v.style(ui.Style {
+        color: .Some(muted)
+        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+    })
+    let panel_style = v.style(ui.Style {
+        bg: .Some(panel)
+        border: .Some(border)
+        border_w: 1.0
+        radius: 18.0
+        pad: ui.Insets.xy(16.0, if wide { 18.0 } else { 14.0 })
+    })
+    let reading_style = v.style(ui.Style {
+        color: .Some(if s.fahrenheit { warm } else { accent })
+        font: ui.Font.aligned(if wide { 68.0 } else { 56.0 }, ui.FACE_BOLD, .Center)
+    })
+    let note_style = v.style(ui.Style {
+        color: .Some(muted)
+        font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center)
+    })
+    v.col("root", ui.Box { style: root_style, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+        v.col("card", ui.Box { style: card_style, w: .Fill, max_w: if wide { 460.0 } else { 340.0 }, gap: card_gap, align: .Center }, |mut v| {
+            v.text("title", "Thermostat", title_style)
+            v.col("display-panel", ui.Box { style: panel_style, w: .Fill, align: .Center, gap: 6.0 }, |mut v| {
+                v.text("reading", reading(s), reading_style)
+                v.text("unit-note", if s.fahrenheit { "Fahrenheit" } else { "Celsius" }, note_style)
+            })
+            v.row("temperature-controls", ui.Box { align: .Center, justify: .Center, gap: if wide { 16.0 } else { 10.0 } }, |mut v| {
+                v.button("warmer", "Warmer", .Warmer)
+                v.button("cooler", "Cooler", .Cooler)
+            })
+            v.row("unit-controls", ui.Box { align: .Center, justify: .Center, gap: if wide { 16.0 } else { 10.0 } }, |mut v| {
+                v.button("toggle-units", "Toggle Units", .ToggleUnits)
+                v.button("reset", "Reset", .Reset)
+            })
+        })
+    })
+}
+
+/// Applies `msg` to `s` and returns the command sink.
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        Msg.Warmer => s.temp = std.num.clamp<u64>(s.temp + 1, 16, 24)
+        Msg.Cooler => s.temp = std.num.clamp<u64>(s.temp - 1, 16, 24)
+        Msg.ToggleUnits => s.fahrenheit = !s.fahrenheit
+        Msg.Reset => {
+            s.temp = 20
+            s.fahrenheit = false
+        }
+    }
+    cmds
+}

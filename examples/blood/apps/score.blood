@@ -1,0 +1,119 @@
+/// Compact scoreboard with a scoring history for undo.
+namespace preview
+
+@derive(Copy)
+enum Msg { Home, Away, Undo, Reset }
+
+@derive(Copy)
+enum Side { Home, Away }
+
+struct Model {
+    home: u64 = 0u64
+    away: u64 = 0u64
+    history: Vec<Side> = []
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let away_ink = ui.Color.srgb(110u8, 170u8, 250u8, 1.0)
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(20.0) })
+    let title = v.style(ui.Style {
+        font: ui.Font.aligned(24.0, ui.FACE_BOLD, .Center)
+        color: .Some(t.text)
+    })
+    let subtitle = v.style(ui.Style {
+        font: ui.Font { scale: 0.92, align: .Center }
+        color: .Some(t.muted)
+    })
+    let board = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        radius: 20.0
+        corners: .Squircle
+        pad: ui.Insets.all(18.0)
+    })
+    let home_card = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.12))
+        border_w: 1.0
+        border: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.38))
+        radius: 14.0
+        pad: ui.Insets.xy(8.0, 20.0)
+    })
+    let away_card = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(t.surface, away_ink, 0.12))
+        border_w: 1.0
+        border: .Some(ui.Color.over_srgb(t.surface, away_ink, 0.38))
+        radius: 14.0
+        pad: ui.Insets.xy(8.0, 20.0)
+    })
+    let home_score = v.style(ui.Style {
+        font: ui.Font.aligned(30.0, ui.FACE_BOLD, .Center)
+        color: .Some(t.accent)
+    })
+    let away_score = v.style(ui.Style {
+        font: ui.Font.aligned(30.0, ui.FACE_BOLD, .Center)
+        color: .Some(away_ink)
+    })
+    let actions = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        radius: 16.0
+        pad: ui.Insets.xy(14.0, 12.0)
+    })
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 16.0, style: root }) { mut v =>
+        v.col("panel", ui.Box { max_w: 520.0, gap: 14.0 }) { mut v =>
+            v.col("heading", ui.Box { gap: 4.0 }) { mut v =>
+                v.text("title", "Scoreboard", title)
+                v.text("subtitle", "Tap a side to add a point", subtitle)
+            }
+            v.col("board", ui.Box { style: board, gap: 16.0 }) { mut v =>
+                v.row("scores", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    v.col("home-card", ui.Box { style: home_card, align: .Center }) { mut v =>
+                        v.text("home-score", "Home ${s.home}", home_score)
+                    }
+                    v.col("away-card", ui.Box { style: away_card, align: .Center }) { mut v =>
+                        v.text("away-score", "Away ${s.away}", away_score)
+                    }
+                }
+                v.row("scoring", ui.Box { gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+                    v.button("home-point", "Home +1", Msg.Home)
+                    v.button("away-point", "Away +1", Msg.Away)
+                }
+            }
+            v.row("history", ui.Box { style: actions, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+                v.button("undo", "Undo", Msg.Undo)
+                v.button("reset", "Reset", Msg.Reset)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Home => {
+            s.home += 1
+            s.history.push(Side.Home)
+        }
+        .Away => {
+            s.away += 1
+            s.history.push(Side.Away)
+        }
+        .Undo => {
+            if !s.history.is_empty() {
+                let last = s.history.pop() ?? Side.Home
+                match last {
+                    .Home => s.home -= 1
+                    .Away => s.away -= 1
+                }
+            }
+        }
+        .Reset => {
+            s.home = 0
+            s.away = 0
+            s.history.clear()
+        }
+    }
+    move cmds
+}

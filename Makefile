@@ -39,3 +39,11 @@ run:
 
 clean:
 	rm -rf bin/
+
+# Experimental. Blood's preview compiler shares one mutable store per source tree.
+.PHONY: blood-examples
+blood-examples:
+	mkdir -p bin/blood
+	set -e; for view in examples/blood/apps/*.blood; do \
+		node scripts/build-blood.mjs "$$view" "bin/blood/$$(basename "$$view" .blood).html"; \
+	done

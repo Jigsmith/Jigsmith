@@ -1,0 +1,119 @@
+namespace preview
+
+@derive(Copy)
+enum Msg { ShipRed, ShipBlue, ShipGold, Restock }
+
+struct Model {
+    red: u64 = 8
+    blue: u64 = 5
+    gold: u64 = 2
+}
+
+fn low_count(s: Model) -> u64 {
+    let count: u64 = 0u64
+    if s.red <= 2u64 { count += 1u64 }
+    if s.blue <= 2u64 { count += 1u64 }
+    if s.gold <= 2u64 { count += 1u64 }
+    count
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let compact = vp.w < 520.0
+    let low = low_count(s)
+    let total = s.red + s.blue + s.gold
+    let has_low = low > 0u64
+    let card_h = if compact { 42.0 } else { 48.0 }
+    let panel_w = if compact { vp.w - 32.0 } else { 520.0 }
+    let page = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x090d14u32, 1.0)), pad: ui.Insets.all(if compact { 16.0 } else { 24.0 }) })
+    let panel = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x111826u32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x263142u32, 1.0)), radius: if compact { 18.0 } else { 22.0 }, pad: ui.Insets.all(if compact { 16.0 } else { 22.0 }), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35 })
+    let title_st = v.style(ui.Style.plain().with_font(ui.Font.sized(if compact { 22.0 } else { 24.0 }, ui.FACE_BOLD)).with_color(ui.Color.from_rgb(0xf8fafcu32, 1.0)))
+    let sub_st = v.style(ui.Style.plain().with_font(ui.Font.sized(12.0, ui.FACE_REGULAR)).with_color(ui.Color.from_rgb(0x94a3b8u32, 1.0)))
+    let value_font = ui.Font.aligned(if compact { 14.0 } else { 15.0 }, ui.FACE_MEDIUM, .Center)
+    let red_card = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x2a1518u32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x5b2328u32, 1.0)), radius: 12.0 })
+    let blue_card = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x121d2eu32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x1e3a5fu32, 1.0)), radius: 12.0 })
+    let gold_card = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x2a2113u32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x5c4318u32, 1.0)), radius: 12.0 })
+    let total_card = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x17202eu32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x2a374bu32, 1.0)), radius: 12.0 })
+    let low_bg = if has_low { ui.Color.from_rgb(0x2a2113u32, 1.0) } else { ui.Color.from_rgb(0x12241au32, 1.0) }
+    let low_border = if has_low { ui.Color.from_rgb(0x6b4e16u32, 1.0) } else { ui.Color.from_rgb(0x1f4d33u32, 1.0) }
+    let low_card = v.style(ui.Style { bg: .Some(low_bg), border_w: 1.0, border: .Some(low_border), radius: 12.0 })
+    let red_text = v.style(ui.Style.plain().with_font(value_font).with_color(ui.Color.from_rgb(0xffb4b4u32, 1.0)))
+    let blue_text = v.style(ui.Style.plain().with_font(value_font).with_color(ui.Color.from_rgb(0xbfdbfeu32, 1.0)))
+    let gold_text = v.style(ui.Style.plain().with_font(value_font).with_color(ui.Color.from_rgb(0xfde68au32, 1.0)))
+    let total_text = v.style(ui.Style.plain().with_font(value_font).with_color(ui.Color.from_rgb(0xe2e8f0u32, 1.0)))
+    let low_color = if has_low { ui.Color.from_rgb(0xfcd34du32, 1.0) } else { ui.Color.from_rgb(0x86efacu32, 1.0) }
+    let low_text = v.style(ui.Style.plain().with_font(value_font).with_color(low_color))
+    let bar = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0d131eu32, 1.0)), border_w: 1.0, border: .Some(ui.Color.from_rgb(0x1f2b3du32, 1.0)), radius: 14.0, pad: ui.Insets.xy(10.0, 7.0) })
+    v.col("root", ui.Box { style: page, w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+        v.col("panel", ui.Box { style: panel, w: .Fixed { pt: panel_w }, h: .Hug, gap: if compact { 12.0 } else { 16.0 } }, |mut v| {
+            v.col("header", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                v.text("title", "Warehouse", title_st)
+                v.text("subtitle", "Track and ship stock", sub_st)
+            })
+            v.row("stock", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                v.col("red-card", ui.Box { style: red_card, w: .Fill, h: .Fixed { pt: card_h }, align: .Center, justify: .Center }, |mut v| {
+                    v.text("red-value", "Red ${s.red}", red_text)
+                })
+                v.col("blue-card", ui.Box { style: blue_card, w: .Fill, h: .Fixed { pt: card_h }, align: .Center, justify: .Center }, |mut v| {
+                    v.text("blue-value", "Blue ${s.blue}", blue_text)
+                })
+                v.col("gold-card", ui.Box { style: gold_card, w: .Fill, h: .Fixed { pt: card_h }, align: .Center, justify: .Center }, |mut v| {
+                    v.text("gold-value", "Gold ${s.gold}", gold_text)
+                })
+            })
+            v.row("summary", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                v.col("total-card", ui.Box { style: total_card, w: .Fill, h: .Fixed { pt: card_h }, align: .Center, justify: .Center }, |mut v| {
+                    v.text("total-value", "Total ${total}", total_text)
+                })
+                v.col("low-card", ui.Box { style: low_card, w: .Fill, h: .Fixed { pt: card_h }, align: .Center, justify: .Center }, |mut v| {
+                    v.text("low-value", "Low ${low}", low_text)
+                })
+            })
+            if compact {
+                v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, |mut v| {
+                    v.row("ship-bar", ui.Box { style: bar, w: .Fill, h: .Hug, gap: 6.0, align: .Center, justify: .SpaceEvenly }, |mut v| {
+                        v.button("ship-red", "Ship red", Msg.ShipRed)
+                        v.button("ship-blue", "Ship blue", Msg.ShipBlue)
+                        v.button("ship-gold", "Ship gold", Msg.ShipGold)
+                    })
+                    v.row("restock-bar", ui.Box { style: bar, w: .Fill, h: .Hug, align: .Center, justify: .Center }, |mut v| {
+                        v.button("restock", "Restock", Msg.Restock)
+                    })
+                })
+            } else {
+                v.row("action-bar", ui.Box { style: bar, w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceEvenly }, |mut v| {
+                    v.button("ship-red", "Ship red", Msg.ShipRed)
+                    v.button("ship-blue", "Ship blue", Msg.ShipBlue)
+                    v.button("ship-gold", "Ship gold", Msg.ShipGold)
+                    v.button("restock", "Restock", Msg.Restock)
+                })
+            }
+        })
+    })
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        Msg.ShipRed => {
+            if s.red > 0u64 {
+                s.red -= 1u64
+            }
+        }
+        Msg.ShipBlue => {
+            if s.blue > 0u64 {
+                s.blue -= 1u64
+            }
+        }
+        Msg.ShipGold => {
+            if s.gold > 0u64 {
+                s.gold -= 1u64
+            }
+        }
+        Msg.Restock => {
+            s.red = 8u64
+            s.blue = 5u64
+            s.gold = 2u64
+        }
+    }
+    cmds
+}
