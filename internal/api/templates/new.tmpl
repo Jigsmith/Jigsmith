@@ -30,13 +30,15 @@
   <h2 class="font-headline"><label for="agent-description">{{msg "templates.new.descriptionLabel"}}</label></h2>
   <div class="prompt-box">
     {{template "promptTags"}}
-    <textarea id="agent-description" name="description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
+    {{/* No form names. Even if the module fails to load, a native GET
+         must never put the draft into history or request logs. */}}
+    <textarea id="agent-description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
     <div class="prompt-tools">
       {{template "promptTools" .PromptApps}}
       <label class="prompt-title"><i class="ph ph-pencil-simple" aria-hidden="true"></i>
-        <input type="text" id="agent-title" name="title" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
+        <input type="text" id="agent-title" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
       </label>
-      <button class="btn prompt-submit" type="submit"><span>{{msg "templates.new.agentWide"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+      <button class="btn prompt-submit" type="submit" disabled><span>{{msg "templates.new.agentWide"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
     </div>
   </div>
   <p class="sr-only" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>

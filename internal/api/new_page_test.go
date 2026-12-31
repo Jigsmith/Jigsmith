@@ -82,9 +82,9 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 
 	assert.Contains(t, page, `<form id="agent-panel" autocomplete="off" novalidate`,
 		"the prompt is a form and only appears on AI servers")
-	assert.Contains(t, page, `<input type="text" id="agent-title" name="title"`)
-	assert.Contains(t, page, `<textarea id="agent-description" name="description" required`)
-	assert.Contains(t, page, `<button class="btn prompt-submit" type="submit"><span>Build with AI</span>`)
+	assert.Contains(t, page, `<input type="text" id="agent-title"`)
+	assert.Contains(t, page, `<textarea id="agent-description" required`)
+	assert.Contains(t, page, `<button class="btn prompt-submit" type="submit" disabled><span>Build with AI</span>`)
 
 	assert.Less(t, strings.Index(page, `id="agent-description"`), strings.Index(page, `class="starter-picker"`))
 	assert.Less(t, strings.Index(page, `class="starter-picker"`), strings.Index(page, `class="routes"`))

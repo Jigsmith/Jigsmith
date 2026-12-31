@@ -122,6 +122,30 @@ func TestNewPageChooserBrowser(t *testing.T) {
 	}
 }
 
+func TestNewPageKeepsDraftPrivateWithoutPromptScript(t *testing.T) {
+	t.Parallel()
+	r := newTestRouter(t)
+	r.cfg.Agent = &agent.Manager{}
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/prompt-box.js") {
+			http.NotFound(w, req)
+			return
+		}
+		r.ServeHTTP(w, req)
+	}))
+	defer app.Close()
+	r.cfg.AppOrigin = app.URL
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL+"/new"),
+		chromedp.SendKeys(chromedp.CSS("#agent-description"), "Personal plans"),
+		chromedp.SendKeys(chromedp.CSS("#agent-title"), "Daybook"))
+	b.check(`document.querySelector('#agent-panel button[type=submit]').disabled &&
+		!Array.from(new FormData(document.querySelector('#agent-panel'))).length`)
+	b.run(promptEnter())
+	b.check(`!location.search && document.querySelector('#agent-description').value === 'Personal plans' &&
+		document.querySelector('#agent-title').value === 'Daybook'`)
+}
+
 func TestNewPageModeSwitchBrowser(t *testing.T) {
 	t.Parallel()
 	for _, width := range []int64{390, 1280} {

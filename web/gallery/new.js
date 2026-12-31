@@ -659,3 +659,5 @@ for (const field of document.querySelectorAll('#agent-description,#body,#url-inp
 }
 
 initializeStarters();
+// Only enable native submission once the brief's handler owns it.
+if (agentPanel) lockBuild(false);
