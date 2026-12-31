@@ -382,6 +382,7 @@ func main() {
 	defer stopMaintenance()
 	router.StartRelaySchedules(maintenanceCtx)
 	router.StartConnectorMaintenance(maintenanceCtx)
+	router.StartModifyAttachmentMaintenance(maintenanceCtx)
 
 	// One listener or two (av-xath). Two is the default and the shape an
 	// operator-supplied proxy expects: a hostname mapped to each port. A

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -447,4 +448,234 @@ func TestExpireModifyAttachmentStagingAtStartupReleasesOnlyExpired(t *testing.T)
 	require.NotNil(t, future)
 	assert.NoFileExists(t, filepath.Join(blobDir, "expired-blob"))
 	assert.FileExists(t, filepath.Join(blobDir, "future-blob"))
+}
+
+func TestExpireModifyAttachmentStagingRuntimeProtectsLiveReservedAndDurable(t *testing.T) {
+	ro, blobDir := newTestRouterWithBlobDir(t)
+	ctx := context.Background()
+	artifactID := createArtifact(t, ro, map[string]any{"title": "Runtime expiry", "body": "<html><body>base</body></html>"})
+	live, _ := scriptedModifyPromptSession(t, ro, artifactID, "")
+	require.NotNil(t, live)
+
+	now := time.Now().UTC()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	before := storageUsed(t, ro)
+	sizes := map[string]int64{}
+	stage := func(session, id, body string, expires time.Time) {
+		require.NoError(t, ro.putBlob(ctx, "blob-"+id, strings.NewReader(body)))
+		require.NoError(t, ro.cfg.Store.StageAttachments(ctx, defaultOwnerID, artifactID, session, []store.NewAttachment{{
+			ID: id, Name: id + ".txt", MIMEType: "text/plain", Size: int64(len(body)), BlobID: "blob-" + id,
+		}}, expires))
+		sizes[id] = int64(len(body))
+	}
+	stage("s-abandoned", "abandoned", "old", past)
+	stage("s-reserved", "reserved", "keep", past)
+	stage(live.ID, "live", "live", past)
+	stage("s-durable", "saved", "saved", past)
+	stage("s-future", "future", "new", future)
+	require.NoError(t, ro.cfg.Store.SaveTranscript(ctx, defaultOwnerID, store.Transcript{
+		ArtifactID: artifactID, SessionID: "s-durable", Title: "durable", SessionFile: "saved\n", AttachmentIDs: []string{"saved"},
+	}))
+	release := ro.modifyAttachments.reserve([]modifyAttachmentKey{{
+		OwnerID: defaultOwnerID, ArtifactID: artifactID, SessionID: "s-reserved", AttachmentID: "reserved",
+	}})
+
+	protectedUsage := before + sizes["live"] + sizes["saved"] + sizes["future"]
+	ro.cfg.Entitlements = enforcing(protectedUsage + 1)
+	require.Error(t, ro.checkModifyUploadQuotaLocked(ctx, defaultOwnerID, map[string]int64{"new-blob": 1}),
+		"abandoned staging still consumes quota before the sweep")
+
+	count, err := ro.ExpireModifyAttachmentStaging(ctx, now)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.Equal(t, protectedUsage+sizes["reserved"], storageUsed(t, ro))
+	assert.NoFileExists(t, filepath.Join(blobDir, "blob-abandoned"))
+	for _, tc := range []struct{ session, id string }{
+		{"s-reserved", "reserved"}, {live.ID, "live"}, {"s-durable", "saved"}, {"s-future", "future"},
+	} {
+		att, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, tc.session, tc.id)
+		require.NoError(t, err)
+		require.NotNil(t, att, tc.id)
+	}
+	require.Error(t, ro.checkModifyUploadQuotaLocked(ctx, defaultOwnerID, map[string]int64{"new-blob": 1}),
+		"the reserved row still consumes quota")
+
+	release()
+	count, err = ro.ExpireModifyAttachmentStaging(ctx, now)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.Equal(t, protectedUsage, storageUsed(t, ro))
+	assert.NoFileExists(t, filepath.Join(blobDir, "blob-reserved"))
+	require.NoError(t, ro.checkModifyUploadQuotaLocked(ctx, defaultOwnerID, map[string]int64{"new-blob": 1}),
+		"reclamation restores quota without a restart")
+	pending, err := ro.cfg.Store.PendingBlobDeletions(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
+}
+
+type blockingAttachmentGetStore struct {
+	Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *blockingAttachmentGetStore) GetAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) (*store.Attachment, error) {
+	att, err := s.Store.GetAttachment(ctx, ownerID, artifactID, sessionID, attachmentID)
+	if att != nil {
+		s.once.Do(func() { close(s.entered); <-s.release })
+	}
+	return att, err
+}
+
+func TestModifyAttachmentExpiryWaitsForConcurrentReuse(t *testing.T) {
+	ro, blobDir := newTestRouterWithBlobDir(t)
+	ctx := context.Background()
+	artifactID := createArtifact(t, ro, map[string]any{"title": "Concurrent expiry", "body": "<html><body>base</body></html>"})
+	const data = "reuse\n"
+	require.NoError(t, ro.putBlob(ctx, "blob-reused", strings.NewReader(data)))
+	past := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, ro.cfg.Store.StageAttachments(ctx, defaultOwnerID, artifactID, "sess-reuse", []store.NewAttachment{{
+		ID: "reused", Name: "reused.txt", MIMEType: "text/plain", Size: int64(len(data)), BlobID: "blob-reused",
+	}}, past))
+
+	realStore := ro.cfg.Store
+	hook := &blockingAttachmentGetStore{Store: realStore, entered: make(chan struct{}), release: make(chan struct{})}
+	ro.cfg.Store = hook
+	upload := modifyTestUpload(t, map[string]any{
+		"message": "reuse", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"id": "reused"}},
+	}, nil)
+	type resolution struct {
+		res *modifyReferenceResolution
+		err error
+	}
+	resolved := make(chan resolution, 1)
+	go func() {
+		res, err := ro.resolveModifyUploadReferences(ctx, messages.EnglishUS, defaultOwnerID, artifactID, "sess-reuse", upload)
+		resolved <- resolution{res: res, err: err}
+	}()
+	select {
+	case <-hook.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("resolution did not read the reused attachment")
+	}
+	require.False(t, ro.modifyAttachments.lifecycle.TryLock(), "resolution holds the shared lifecycle lock while selecting")
+	type expired struct {
+		count int
+		err   error
+	}
+	swept := make(chan expired, 1)
+	go func() {
+		count, err := ro.ExpireModifyAttachmentStaging(ctx, time.Now().UTC())
+		swept <- expired{count: count, err: err}
+	}()
+	select {
+	case result := <-swept:
+		t.Fatalf("expiry swept while a selection held the lifecycle lock: %+v", result)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(hook.release)
+	got := <-resolved
+	require.NoError(t, got.err)
+	require.NotNil(t, got.res)
+	assert.Empty(t, got.res.StagedIDs)
+	assert.Equal(t, data, string(got.res.Files[0].Data))
+	first := <-swept
+	require.NoError(t, first.err)
+	assert.Zero(t, first.count, "the in-flight reservation protects the reused row")
+	ro.cfg.Store = realStore
+	still, err := realStore.GetAttachment(ctx, defaultOwnerID, artifactID, "sess-reuse", "reused")
+	require.NoError(t, err)
+	require.NotNil(t, still)
+
+	got.res.Release()
+	count, err := ro.ExpireModifyAttachmentStaging(ctx, time.Now().UTC())
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.NoFileExists(t, filepath.Join(blobDir, "blob-reused"))
+}
+
+func TestStartModifyAttachmentMaintenanceReclaimsExpiredStaging(t *testing.T) {
+	ro, blobDir := newTestRouterWithBlobDir(t)
+	ctx := context.Background()
+	artifactID := createArtifact(t, ro, map[string]any{"title": "Maintenance", "body": "<html><body>base</body></html>"})
+	require.NoError(t, ro.putBlob(ctx, "blob-maintenance", strings.NewReader("old")))
+	require.NoError(t, ro.cfg.Store.StageAttachments(ctx, defaultOwnerID, artifactID, "s-live", []store.NewAttachment{{
+		ID: "maintenance", Name: "old.txt", MIMEType: "text/plain", Size: 3, BlobID: "blob-maintenance",
+	}}, time.Now().UTC().Add(-time.Hour)))
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ro.StartModifyAttachmentMaintenance(runCtx)
+	require.Eventually(t, func() bool {
+		att, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, "s-live", "maintenance")
+		return err == nil && att == nil
+	}, 5*time.Second, 20*time.Millisecond)
+	assert.NoFileExists(t, filepath.Join(blobDir, "blob-maintenance"))
+}
+
+func TestExpireModifyAttachmentStagingAfterReapedQuestionStops(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "Paused expiry", "body": counterBody})
+	sessionID := startSessionFor(t, r, artifactID)
+	live := r.cfg.Agent.Get(defaultOwnerID, sessionID)
+	require.NotNil(t, live)
+	streamID := live.StreamID
+	events, unsubscribe, _ := live.Subscribe()
+	defer unsubscribe()
+	before := storageUsed(t, r)
+
+	response := modifyPromptMultipart(t, r, sessionID, streamID, "sub-paused-expiry", map[string]any{
+		"message": "mock-ask-questions", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}, []modifyTestFile{{name: "facts.csv", contentType: "text/csv", data: []byte("name\nPAUSED_EXPIRY\n")}})
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	awaitEvent(t, events, func(line string) bool {
+		return strings.Contains(line, `"jigsmith_interaction"`) && strings.Contains(line, `"pending":true`)
+	}, "the attached prompt to ask its question")
+	rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	att, err := r.cfg.Store.GetAttachment(context.Background(), defaultOwnerID, artifactID, sessionID, rows[0].ID)
+	require.NoError(t, err)
+	require.NotNil(t, att)
+	blobID := att.BlobID
+	futureNow := time.Now().UTC().Add(modifyAttachmentStagingTTL + time.Minute)
+
+	count, err := r.ExpireModifyAttachmentStaging(context.Background(), futureNow)
+	require.NoError(t, err)
+	assert.Zero(t, count, "a live session protects its staged upload past the lease")
+
+	r.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	select {
+	case <-live.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("paused idle process did not exit")
+	}
+	require.NotNil(t, r.cfg.Agent.PausedTurns(defaultOwnerID, artifactID)[sessionID])
+	count, err = r.ExpireModifyAttachmentStaging(context.Background(), futureNow)
+	require.NoError(t, err)
+	assert.Zero(t, count, "the reaped paused question still protects its staging")
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/agent/sessions/"+sessionID+"?stream_id="+streamID, nil)
+	req.Header.Set("Authorization", authHeader())
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	require.Eventually(t, func() bool {
+		count, err := r.ExpireModifyAttachmentStaging(context.Background(), futureNow)
+		return err == nil && count == 1
+	}, 5*time.Second, 20*time.Millisecond, "stopping the reaped question lets the expired staging be reclaimed")
+	gone, err := r.cfg.Store.GetAttachment(context.Background(), defaultOwnerID, artifactID, sessionID, rows[0].ID)
+	require.NoError(t, err)
+	assert.Nil(t, gone)
+	assert.Equal(t, before, storageUsed(t, r))
+	_, err = r.cfg.Blob.Get(context.Background(), blobID)
+	assert.Error(t, err, "the released blob bytes are gone")
+	pending, err := r.cfg.Store.PendingBlobDeletions(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, pending)
 }

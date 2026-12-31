@@ -1368,10 +1368,12 @@ answers "what is on this volume".
 Private Modify conversation files (opt-in) use the same blob accounting: staged
 and saved attachments appear in `blob_references`, count toward their owner's
 storage use and entitlement checks, and are reclaimed through the deletion queue
-on removal or artifact/account deletion. Migration 079 adds the attachment
-inventory table and updates `blob_references` automatically at startup with no
-existing-data action. The startup janitor releases expired staged uploads before
-live sessions start.
+on removal, expiry or artifact/account deletion. Migration 079 adds the
+attachment inventory table and updates `blob_references` automatically at
+startup with no existing-data action. The startup janitor releases expired
+staged uploads before live sessions start, and a minute-interval maintenance
+pass reclaims expired abandoned staging while the server runs without touching
+active, paused or saving references or durable rows.
 
 **Upgrading an existing instance needs no action.** The first start after the
 upgrade measures the files already stored and records their lengths, logging

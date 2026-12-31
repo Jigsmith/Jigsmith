@@ -160,6 +160,41 @@ func (m *Manager) PausedTurns(owner int64, artifact string) map[string]*PausedTu
 	return turns
 }
 
+// AttachmentProtectionSessions lists conversation identities that may still
+// hold active, pending, paused or saving attachment references. It includes
+// draining sessions (which finish their final transcript save before leaving
+// m.sessions), reserved starts and unexpired paused-question markers so a
+// runtime staging sweep can skip whole conversations without racing them.
+func (m *Manager) AttachmentProtectionSessions() []string {
+	if m == nil {
+		return nil
+	}
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := make(map[string]bool, len(m.sessions)+len(m.starting)+len(m.idleQuestions))
+	out := make([]string, 0, len(m.sessions)+len(m.starting)+len(m.idleQuestions))
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for id := range m.sessions {
+		add(id)
+	}
+	for id := range m.starting {
+		add(id)
+	}
+	for id, q := range m.idleQuestions {
+		if now.Before(q.until) {
+			add(id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // A Stop from a paused tab must not end a newer process of the conversation.
 func (m *Manager) ForgetIdleQuestion(owner int64, id, stream string) bool {
 	m.mu.Lock()

@@ -1624,12 +1624,17 @@ through artifact, session, safe name, validated MIME type, size, blob ID, status
 (`staged`, `saved`, `unavailable`) and staging lease. New bytes go through the
 existing blob store, owner storage lock, blob locks, quota check and deletion
 queue; staged and saved rows are charged in `blob_references`. Staged uploads
-carry a 15-minute lease and the startup janitor releases expired ones before
-sessions start. `SaveTranscript` promotes the exact prefix's trusted IDs from
-staged to saved in the same transaction; a failed save preserves the previous
-snapshot, reports unsaved History and keeps accepted IDs protected. Artifact or
-account deletion collects attachment blob IDs before cascading rows. Migration
-079 adds the table and updates `blob_references`; existing data needs no action.
+carry a 15-minute lease. The startup janitor releases expired leftovers before
+sessions start, and a maintenance pass on the running server reclaims expired
+abandoned staging without a restart. It conservatively skips in-flight
+reservations and whole sessions that may still hold active, pending, paused or
+saving references, including reaped questions until their paused marker is
+stopped or expires; saved and unavailable rows are never touched.
+`SaveTranscript` promotes the exact prefix's trusted IDs from staged to saved in
+the same transaction; a failed save preserves the previous snapshot, reports
+unsaved History and keeps accepted IDs protected. Artifact or account deletion
+collects attachment blob IDs before cascading rows. Migration 079 adds the table
+and updates `blob_references`; existing data needs no action.
 
 ## Snippet mode (element → agent context)
 

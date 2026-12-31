@@ -374,20 +374,61 @@ func (s *SQLiteStore) ReleaseStagedAttachments(ctx context.Context, ownerID int6
 }
 
 // ExpireStagedAttachments releases one owner's staged uploads whose lease is
-// at or before now, except protected ids belonging to live turns or pending
-// transcript saves. It returns blob ids queued for deletion.
-func (s *SQLiteStore) ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs []string) ([]string, error) {
-	return s.expireStagedAttachments(ctx, &ownerID, now, protectedIDs)
+// at or before now, except protected ids and whole protected sessions
+// belonging to live turns, paused questions or pending transcript saves. It
+// takes the owner's storage lock so an expired row cannot be reclaimed while a
+// send is selecting it, then returns blob ids queued for deletion.
+func (s *SQLiteStore) ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs, protectedSessions []string) ([]string, error) {
+	unlock := s.LockStorage(ownerID)
+	defer unlock()
+	return s.expireStagedAttachments(ctx, &ownerID, now, protectedIDs, protectedSessions)
 }
 
-// ExpireAllStagedAttachments is the process-wide startup janitor for abandoned
-// staged uploads. Protected ids are live turns or pending saves; a fresh
-// process has none, so expired leftovers are released and queued.
-func (s *SQLiteStore) ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs []string) ([]string, error) {
-	return s.expireStagedAttachments(ctx, nil, now, protectedIDs)
+// ExpireAllStagedAttachments is the process-wide janitor over expired staged
+// uploads across owners. It locks each owner in turn, skips protected ids and
+// whole protected sessions, and never touches durable saved or unavailable
+// rows. It returns blob ids queued for deletion.
+func (s *SQLiteStore) ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs, protectedSessions []string) ([]string, error) {
+	if now.IsZero() {
+		return nil, invalidAttachment("expiry time is required")
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT a.owner_id
+		   FROM agent_attachments att
+		   JOIN artifacts a ON a.id = att.artifact_id
+		  WHERE att.status = 'staged' AND att.expires_at IS NOT NULL AND att.expires_at <= ?`,
+		now.UTC().Format(attachmentTimeLayout))
+	if err != nil {
+		return nil, err
+	}
+	var owners []int64
+	for rows.Next() {
+		var ownerID int64
+		if err := rows.Scan(&ownerID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		owners = append(owners, ownerID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	var queued []string
+	var firstErr error
+	for _, ownerID := range owners {
+		ownerQueued, err := s.ExpireStagedAttachments(ctx, ownerID, now, protectedIDs, protectedSessions)
+		queued = append(queued, ownerQueued...)
+		if err != nil {
+			firstErr = err
+			break
+		}
+	}
+	return queued, firstErr
 }
 
-func (s *SQLiteStore) expireStagedAttachments(ctx context.Context, ownerID *int64, now time.Time, protectedIDs []string) ([]string, error) {
+func (s *SQLiteStore) expireStagedAttachments(ctx context.Context, ownerID *int64, now time.Time, protectedIDs, protectedSessions []string) ([]string, error) {
 	if now.IsZero() {
 		return nil, invalidAttachment("expiry time is required")
 	}
@@ -410,6 +451,12 @@ func (s *SQLiteStore) expireStagedAttachments(ctx context.Context, ownerID *int6
 	}
 	if protected := uniqueStrings(protectedIDs); len(protected) > 0 {
 		stmt += ` AND att.id NOT IN (` + placeholders(len(protected)) + `)`
+		for _, id := range protected {
+			args = append(args, id)
+		}
+	}
+	if protected := uniqueStrings(protectedSessions); len(protected) > 0 {
+		stmt += ` AND att.session_id NOT IN (` + placeholders(len(protected)) + `)`
 		for _, id := range protected {
 			args = append(args, id)
 		}

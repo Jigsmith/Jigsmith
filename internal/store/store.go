@@ -955,10 +955,13 @@ type AttachmentStore interface {
 	// releases all staged records in scope; otherwise only named staged ids.
 	ReleaseStagedAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) ([]string, error)
 	// ExpireStagedAttachments releases this owner's expired staged uploads
-	// except protected ids belonging to live turns or pending transcript saves.
-	ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs []string) ([]string, error)
-	// ExpireAllStagedAttachments is the process-wide startup janitor.
-	ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs []string) ([]string, error)
+	// except protected ids and whole protected sessions belonging to live
+	// turns, paused questions or pending transcript saves.
+	ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs, protectedSessions []string) ([]string, error)
+	// ExpireAllStagedAttachments is the process-wide janitor over expired
+	// staged uploads. It skips protected ids and whole protected sessions;
+	// durable saved and unavailable rows never match.
+	ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs, protectedSessions []string) ([]string, error)
 }
 
 // InferenceStore manages inference consent and usage scoped to viewer or payer.

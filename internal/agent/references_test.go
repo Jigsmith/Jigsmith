@@ -21,6 +21,19 @@ func referenceTestFiles() *ReferenceSet {
 	}}
 }
 
+func TestAttachmentProtectionSessionsCoverLivePausedStartingAndDraining(t *testing.T) {
+	m := &Manager{
+		sessions: map[string]*Session{"live": {}, "draining": {}},
+		starting: map[string]bool{"starting": true},
+		idleQuestions: map[string]idleQuestion{
+			"paused":   {until: time.Now().Add(time.Hour)},
+			"lapsed":   {until: time.Now().Add(-time.Hour)},
+			"no-timer": {},
+		},
+	}
+	assert.ElementsMatch(t, []string{"live", "draining", "starting", "paused"}, m.AttachmentProtectionSessions())
+}
+
 func TestReferenceLifecycleRevisionEchoAndInUse(t *testing.T) {
 	s := newDetachedSession(t, "artifact")
 	s.workDir = t.TempDir()

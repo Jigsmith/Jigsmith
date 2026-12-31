@@ -76,6 +76,10 @@ type modifyAttachmentKey struct {
 type modifyAttachmentState struct {
 	mu           sync.Mutex
 	reservations map[modifyAttachmentKey]int
+	// lifecycle separates staging, removal and release from a runtime expiry
+	// sweep. A sweep takes the write lock after snapshotting reservations and
+	// protected sessions, so an in-flight selection cannot lose its row.
+	lifecycle sync.RWMutex
 }
 
 func (s *modifyAttachmentState) reserve(keys []modifyAttachmentKey) func() {
@@ -119,6 +123,20 @@ func (s *modifyAttachmentState) reserved(key modifyAttachmentKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reservations[key] > 0
+}
+
+func (s *modifyAttachmentState) reservedIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := make(map[string]bool, len(s.reservations))
+	ids := make([]string, 0, len(s.reservations))
+	for key := range s.reservations {
+		if key.AttachmentID != "" && !seen[key.AttachmentID] {
+			seen[key.AttachmentID] = true
+			ids = append(ids, key.AttachmentID)
+		}
+	}
+	return ids
 }
 
 func modifyFileError(loc messages.Locale, status int, code, messageKey string, args ...any) *modifyUploadError {
@@ -229,6 +247,8 @@ func (ro *Router) resolveModifyUploadReferences(ctx context.Context, loc message
 		stageBlobs []string
 	)
 	func() {
+		ro.modifyAttachments.lifecycle.RLock()
+		defer ro.modifyAttachments.lifecycle.RUnlock()
 		unlockStorage := ro.cfg.Store.LockStorage(ownerID)
 		defer unlockStorage()
 
@@ -455,7 +475,9 @@ func (ro *Router) loadModifyAttachment(ctx context.Context, att *store.Attachmen
 func (ro *Router) ReleaseModifyStagedUploads(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) (int, error) {
 	cleanupCtx, cancel := modifyCleanupContext(ctx)
 	defer cancel()
+	ro.modifyAttachments.lifecycle.RLock()
 	queued, err := ro.cfg.Store.ReleaseStagedAttachments(cleanupCtx, ownerID, artifactID, sessionID, ids)
+	ro.modifyAttachments.lifecycle.RUnlock()
 	if err != nil {
 		return 0, err
 	}
@@ -469,25 +491,80 @@ func (ro *Router) ReleaseModifyStagedUploads(ctx context.Context, ownerID int64,
 }
 
 // ExpireModifyAttachmentStagingAtStartup releases expired staged uploads across
-// all owners. Call it only before live sessions can reference staged files:
-// there is deliberately no live-runtime expiry here until active sets can
-// supply every protected ID.
+// all owners before live sessions can reference them.
 func (ro *Router) ExpireModifyAttachmentStagingAtStartup(ctx context.Context, now time.Time) (int, error) {
-	// Called at startup before live sessions can reference staged files, so
-	// every expired staging row is safe to release.
-	queued, err := ro.cfg.Store.ExpireAllStagedAttachments(ctx, now, nil)
-	if err != nil {
-		return 0, err
-	}
-	if len(queued) == 0 {
-		return 0, nil
+	return ro.expireModifyAttachmentStaging(ctx, now, false)
+}
+
+// ExpireModifyAttachmentStaging releases expired abandoned staged uploads while
+// the server runs. It conservatively skips in-flight reservations and whole
+// sessions that may still hold active, pending, paused or saving references,
+// so an expired lease never removes a file a live conversation still needs.
+func (ro *Router) ExpireModifyAttachmentStaging(ctx context.Context, now time.Time) (int, error) {
+	return ro.expireModifyAttachmentStaging(ctx, now, true)
+}
+
+func (ro *Router) expireModifyAttachmentStaging(ctx context.Context, now time.Time, protect bool) (int, error) {
+	if ro.cfg.Store == nil {
+		return 0, errors.New("modify attachment staging requires a store")
 	}
 	cleanupCtx, cancel := modifyCleanupContext(ctx)
 	defer cancel()
-	if err := ro.reclaimBlobs(cleanupCtx, queued); err != nil {
-		return len(queued), err
+	ro.modifyAttachments.lifecycle.Lock()
+	var protectedIDs, protectedSessions []string
+	if protect {
+		protectedIDs = ro.modifyAttachments.reservedIDs()
+		if ro.cfg.Agent != nil {
+			protectedSessions = ro.cfg.Agent.AttachmentProtectionSessions()
+		}
+	}
+	queued, expireErr := ro.cfg.Store.ExpireAllStagedAttachments(cleanupCtx, now, protectedIDs, protectedSessions)
+	ro.modifyAttachments.lifecycle.Unlock()
+	if len(queued) == 0 {
+		return 0, expireErr
+	}
+	reclaimErr := ro.reclaimBlobs(cleanupCtx, queued)
+	if expireErr != nil {
+		return len(queued), expireErr
+	}
+	if reclaimErr != nil {
+		return len(queued), reclaimErr
 	}
 	return len(queued), nil
+}
+
+var modifyAttachmentMaintenanceInterval = time.Minute
+
+// StartModifyAttachmentMaintenance runs the runtime staging janitor. Startup
+// still takes an immediate pass before sessions exist; this loop reclaims
+// abandoned staging that expires or loses its paused marker on a long-running
+// server without requiring a restart.
+func (ro *Router) StartModifyAttachmentMaintenance(ctx context.Context) {
+	if ro.cfg.Store == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(modifyAttachmentMaintenanceInterval)
+		defer ticker.Stop()
+		ro.runModifyAttachmentMaintenance(ctx, time.Now().UTC())
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				ro.runModifyAttachmentMaintenance(ctx, now.UTC())
+			}
+		}
+	}()
+}
+
+func (ro *Router) runModifyAttachmentMaintenance(ctx context.Context, now time.Time) {
+	count, err := ro.ExpireModifyAttachmentStaging(ctx, now)
+	if err != nil {
+		slog.WarnContext(ctx, "expire abandoned Modify attachment staging", slog.String("err", err.Error()))
+	} else if count > 0 {
+		slog.InfoContext(ctx, "expired abandoned Modify attachment staging", slog.Int("count", count))
+	}
 }
 
 // modifyAttachmentPrincipalAllowed limits private file reads and removals to
@@ -586,6 +663,8 @@ func (ro *Router) deleteModifyAttachmentScoped(ctx context.Context, ownerID int6
 		OwnerID: ownerID, ArtifactID: artifactID, SessionID: sessionID, AttachmentID: attachmentID,
 	}
 	err := func() error {
+		ro.modifyAttachments.lifecycle.RLock()
+		defer ro.modifyAttachments.lifecycle.RUnlock()
 		unlock := ro.cfg.Store.LockStorage(ownerID)
 		defer unlock()
 		if validateModifyUploadID(attachmentID) != nil {

@@ -232,11 +232,11 @@ func TestReleaseAndExpiryProtectScopedLiveAndPendingAttachments(t *testing.T) {
 	}))
 	stageOne(t, s, bob, "b1", "s1", "bob-att", "blob-bob", 1, past)
 
-	queued, err := s.ExpireStagedAttachments(ctx, alice, past.Add(-time.Minute), nil)
+	queued, err := s.ExpireStagedAttachments(ctx, alice, past.Add(-time.Minute), nil, nil)
 	require.NoError(t, err)
 	assert.Empty(t, queued)
 
-	queued, err = s.ExpireStagedAttachments(ctx, alice, past.Add(time.Hour), []string{"a"})
+	queued, err = s.ExpireStagedAttachments(ctx, alice, past.Add(time.Hour), []string{"a"}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"blob-b"}, queued)
 	still, err := s.GetAttachment(ctx, alice, "a1", "s1", "a")
@@ -249,7 +249,7 @@ func TestReleaseAndExpiryProtectScopedLiveAndPendingAttachments(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, other, "another owner's staging is outside the scoped sweep")
 
-	queued, err = s.ExpireAllStagedAttachments(ctx, past.Add(time.Hour), []string{"a"})
+	queued, err = s.ExpireAllStagedAttachments(ctx, past.Add(time.Hour), []string{"a"}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"blob-bob"}, queued)
 	still, err = s.GetAttachment(ctx, alice, "a1", "s1", "a")
@@ -273,6 +273,40 @@ func TestReleaseAndExpiryProtectScopedLiveAndPendingAttachments(t *testing.T) {
 	assert.NotNil(t, saved, "releasing staged files never touches saved ones")
 	_, err = s.ReleaseStagedAttachments(ctx, bob, "a1", "s1", nil)
 	assert.ErrorIs(t, err, ErrNotFound)
+
+	// Whole protected sessions survive expiry even for expired staged rows,
+	// while abandoned rows in other sessions are reclaimed. Durable saved and
+	// unavailable rows are never candidates.
+	stageOne(t, s, alice, "a1", "s-protected", "protected-session", "blob-protected", 1, past)
+	stageOne(t, s, alice, "a1", "s-abandoned", "abandoned-session", "blob-abandoned", 1, past)
+	stageOne(t, s, alice, "a1", "s1", "durable-gone", "blob-gone", 1, past)
+	require.NoError(t, s.SaveTranscript(ctx, alice, Transcript{
+		ArtifactID: "a1", SessionID: "s1", SessionFile: "x\n", AttachmentIDs: []string{"durable-gone"},
+	}))
+	_, err = s.TombstoneAttachment(ctx, alice, "a1", "s1", "durable-gone")
+	require.NoError(t, err)
+	queued, err = s.ExpireAllStagedAttachments(ctx, past.Add(time.Hour), []string{"a"}, []string{"s-protected"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"blob-abandoned"}, queued)
+	for _, tc := range []struct {
+		session, id string
+		status      AttachmentStatus
+	}{
+		{"s-protected", "protected-session", AttachmentStaged},
+		{"s1", "saved", AttachmentSaved},
+		{"s1", "durable-gone", AttachmentUnavailable},
+	} {
+		att, err := s.GetAttachment(ctx, alice, "a1", tc.session, tc.id)
+		require.NoError(t, err)
+		require.NotNil(t, att, tc.id)
+		assert.Equal(t, tc.status, att.Status, tc.id)
+	}
+	abandoned, err := s.GetAttachment(ctx, alice, "a1", "s-abandoned", "abandoned-session")
+	require.NoError(t, err)
+	assert.Nil(t, abandoned)
+	queued, err = s.ExpireAllStagedAttachments(ctx, past.Add(2*time.Hour), []string{"a"}, []string{"s-protected"})
+	require.NoError(t, err)
+	assert.Empty(t, queued, "durable and protected rows stay untouched on later sweeps")
 }
 
 func TestAttachmentStorageUsageAndArtifactDeletion(t *testing.T) {

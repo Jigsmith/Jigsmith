@@ -52,6 +52,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 				t.Fatal("process did not exit")
 			}
 			assert.Nil(t, m.Get(7, s.ID), "a draining session is unavailable to callers")
+			assert.Contains(t, m.AttachmentProtectionSessions(), s.ID, "a draining session still protects staged attachments while saving")
 			_, err := m.Create(context.Background(), resumeOptions(s.ID))
 			require.ErrorIs(t, err, ErrSessionLive, "do not load the preceding saved turn")
 
@@ -59,6 +60,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			released = true
 			s.persisting.Wait()
 			waitForConversationRelease(t, m, s.ID)
+			assert.NotContains(t, m.AttachmentProtectionSessions(), s.ID, "the conversation releases attachment protection after saving")
 			resumed, err := m.Create(context.Background(), resumeOptions(s.ID))
 			require.NoError(t, err)
 			b, err := os.ReadFile(resumed.sessionFile)
