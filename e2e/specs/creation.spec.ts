@@ -24,6 +24,12 @@ for (const [key, title] of [['checklist', 'Checklist'], ['timer', 'Focus timer']
       await expect(tool.getByRole('timer')).toHaveText('25:00');
       return;
     }
+    if (key === 'expenses') {
+      await tool.locator('html').evaluate(root => { root.style.fontSize = '200%'; });
+      const stacked = await tool.locator('form input').evaluateAll(([purchase, amount]) =>
+        amount.getBoundingClientRect().top >= purchase.getBoundingClientRect().bottom);
+      expect(stacked).toBe(true);
+    }
     await tool.getByRole('textbox').fill('Tea');
     if (key === 'expenses') await tool.getByRole('spinbutton').fill('3.25');
     await tool.getByRole('button', { name: 'Add' }).click();
