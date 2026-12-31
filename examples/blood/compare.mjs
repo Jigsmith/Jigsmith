@@ -103,8 +103,10 @@ async function measure(name) {
   for (let round = 0; round <= 11; round++) {
     for (const kind of round % 2 ? ['blood', 'html'] : ['html', 'blood']) {
       await page.goto(artifact(name, kind).href);
-      await page.waitForFunction(() => window.readyMs > 0);
+      await page.waitForFunction(() => window.readyMs > 0 || document.querySelector('#error:not([hidden])'));
       const result = await page.evaluate(labels => {
+        const error = document.getElementById('error');
+        if (error && !error.hidden) throw Error(error.textContent);
         const buttons = labels.map(label => Array.from(document.querySelectorAll('button'))
           .find(b => (b.ariaLabel || b.textContent.trim()) === label));
         const start = performance.now();
@@ -117,6 +119,7 @@ async function measure(name) {
           }
         }
         const perClickUs = (performance.now() - start) * 1000 / (repeats * buttons.length);
+        if (error && !error.hidden) throw Error(error.textContent);
         return [Number(window.readyMs.toFixed(2)), Number(perClickUs.toFixed(2))];
       }, cycle);
       if (round) samples[kind].push(result);
