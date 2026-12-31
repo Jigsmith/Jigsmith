@@ -1,0 +1,58 @@
+/// title: Counter
+///
+/// The smallest complete artifact: a saved count and a saved name.
+namespace artifact
+
+pub enum Msg { Add, Reset, Rename(str) }
+
+@derive(std.Json)
+struct Saved {
+    count: u64
+    name: str
+}
+
+pub struct Model {
+    dark: bool = true
+    count: u64 = 0
+    name: str = ""
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let palette = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let page = v.style(ui.Style { bg: .Some(palette.bg), pad: ui.Insets.all(24.0) })
+    let ink = v.style(ui.Style { color: .Some(palette.text) })
+    let input = v.style(ui.Style {
+        bg: .Some(palette.surface), color: .Some(palette.text), border: .Some(palette.border), border_w: 1.0
+        radius: 6.0, pad: ui.Insets.xy(10.0, 6.0)
+    })
+    v.col("page", ui.Box { h: .Fill, gap: 12.0, style: page }) { mut v =>
+        v.text("count", "${s.name} clicked ${s.count} times", ink)
+        v.field("name", "Name", s.name, ui.FieldSpec { style: input }, { move text => Msg.Rename(text) })
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.button(mut v, "add", "Add one", ui.kit.ButtonStyle { kind: .Primary }, theme, .Add)
+            ui.kit.button(mut v, "reset", "Reset", ui.kit.ButtonStyle { kind: .Secondary }, theme, .Reset)
+        }
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Add => s.count += 1
+        .Reset => s.count = 0
+        .Rename(name) => s.name = name
+    }
+    move cmds
+}
+
+/// Text to keep in localStorage. The host saves it whenever it changes.
+pub fn save(s: Model) -> str {
+    std.json.encode<Saved>(Saved { count: s.count, name: s.name.clone() })
+}
+
+/// Undoes `save`. Empty or damaged text means a fresh start.
+pub fn restore(mut s: Model, saved: str) {
+    let state = std.json.decode<Saved>(saved) catch { std.json.Bad => Saved { count: 0, name: "" } }
+    s.count = state.count
+    s.name = state.name.clone()
+}

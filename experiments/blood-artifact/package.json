@@ -1,0 +1,13 @@
+{
+  "name": "blood-artifact",
+  "private": true,
+  "type": "module",
+  "description": "Experimental: compiles a Blood ui app to one self-contained HTML artifact. Not part of the server build.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.8",
+    "playwright": "^1.64.1"
+  }
+}

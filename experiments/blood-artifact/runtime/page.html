@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+  :root { color-scheme: light dark; background: light-dark(#fff, #111113); color: light-dark(#18181b, #edeef0); }
+  body { margin: 0; }
+  #surface { height: 100dvh; overflow: hidden; user-select: none; touch-action: none; }
+  :is(#access, #access-overlay) input { color: inherit !important; caret-color: currentColor !important; }
+  #drawn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre-line; }
+  #error { position: fixed; inset: auto 16px 16px; margin: 0; color: light-dark(#b42318, #ffb6b5); }
+</style>
+</head>
+<body>
+<div id="drawn-text"></div>
+<div id="surface" data-capture-scroll="true" role="application" aria-label="{{title}}">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</div>
+<p id="error" role="alert" hidden></p>
+<script>{{script}}</script>
+</body>
+</html>

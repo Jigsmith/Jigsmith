@@ -1,0 +1,16 @@
+Package {
+    name: "artifact"
+    src: "."
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "ui.web", source: .Blood, allow_ffi: true },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*",
+            "state_len", "read_state", "load_state", "set_dark",
+        ]
+    }
+}
