@@ -266,7 +266,7 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.IdleQuestionStream != "" {
-		stream, _ := ro.cfg.Agent.IdleQuestion(opts.OwnerID, req.ResumeSessionID)
+		stream, _, _ := ro.cfg.Agent.IdleQuestion(opts.OwnerID, req.ResumeSessionID)
 		if mobile != nil || stream != req.IdleQuestionStream || req.ArtifactID == "" {
 			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
 			return
@@ -446,8 +446,8 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 		requestedStream := query.Get("stream_id")
 		live := ro.cfg.Agent.Get(ownerID, sessionID)
 		if live == nil || requestedStream != live.StreamID {
-			if request := ro.cfg.Agent.IdleQuestionFor(ownerID, sessionID, requestedStream, query.Get("artifact_id")); request != "" {
-				ro.writePausedQuestion(w, r, requestedStream, request)
+			if request := ro.cfg.Agent.IdleQuestionFor(ownerID, sessionID, requestedStream, query.Get("artifact_id"), submissionID); request != "" {
+				ro.writePausedQuestion(w, r, requestedStream, request, submissionID)
 				return
 			}
 			// The reconnect names its artifact explicitly. A replacement
@@ -823,11 +823,15 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (ro *Router) writePausedQuestion(w http.ResponseWriter, r *http.Request, stream, request string) {
-	writeJSON(w, http.StatusNotFound, map[string]string{
+func (ro *Router) writePausedQuestion(w http.ResponseWriter, r *http.Request, stream, request, submission string) {
+	body := map[string]string{
 		"code": "question_paused", "stream_id": stream, "request_id": request,
 		"error": messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"),
-	})
+	}
+	if submission != "" {
+		body["submission_id"] = submission
+	}
+	writeJSON(w, http.StatusNotFound, body)
 }
 
 // agentSession resolves the {sessionID} route param to a live session *of this
@@ -855,8 +859,8 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 	}
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
-		if stream, request := ro.cfg.Agent.IdleQuestion(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID")); stream != "" {
-			ro.writePausedQuestion(w, r, stream, request)
+		if stream, request, submission := ro.cfg.Agent.IdleQuestion(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID")); stream != "" {
+			ro.writePausedQuestion(w, r, stream, request, submission)
 			return nil
 		}
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))

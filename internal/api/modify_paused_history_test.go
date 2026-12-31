@@ -88,10 +88,12 @@ func TestModifyMultipartPausedHistoryMarksAttachedPromptForReview(t *testing.T) 
 	require.Equal(t, http.StatusOK, opened.Code, opened.Body.String())
 	var body struct {
 		PausedQuestion struct {
-			Prompt map[string]any `json:"prompt"`
+			SubmissionID string         `json:"submission_id"`
+			Prompt       map[string]any `json:"prompt"`
 		} `json:"paused_question"`
 	}
 	require.NoError(t, json.Unmarshal(opened.Body.Bytes(), &body))
+	assert.Equal(t, "sub-paused-history-files", body.PausedQuestion.SubmissionID)
 	assert.Equal(t, true, body.PausedQuestion.Prompt["attachment_review_required"])
 	assert.Equal(t, "mock-ask-questions", body.PausedQuestion.Prompt["message"])
 	assert.NotContains(t, opened.Body.String(), csvMarker)
@@ -218,15 +220,17 @@ func TestModifyPausedQuestionAfterCallerLossKeepsHistoryAndTicketPaused(t *testi
 	matching := doJSON(t, r, http.MethodPost, ticketPath+"&stream_id="+streamID, nil)
 	require.Equal(t, http.StatusNotFound, matching.Code, matching.Body.String())
 	var paused struct {
-		Code      string `json:"code"`
-		StreamID  string `json:"stream_id"`
-		RequestID string `json:"request_id"`
-		Error     string `json:"error"`
+		Code         string `json:"code"`
+		StreamID     string `json:"stream_id"`
+		RequestID    string `json:"request_id"`
+		SubmissionID string `json:"submission_id"`
+		Error        string `json:"error"`
 	}
 	require.NoError(t, json.Unmarshal(matching.Body.Bytes(), &paused))
 	assert.Equal(t, "question_paused", paused.Code)
 	assert.Equal(t, streamID, paused.StreamID)
 	assert.Equal(t, interaction.RequestID, paused.RequestID)
+	assert.Equal(t, submissionID, paused.SubmissionID)
 	assert.NotEmpty(t, paused.Error)
 
 	wrongTurn := doJSON(t, r, http.MethodPost, ticketPath+"&stream_id=wrong-stream", nil)
@@ -239,4 +243,190 @@ func TestModifyPausedQuestionAfterCallerLossKeepsHistoryAndTicketPaused(t *testi
 	require.NoError(t, json.Unmarshal(wrongTurn.Body.Bytes(), &lost))
 	assert.True(t, lost.ProcessLost)
 	assert.False(t, lost.Durable)
+}
+
+func TestModifyPausedSubmissionTicketRequiresItsOwnQuestion(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "Paused ownership", "body": counterBody})
+	sessionID := startSessionFor(t, r, artifactID)
+	live := r.cfg.Agent.Get(defaultOwnerID, sessionID)
+	require.NotNil(t, live)
+	streamID := live.StreamID
+	events, unsubscribe, _ := live.Subscribe()
+	defer unsubscribe()
+
+	const subA = "sub-attached-settled-a"
+	const subB = "sub-attached-paused-b"
+	settledResponse := modifyPromptMultipart(t, r, sessionID, streamID, subA, map[string]any{
+		"message": "make the button purple", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}, []modifyTestFile{{name: "a.csv", contentType: "text/csv", data: []byte("name\nA_MARKER\n")}})
+	require.Equal(t, http.StatusAccepted, settledResponse.Code, settledResponse.Body.String())
+	settled := awaitModifyPromptSettlement(t, events)
+	assert.Equal(t, subA, settled.echo["submission_id"])
+	waitModifyPromptSaved(t, r, artifactID, sessionID, modifyPromptEchoIDs(t, settled.echo))
+
+	pausedResponse := modifyPromptMultipart(t, r, sessionID, streamID, subB, map[string]any{
+		"message": "mock-ask-questions", "attachment_revision": 1,
+		"attachments": []any{map[string]any{"file": 0}},
+	}, []modifyTestFile{{name: "b.csv", contentType: "text/csv", data: []byte("name\nB_MARKER\n")}})
+	require.Equal(t, http.StatusAccepted, pausedResponse.Code, pausedResponse.Body.String())
+	seen := awaitEvent(t, events, func(line string) bool {
+		return strings.Contains(line, `"jigsmith_interaction"`) && strings.Contains(line, `"pending":true`)
+	}, "B's question")
+	var interaction struct {
+		RequestID    string `json:"requestId"`
+		SubmissionID string `json:"submission_id"`
+	}
+	for _, line := range seen {
+		if strings.Contains(line, `"jigsmith_interaction"`) {
+			require.NoError(t, json.Unmarshal([]byte(line), &interaction))
+		}
+	}
+	require.NotEmpty(t, interaction.RequestID)
+	assert.Equal(t, subB, interaction.SubmissionID)
+
+	r.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	select {
+	case <-live.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("paused idle process did not exit")
+	}
+
+	opened := doJSON(t, r, http.MethodPost, "/api/agent/sessions", map[string]string{
+		"artifact_id": artifactID, "resume_session_id": sessionID, "history_question_stream": streamID,
+	})
+	require.Equal(t, http.StatusOK, opened.Code, opened.Body.String())
+	var history struct {
+		PausedQuestion struct {
+			RequestID    string         `json:"request_id"`
+			SubmissionID string         `json:"submission_id"`
+			Prompt       map[string]any `json:"prompt"`
+		} `json:"paused_question"`
+	}
+	require.NoError(t, json.Unmarshal(opened.Body.Bytes(), &history))
+	assert.Equal(t, interaction.RequestID, history.PausedQuestion.RequestID)
+	assert.Equal(t, subB, history.PausedQuestion.SubmissionID)
+	assert.Equal(t, "mock-ask-questions", history.PausedQuestion.Prompt["message"])
+
+	ticketPath := "/api/agent/sessions/" + sessionID + "/ticket?since=0&stream_id=" + streamID +
+		"&artifact_id=" + artifactID + "&submission_id="
+	matching := doJSON(t, r, http.MethodPost, ticketPath+subB, nil)
+	require.Equal(t, http.StatusNotFound, matching.Code, matching.Body.String())
+	var paused struct {
+		Code         string `json:"code"`
+		StreamID     string `json:"stream_id"`
+		RequestID    string `json:"request_id"`
+		SubmissionID string `json:"submission_id"`
+		Error        string `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(matching.Body.Bytes(), &paused))
+	assert.Equal(t, "question_paused", paused.Code)
+	assert.Equal(t, streamID, paused.StreamID)
+	assert.Equal(t, interaction.RequestID, paused.RequestID)
+	assert.Equal(t, subB, paused.SubmissionID)
+	assert.NotEmpty(t, paused.Error)
+
+	processLost := func(path string) (bool, bool) {
+		t.Helper()
+		w := doJSON(t, r, http.MethodPost, path, nil)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "question_paused")
+		var body struct {
+			ProcessLost bool `json:"process_lost"`
+			Durable     bool `json:"durable"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body.ProcessLost, body.Durable
+	}
+	lost, durable := processLost(ticketPath + subA)
+	assert.True(t, lost)
+	assert.True(t, durable, "settled A keeps its durable acceptance, not B's paused question")
+	lost, durable = processLost(ticketPath + "sub-foreign-owner")
+	assert.True(t, lost)
+	assert.False(t, durable)
+	wrongStream := "/api/agent/sessions/" + sessionID + "/ticket?since=0&stream_id=wrong-stream&artifact_id=" +
+		artifactID + "&submission_id=" + subB
+	lost, durable = processLost(wrongStream)
+	assert.True(t, lost)
+	assert.False(t, durable)
+}
+
+func TestModifyPausedPlainTurnIsNotClaimedBySubmissionReconnect(t *testing.T) {
+	h := newPiHarness(t)
+	r := h.router
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "Paused plain", "body": counterBody})
+	sessionID := startSessionFor(t, r, artifactID)
+	live := r.cfg.Agent.Get(defaultOwnerID, sessionID)
+	require.NotNil(t, live)
+	streamID := live.StreamID
+	events, unsubscribe, _ := live.Subscribe()
+	defer unsubscribe()
+
+	response := doJSON(t, r, http.MethodPost,
+		"/api/agent/sessions/"+sessionID+"/prompt?idle_only=1&stream_id="+streamID,
+		map[string]string{"message": "mock-ask-questions"})
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	seen := awaitEvent(t, events, func(line string) bool {
+		return strings.Contains(line, `"jigsmith_interaction"`) && strings.Contains(line, `"pending":true`)
+	}, "the plain turn's question")
+	var interaction struct {
+		RequestID    string `json:"requestId"`
+		SubmissionID string `json:"submission_id"`
+	}
+	for _, line := range seen {
+		if strings.Contains(line, `"jigsmith_interaction"`) {
+			require.NoError(t, json.Unmarshal([]byte(line), &interaction))
+		}
+	}
+	require.NotEmpty(t, interaction.RequestID)
+	assert.Empty(t, interaction.SubmissionID)
+
+	r.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	select {
+	case <-live.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("paused plain process did not exit")
+	}
+
+	claimed := doJSON(t, r, http.MethodPost,
+		"/api/agent/sessions/"+sessionID+"/ticket?stream_id="+streamID+"&artifact_id="+artifactID+"&submission_id=sub-legacy-reconnect", nil)
+	require.Equal(t, http.StatusConflict, claimed.Code, claimed.Body.String())
+	assert.NotContains(t, claimed.Body.String(), "question_paused")
+	var lost struct {
+		ProcessLost bool `json:"process_lost"`
+		Durable     bool `json:"durable"`
+	}
+	require.NoError(t, json.Unmarshal(claimed.Body.Bytes(), &lost))
+	assert.True(t, lost.ProcessLost)
+	assert.False(t, lost.Durable)
+
+	unscoped := doJSON(t, r, http.MethodPost,
+		"/api/agent/sessions/"+sessionID+"/ticket?stream_id="+streamID, nil)
+	require.Equal(t, http.StatusNotFound, unscoped.Code, unscoped.Body.String())
+	var paused struct {
+		Code      string `json:"code"`
+		StreamID  string `json:"stream_id"`
+		RequestID string `json:"request_id"`
+	}
+	require.NoError(t, json.Unmarshal(unscoped.Body.Bytes(), &paused))
+	assert.Equal(t, "question_paused", paused.Code)
+	assert.Equal(t, streamID, paused.StreamID)
+	assert.Equal(t, interaction.RequestID, paused.RequestID)
+	assert.NotContains(t, unscoped.Body.String(), `"submission_id"`)
+
+	opened := doJSON(t, r, http.MethodPost, "/api/agent/sessions", map[string]string{
+		"artifact_id": artifactID, "resume_session_id": sessionID, "history_question_stream": streamID,
+	})
+	require.Equal(t, http.StatusOK, opened.Code, opened.Body.String())
+	var history struct {
+		PausedQuestion map[string]any `json:"paused_question"`
+	}
+	require.NoError(t, json.Unmarshal(opened.Body.Bytes(), &history))
+	assert.Equal(t, interaction.RequestID, history.PausedQuestion["request_id"])
+	_, hasSubmission := history.PausedQuestion["submission_id"]
+	assert.False(t, hasSubmission, "a plain turn's paused History has no attachment owner")
 }

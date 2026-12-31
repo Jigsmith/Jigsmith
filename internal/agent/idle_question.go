@@ -13,6 +13,7 @@ type idleQuestion struct {
 	turn                      *PausedTurn
 	owner                     int64
 	artifact, stream, request string
+	submission                string
 	private                   *bool
 	until                     time.Time
 }
@@ -28,7 +29,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 	if s.grant == nil || !s.grant.Scope().Modify || s.aborting || s.interactionsStopped {
 		return ""
 	}
-	var id string
+	var id, submission string
 	for _, i := range s.interactions {
 		if !i.Pending() || !i.Blocking {
 			continue
@@ -36,7 +37,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		if i.Kind != InteractionQuestions || id != "" {
 			return ""
 		}
-		id = i.ID
+		id, submission = i.ID, i.SubmissionID
 	}
 	if id != "" {
 		if m.idleQuestions == nil {
@@ -44,7 +45,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		}
 		m.idleQuestions[s.ID] = idleQuestion{
 			turn: m.keepTurn(s, id), owner: s.OwnerID, artifact: s.ArtifactID(), stream: s.StreamID, request: id,
-			private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
+			submission: submission, private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
 		}
 	}
 	return id
@@ -52,24 +53,28 @@ func (m *Manager) rememberQuestion(s *Session) string {
 
 // IdleQuestion identifies a lost waiter even if the browser missed the last
 // stream event. Other owners and ordinary session closures still see a 404.
-func (m *Manager) IdleQuestion(owner int64, id string) (stream, request string) {
+// The submission is the waiter's creation-time owner, empty for a plain turn.
+func (m *Manager) IdleQuestion(owner int64, id string) (stream, request, submission string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.idleQuestions[id]
 	if q.owner != owner || !time.Now().Before(q.until) {
-		return "", ""
+		return "", "", ""
 	}
-	return q.stream, q.request
+	return q.stream, q.request, q.submission
 }
 
 // IdleQuestionFor reports the request of the owner's paused waiter only for the
-// named stream (and artifact, when supplied). A wrong stream or another turn
-// is not a paused question.
-func (m *Manager) IdleQuestionFor(owner int64, id, stream, artifact string) string {
+// named stream, artifact (when supplied) and exact submission. A plain turn has
+// no submission owner, so a submission reconnect never aliases its question.
+func (m *Manager) IdleQuestionFor(owner int64, id, stream, artifact, submission string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.idleQuestions[id]
 	if q.owner != owner || stream == "" || q.stream != stream || !time.Now().Before(q.until) {
+		return ""
+	}
+	if submission == "" || q.submission != submission {
 		return ""
 	}
 	if artifact != "" && q.artifact != artifact {

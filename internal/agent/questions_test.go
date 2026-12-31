@@ -291,10 +291,11 @@ func TestIdleQuestionRestart(t *testing.T) {
 			require.True(t, s.addInteraction(Interaction{ID: "question", Kind: InteractionQuestions, Blocking: true}))
 			m.ReapIdleBefore(time.Now().Add(time.Minute))
 			waitForConversationRelease(t, m, s.ID)
-			stream, request := m.IdleQuestion(7, s.ID)
+			stream, request, submission := m.IdleQuestion(7, s.ID)
 			require.Equal(t, s.StreamID, stream)
 			require.Equal(t, "question", request)
-			_, foreign := m.IdleQuestion(8, s.ID)
+			require.Empty(t, submission)
+			_, foreign, _ := m.IdleQuestion(8, s.ID)
 			require.Empty(t, foreign)
 			opts := resumeOptions(s.ID)
 			opts.IdleQuestionStream = "stale"
@@ -311,7 +312,7 @@ func TestIdleQuestionRestart(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "{\"turn\":1}\n", string(file))
 			}
-			_, request = m.IdleQuestion(7, s.ID)
+			_, request, _ = m.IdleQuestion(7, s.ID)
 			require.Empty(t, request)
 		})
 	}
@@ -321,6 +322,7 @@ func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
 	m := newLimitedManager(t)
 	s := resumableConversation(t, m, "saved")
 	s.RememberModifyPrompt(json.RawMessage(`{"message":"Change the title"}`), 7)
+	pendingSubmission(t, s, "sub-a", SubmissionAccepted)
 	questions := []Question{{ID: "format", Question: "Which format?"}}
 	require.True(t, s.addInteraction(Interaction{ID: "first", Kind: InteractionQuestions, ToolCallID: "tool-a", Blocking: true, Questions: &QuestionRequest{ID: "first", Questions: questions}}))
 	require.NoError(t, s.AnswerQuestions("first", QuestionResponse{Message: "A list"}))
@@ -332,11 +334,13 @@ func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
 	require.Empty(t, m.PausedTurns(7, "elsewhere"))
 	require.False(t, m.ForgetIdleQuestion(8, s.ID, s.StreamID))
 	require.False(t, m.ForgetIdleQuestion(7, s.ID, "replaced"))
-	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, "artifact"))
-	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, ""))
-	require.Empty(t, m.IdleQuestionFor(8, s.ID, s.StreamID, "artifact"), "another owner cannot borrow the paused question")
-	require.Empty(t, m.IdleQuestionFor(7, s.ID, "replaced", "artifact"), "another turn cannot borrow the paused question")
-	require.Empty(t, m.IdleQuestionFor(7, s.ID, s.StreamID, "elsewhere"), "another artifact cannot borrow the paused question")
+	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, "artifact", "sub-a"))
+	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, "", "sub-a"))
+	require.Empty(t, m.IdleQuestionFor(8, s.ID, s.StreamID, "artifact", "sub-a"), "another owner cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, "replaced", "artifact", "sub-a"), "another turn cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, s.StreamID, "elsewhere", "sub-a"), "another artifact cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, s.StreamID, "artifact", "sub-b"), "another submission cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, s.StreamID, "artifact", ""), "an unscoped lookup cannot alias a plain turn")
 	turn := m.PausedTurns(7, "artifact")[s.ID]
 	require.NotNil(t, turn)
 	require.True(t, turn.Question.Questions.Pending)
@@ -345,8 +349,59 @@ func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
 	require.Equal(t, "A list", turn.Previous[0].Message)
 	require.True(t, m.ForgetIdleQuestion(7, s.ID, s.StreamID))
 	require.Empty(t, m.PausedTurns(7, "artifact"))
-	_, request := m.IdleQuestion(7, s.ID)
+	_, request, submission := m.IdleQuestion(7, s.ID)
 	require.Empty(t, request)
+	require.Empty(t, submission)
+}
+
+func TestIdleQuestionKeepsCreationSubmissionOwnership(t *testing.T) {
+	m := newLimitedManager(t)
+	s := resumableConversation(t, m, "saved")
+	s.RememberModifyPrompt(json.RawMessage(`{"message":"Change the title"}`), 3)
+	pendingSubmission(t, s, "sub-a", SubmissionAccepted)
+	require.True(t, s.addInteraction(Interaction{
+		ID: "question", Kind: InteractionQuestions, ToolCallID: "tool-a", Blocking: true,
+		Questions: &QuestionRequest{ID: "question", Questions: []Question{{ID: "format", Question: "Which format?"}}},
+	}))
+	// A later turn becoming active must not rewrite the waiter's owner.
+	s.mu.Lock()
+	s.activeSubmission = "sub-b"
+	s.mu.Unlock()
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	waitForConversationRelease(t, m, s.ID)
+
+	stream, request, submission := m.IdleQuestion(7, s.ID)
+	require.Equal(t, s.StreamID, stream)
+	require.Equal(t, "question", request)
+	require.Equal(t, "sub-a", submission)
+	require.Equal(t, "question", m.IdleQuestionFor(7, s.ID, stream, "artifact", "sub-a"))
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, stream, "artifact", "sub-b"))
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, stream, "artifact", ""))
+	turn := m.PausedTurns(7, "artifact")[s.ID]
+	require.NotNil(t, turn)
+	require.Equal(t, "sub-a", turn.Question.SubmissionID)
+}
+
+func TestPlainTurnPausedMarkerNeverMatchesSubmissionReconnect(t *testing.T) {
+	m := newLimitedManager(t)
+	s := resumableConversation(t, m, "saved")
+	s.RememberModifyPrompt(json.RawMessage(`{"message":"Change the title"}`), 3)
+	require.True(t, s.addInteraction(Interaction{
+		ID: "plain", Kind: InteractionQuestions, Blocking: true,
+		Questions: &QuestionRequest{ID: "plain", Questions: []Question{{ID: "format", Question: "Which format?"}}},
+	}))
+	m.ReapIdleBefore(time.Now().Add(time.Minute))
+	waitForConversationRelease(t, m, s.ID)
+
+	stream, request, submission := m.IdleQuestion(7, s.ID)
+	require.Equal(t, s.StreamID, stream)
+	require.Equal(t, "plain", request)
+	require.Empty(t, submission)
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, stream, "artifact", "sub-any"))
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, stream, "artifact", ""))
+	turn := m.PausedTurns(7, "artifact")[s.ID]
+	require.NotNil(t, turn)
+	require.Empty(t, turn.Question.SubmissionID)
 }
 
 func TestIdleRestartBeforeFirstSettleKeepsCommittedTheme(t *testing.T) {
