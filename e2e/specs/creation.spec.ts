@@ -20,8 +20,9 @@ for (const [key, title] of [['checklist', 'Checklist'], ['timer', 'Focus timer']
     const tool = page.frameLocator('#live-artifact-frame');
     await expect(tool.getByRole('heading', { name, exact: true })).toBeVisible();
     if (key === 'timer') {
+      await expect(tool.getByRole('timer')).toHaveText('25:00');
       await tool.getByRole('button', { name: 'Start' }).click();
-      await expect(tool.getByRole('timer')).toHaveText(/^24:/);
+      await expect(tool.getByRole('timer')).toHaveText(/^24:\d{2}$/);
       await tool.getByRole('button', { name: 'Pause' }).click();
       await tool.getByRole('button', { name: 'Reset' }).click();
       await expect(tool.getByRole('timer')).toHaveText('25:00');

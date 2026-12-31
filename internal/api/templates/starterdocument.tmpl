@@ -29,7 +29,7 @@ output{display:block;text-align:center;font-size:clamp(3rem,18vw,6rem);font-vari
 <main>
 <h1>__JIGSMITH_STARTER_TITLE__</h1>
 {{if eq .Key "timer"}}
-<output role="timer" id="clock">25:00</output>
+<output role="timer" id="clock"></output>
 <form>
 <button type="button" id="toggle">{{msg "templates.starters.start"}}</button>
 <button type="button" id="reset">{{msg "templates.starters.reset"}}</button>
@@ -37,13 +37,14 @@ output{display:block;text-align:center;font-size:clamp(3rem,18vw,6rem);font-vari
 <script>
 const clock = document.getElementById('clock');
 const toggle = document.getElementById('toggle');
+const digits = new Intl.NumberFormat(document.documentElement.lang, {minimumIntegerDigits: 2});
 const duration = 25 * 60 * 1000;
 let remaining = duration;
 let end = 0;
 let interval;
 function display() {
   const seconds = Math.ceil(remaining / 1000);
-  clock.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  clock.textContent = digits.format(Math.floor(seconds / 60)) + ':' + digits.format(seconds % 60);
 }
 function pause() {
   clearInterval(interval);
@@ -63,6 +64,7 @@ toggle.onclick = () => {
   tick();
 };
 document.getElementById('reset').onclick = () => { pause(); remaining = duration; display(); };
+display();
 </script>
 {{else}}
 <form>
