@@ -29,7 +29,7 @@ struct LibraryView: View {
             }
             .scrollContentBackground(.hidden)
             .background(.paper)
-            .navigationTitle("Library")
+            .navigationTitle("Gallery")
             .refreshable { await session.refresh() }
             .searchable(text: $query, prompt: "Search artifacts")
             .overlay {
@@ -59,7 +59,7 @@ struct LibraryView: View {
     private func recovery(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if session.account == nil {
-                Label("Couldn’t update library", systemImage: "exclamationmark.circle")
+                Label("Couldn’t update gallery", systemImage: "exclamationmark.circle")
                     .font(.headline)
                 if let server = session.accountServer {
                     Text(verbatim: server).font(.callout).foregroundStyle(.mutedInk)
@@ -77,7 +77,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var emptyLibrary: some View {
         if session.busy {
-            ProgressView("Loading library")
+            ProgressView("Loading gallery")
         } else if query.isEmpty {
             ContentUnavailableView("No artifacts yet", systemImage: "square.grid.2x2")
         } else {
@@ -176,9 +176,9 @@ private struct PrivacyDetails: View {
                 Text(account.name)
                 if let server {
                     Text(verbatim: server).foregroundStyle(.secondary)
-                    Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
+                    Text("Your server stores your gallery, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
                 } else {
-                    Text("Jigsmith stores your library, saved data, chat history and device access.")
+                    Text("Jigsmith stores your gallery, saved data, chat history and device access.")
                 }
                 Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
             } header: { Text("Connected account") } footer: {

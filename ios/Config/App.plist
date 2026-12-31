@@ -6,7 +6,7 @@
     <key>JigsmithAppGroup</key><string>$(JIGSMITH_APP_GROUP)</string>
     <key>JigsmithWidgetKeychain</key><string>$(JIGSMITH_WIDGET_KEYCHAIN)</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Jigsmith connects to your server on this network to load your library and update your widgets.</string>
+    <string>Jigsmith connects to your server on this network to load your gallery and update your widgets.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

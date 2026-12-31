@@ -201,7 +201,7 @@ func testClerkAccountBrowser(t *testing.T, pending bool) {
 	check(`window.profileOpens === 1 && window.profileOptions === undefined`)
 	run(click(`#delete-account`))
 	check(`document.activeElement.id === 'delete-phrase' && document.querySelector('#delete-confirm-go').disabled`)
-	run(chromedp.SendKeys(chromedp.CSS(`#delete-phrase`), "delete my library"))
+	run(chromedp.SendKeys(chromedp.CSS(`#delete-phrase`), "delete my gallery"))
 	check(`!document.querySelector('#delete-confirm-go').disabled`)
 	run(click(`#delete-cancel`))
 	check(`document.querySelector('#delete-phrase').value === '' && document.querySelector('#delete-confirm').hidden`)
@@ -234,7 +234,7 @@ func testClerkAccountBrowser(t *testing.T, pending bool) {
 		run(chromedp.Navigate(srv.URL+"/settings"), chromedp.WaitVisible(chromedp.CSS(`#test-account-button`)))
 		check(`getComputedStyle(document.querySelector('.account-control [data-clerk-target="recovery"]')).display === 'none'`)
 	}
-	run(click(`#delete-account`), chromedp.SendKeys(chromedp.CSS(`#delete-phrase`), "delete my library"))
+	run(click(`#delete-account`), chromedp.SendKeys(chromedp.CSS(`#delete-phrase`), "delete my gallery"))
 	if !pending {
 		_, err := chromedp.RunResponse(ctx, click(`#delete-confirm-go`))
 		require.NoError(t, err)

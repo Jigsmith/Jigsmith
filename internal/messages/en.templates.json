@@ -236,7 +236,7 @@
     "description": "Body of the dialog that confirms removing another account's administrator rights."
   },
   "templates.admin.demoteLibraryKept": {
-    "message": "Their library stays intact.",
+    "message": "Their gallery stays intact.",
     "description": "Second sentence of the dialog that confirms removing another account's administrator rights."
   },
   "templates.admin.demoteSelfHelp": {
@@ -256,8 +256,8 @@
     "description": "Button in the admin accounts table that stops an account from signing in."
   },
   "templates.admin.disableNote": {
-    "message": "Disabling an account signs the person out everywhere immediately and blocks sign-in. Their library stays intact. Enable the account to restore access.",
-    "description": "Note under the admin accounts table explaining what disabling an account does. 'Gallery' is the account's library."
+    "message": "Disabling an account signs the person out everywhere immediately and blocks sign-in. Their gallery stays intact. Enable the account to restore access.",
+    "description": "Note under the admin accounts table explaining what disabling an account does. 'Gallery' is the person's collection of artifacts."
   },
   "templates.admin.disabled": {
     "message": "Disabled",
@@ -1246,7 +1246,7 @@
   },
   "templates.common.searchArtifacts": {
     "message": "Search artifacts",
-    "description": "Accessible label of the library's search box."
+    "description": "Accessible label of the gallery's search box."
   },
   "templates.common.settings": {
     "message": "Settings",
@@ -1262,7 +1262,7 @@
   },
   "templates.common.starred": {
     "message": "Starred",
-    "description": "Link to the Starred tab of the library, in the tool's bottom bar."
+    "description": "Link to the Starred tab of the gallery, in the tool's bottom bar."
   },
   "templates.common.tryAgain": {
     "message": "Try again",
@@ -2670,15 +2670,15 @@
   },
   "templates.gallery.actionError": {
     "message": "Couldn’t update starred artifacts. Try again.",
-    "description": "Error in the library when starring or unstarring failed."
+    "description": "Error in the gallery when starring or unstarring failed."
   },
   "templates.gallery.filter": {
     "message": "Filter",
-    "description": "Button that opens the library's filter panel (phones)."
+    "description": "Button that opens the gallery's filter panel (phones)."
   },
   "templates.gallery.navigationError": {
     "message": "Couldn’t open that page. Try again.",
-    "description": "Error in the library when switching tabs failed."
+    "description": "Error in the gallery when switching tabs failed."
   },
   "templates.gallery.pull": {
     "message": "Pull to refresh",
@@ -2698,7 +2698,7 @@
   },
   "templates.galleryGrid.activeFilters": {
     "message": "Active filters",
-    "description": "In the library (gallery). Accessible label of the row of active filter chips."
+    "description": "In the gallery. Accessible label of the row of active filter chips."
   },
   "templates.galleryGrid.activityLoaded": {
     "one": "{count} recent change loaded.",
@@ -2711,33 +2711,33 @@
   },
   "templates.galleryGrid.addFilter": {
     "message": "Add {label} filter",
-    "description": "In the library (gallery). Accessible label of a filter option. {label} is a tag, collection or owner name."
+    "description": "In the gallery. Accessible label of a filter option. {label} is a tag, collection or owner name."
   },
   "templates.galleryGrid.artifactsFound": {
     "one": "{count} artifact.",
     "other": "{count} artifacts.",
-    "description": "In the library (gallery). Screen reader status after results load. {count} is the number of tools."
+    "description": "In the gallery. Screen reader status after results load. {count} is the number of tools."
   },
   "templates.galleryGrid.artifactsMatching": {
     "one": "{count} artifact matching “{query}”.",
     "other": "{count} artifacts matching “{query}”.",
-    "description": "In the library (gallery). Screen reader status after a search. {count} is the number of tools; {query} is the search text."
+    "description": "In the gallery. Screen reader status after a search. {count} is the number of tools; {query} is the search text."
   },
   "templates.galleryGrid.artifactsMore": {
     "message": "Artifacts loaded. More results are available.",
-    "description": "In the library (gallery). Screen reader status when more results can be loaded."
+    "description": "In the gallery. Screen reader status when more results can be loaded."
   },
   "templates.galleryGrid.clearAll": {
     "message": "Clear all",
-    "description": "In the library (gallery). Button that removes all filters."
+    "description": "In the gallery. Button that removes all filters."
   },
   "templates.galleryGrid.clearSearch": {
     "message": "Clear search",
-    "description": "In the library (gallery). Accessible label of the button that empties the search box."
+    "description": "In the gallery. Accessible label of the button that empties the search box."
   },
   "templates.galleryGrid.closeFilters": {
     "message": "Close filters",
-    "description": "In the library (gallery). Accessible label of the filter panel's close button."
+    "description": "In the gallery. Accessible label of the filter panel's close button."
   },
   "templates.galleryGrid.errorActivity": {
     "message": "Couldn’t load activity.",
@@ -2745,15 +2745,15 @@
   },
   "templates.galleryGrid.errorArtifacts": {
     "message": "Couldn’t load artifacts.",
-    "description": "In the library (gallery). Error when the tools failed to load."
+    "description": "In the gallery. Error when the tools failed to load."
   },
   "templates.galleryGrid.filters": {
     "message": "Filters",
-    "description": "In the library (gallery). Heading of the filter panel."
+    "description": "In the gallery. Heading of the filter panel."
   },
   "templates.galleryGrid.loadMore": {
     "message": "Load more",
-    "description": "In the library (gallery). Button that loads the next page of results."
+    "description": "In the gallery. Button that loads the next page of results."
   },
   "templates.galleryGrid.loadingActivity": {
     "message": "Loading activity…",
@@ -2761,11 +2761,11 @@
   },
   "templates.galleryGrid.loadingArtifacts": {
     "message": "Loading artifacts…",
-    "description": "In the library (gallery). Status while tools load."
+    "description": "In the gallery. Status while tools load."
   },
   "templates.galleryGrid.placeholder": {
     "message": "Search",
-    "description": "In the library (gallery). Hint in the empty search box."
+    "description": "In the gallery. Hint in the empty search box."
   },
   "templates.galleryGrid.readGlanceFor": {
     "message": "Read glance for {title}",
@@ -2773,15 +2773,15 @@
   },
   "templates.galleryGrid.removeFilter": {
     "message": "Remove {label} filter",
-    "description": "In the library (gallery). Accessible label of an active filter chip. {label} is a tag, collection or owner name."
+    "description": "In the gallery. Accessible label of an active filter chip. {label} is a tag, collection or owner name."
   },
   "templates.galleryGrid.searching": {
-    "message": "Searching your library…",
-    "description": "In the library (gallery). Status while a search runs. 'Gallery' is the person's library."
+    "message": "Searching your gallery…",
+    "description": "In the gallery. Status while a search runs. 'Gallery' is the person's collection of artifacts."
   },
   "templates.gallerySpaces.label": {
     "message": "Gallery spaces",
-    "description": "In the library (gallery). Accessible label of the tabs (Starred, Search, Shared, Activity)."
+    "description": "In the gallery. Accessible label of the tabs (Starred, Search, Shared, Activity)."
   },
   "templates.inference.addAiKey": {
     "message": "Add an AI key",
@@ -2841,7 +2841,7 @@
   },
   "templates.inference.noKey": {
     "message": "Add your AI key to use AI in artifacts. Your provider bills your account.",
-    "description": "AI permissions and usage. Settings text when the person has no AI key. 'Gallery' is the person's library."
+    "description": "AI permissions and usage. Settings text when the person has no AI key. 'Gallery' is the person's collection of artifacts."
   },
   "templates.inference.noPermissions": {
     "message": "No artifacts are allowed to use AI at your expense. An artifact asks the first time it needs AI.",
@@ -3365,7 +3365,7 @@
   },
   "templates.new.heading": {
     "message": "Add artifact",
-    "description": "On the page for adding a tool. Large headline. 'Gallery' is the person's library."
+    "description": "On the page for adding a tool. Large headline. 'Gallery' is the person's collection of artifacts."
   },
   "templates.new.htmlSource": {
     "message": "HTML source",
@@ -3441,7 +3441,7 @@
   },
   "templates.notFound.back": {
     "message": "Go to Starred",
-    "description": "Button on the 404 page. 'Gallery' is the person's library."
+    "description": "Button on the 404 page. 'Gallery' is the person's collection of artifacts."
   },
   "templates.notFound.details": {
     "message": "Requested address",
@@ -3460,15 +3460,15 @@
     "description": "Browser tab title of the 404 page."
   },
   "templates.oauthConsent.application": {
-    "message": "An app calling itself “{name}” wants access to your entire library. After approval, you’ll return to {host}.",
-    "description": "On the page approving an external AI agent. {name} is the name the agent gave itself; {host} is where it returns; both shown in bold. 'Gallery' is the person's library."
+    "message": "An app calling itself “{name}” wants access to your entire gallery. After approval, you’ll return to {host}.",
+    "description": "On the page approving an external AI agent. {name} is the name the agent gave itself; {host} is where it returns; both shown in bold. 'Gallery' is the person's collection of artifacts."
   },
   "templates.oauthConsent.approve": {
     "message": "Approve",
     "description": "Button on the agent approval page."
   },
   "templates.oauthConsent.approving": {
-    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data, see which services have saved accounts and check linked sites and approval status. It can suggest access. You choose accounts and approve access in Jigsmith. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
+    "message": "It can search your gallery and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data, see which services have saved accounts and check linked sites and approval status. It can suggest access. You choose accounts and approve access in Jigsmith. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
     "description": "What the connected agent can do. Glances appear on gallery cards. Home Screen widgets run on iPhone and iPad."
   },
   "templates.oauthConsent.deny": {
@@ -3621,8 +3621,8 @@
     "description": "In the tag dialog. Button that confirms deleting a tag."
   },
   "templates.partials.deleteTagConfirm": {
-    "message": "Delete {name} from your library?",
-    "description": "In the tag dialog. Confirmation question. {name} is the tag name, shown in bold. 'Gallery' is the person's library."
+    "message": "Delete {name} from your gallery?",
+    "description": "In the tag dialog. Confirmation question. {name} is the tag name, shown in bold. 'Gallery' is the person's collection of artifacts."
   },
   "templates.partials.deleteTagEllipsis": {
     "message": "Delete tag…",
@@ -3919,8 +3919,8 @@
     "description": "In the tag dialog. Accessible label of the tag fields."
   },
   "templates.partials.tagScope": {
-    "message": "This changes the tag on every artifact in your library.",
-    "description": "In the tag dialog. Note: tag changes apply everywhere. 'Gallery' is the person's library."
+    "message": "This changes the tag on every artifact in your gallery.",
+    "description": "In the tag dialog. Note: tag changes apply everywhere. 'Gallery' is the person's collection of artifacts."
   },
   "templates.partials.tagToAdd": {
     "message": "Add existing tag",
@@ -3973,7 +3973,7 @@
     "description": "On Settings. Heading of the administration section."
   },
   "templates.profile.agentsCopy": {
-    "message": "Connect an agent to find, create and edit artifacts in your library. All connected agents, including ones you already approved, can see which services have saved accounts, linked sites and approval status. Account names and credentials stay private. Access lasts until you revoke it.",
+    "message": "Connect an agent to find, create and edit artifacts in your gallery. All connected agents, including ones you already approved, can see which services have saved accounts, linked sites and approval status. Account names and credentials stay private. Access lasts until you revoke it.",
     "description": "On Settings. Introduction of the Connected agents section."
   },
   "templates.profile.agentsDisabled": {
@@ -3990,15 +3990,15 @@
   },
   "templates.profile.appearance": {
     "message": "Appearance",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Jigsmith’s pages and tools that support themes."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Section heading. A theme restyles Jigsmith’s pages and tools that support themes."
   },
   "templates.profile.appearanceHelp": {
     "message": "Applies to the gallery and artifacts that support themes. Each theme shows its light and dark modes. Your device decides which one you see.",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Says what the chosen theme changes: the gallery pages and artifacts that support themes. Each choice previews the theme in light mode above dark mode, and the device’s system setting picks between them."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Says what the chosen theme changes: the gallery pages and artifacts that support themes. Each choice previews the theme in light mode above dark mode, and the device’s system setting picks between them."
   },
   "templates.profile.appearanceNeedsScript": {
     "message": "Turn on JavaScript to save your appearance.",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Shown only when JavaScript is off on a server that needs it to save the choice."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Shown only when JavaScript is off on a server that needs it to save the choice."
   },
   "templates.profile.artifacts": {
     "message": "Artifacts",
@@ -4057,8 +4057,8 @@
     "description": "On Settings. Button that deletes the hosted account."
   },
   "templates.profile.deleteClerkConfirm": {
-    "message": "Your Jigsmith library and sign-in account will be permanently deleted. You’ll be signed out everywhere. Your Google, Apple and other provider accounts won’t be deleted.",
-    "description": "On Settings. Final confirmation before deleting a hosted account. 'Gallery' is the person's library."
+    "message": "Your Jigsmith gallery and sign-in account will be permanently deleted. You’ll be signed out everywhere. Your Google, Apple and other provider accounts won’t be deleted.",
+    "description": "On Settings. Final confirmation before deleting a hosted account. 'Gallery' is the person's collection of artifacts."
   },
   "templates.profile.deleteClerkCopy": {
     "message": "This also deletes your Clerk profile and sign-in methods. You keep your Google, Apple and other provider accounts.",
@@ -4069,19 +4069,19 @@
     "description": "On Settings. Note on what happens to connected accounts during deletion."
   },
   "templates.profile.deleteCopy": {
-    "message": "Permanently delete your Jigsmith account, library, saved data and share links.",
+    "message": "Permanently delete your Jigsmith account, gallery, saved data and share links.",
     "description": "On Settings. Introduction of the account deletion section."
   },
   "templates.profile.deleteGalleryPermanently": {
-    "message": "Delete my library permanently",
-    "description": "On Settings. Button that deletes the library on an instance with its own sign-in."
+    "message": "Delete my gallery permanently",
+    "description": "On Settings. Button that deletes the gallery on an instance with its own sign-in."
   },
   "templates.profile.deleteIdentityConfirm": {
-    "message": "If you sign in again with your identity provider, you’ll get a new account with an empty library.",
-    "description": "On Settings. Account deletion confirmation on an instance using an external identity provider. 'Gallery' is the person's library."
+    "message": "If you sign in again with your identity provider, you’ll get a new account with an empty gallery.",
+    "description": "On Settings. Account deletion confirmation on an instance using an external identity provider. 'Gallery' is the person's collection of artifacts."
   },
   "templates.profile.deleteIdentityCopy": {
-    "message": "Signing in again with your identity provider creates a new account with an empty library.",
+    "message": "Signing in again with your identity provider creates a new account with an empty gallery.",
     "description": "On Settings. Account deletion note on an instance using an external identity provider."
   },
   "templates.profile.deletePasswordConfirm": {
@@ -4110,13 +4110,13 @@
     "description": "On Settings. Example name in the empty agent connection label field."
   },
   "templates.profile.galleryDeleted": {
-    "message": "Your library will be permanently deleted.",
-    "description": "On Settings. Account deletion warning when the library is empty. 'Gallery' is the person's library."
+    "message": "Your gallery will be permanently deleted.",
+    "description": "On Settings. Account deletion warning when the gallery is empty. 'Gallery' is the person's collection of artifacts."
   },
   "templates.profile.galleryDeletedIncluding": {
-    "one": "Your library, including {count} artifact and all its saved data, will be permanently deleted.",
-    "other": "Your library, including {count} artifacts and all their saved data, will be permanently deleted.",
-    "description": "On Settings, in the account deletion warning. Shown when the library has artifacts. {count} is their number. ‘Gallery’ is the person’s library."
+    "one": "Your gallery, including {count} artifact and all its saved data, will be permanently deleted.",
+    "other": "Your gallery, including {count} artifacts and all their saved data, will be permanently deleted.",
+    "description": "On Settings, in the account deletion warning. Shown when the gallery has artifacts. {count} is their number. ‘Gallery’ is the person's collection of artifacts."
   },
   "templates.profile.heading": {
     "message": "Settings",
@@ -4167,8 +4167,8 @@
     "description": "On Settings. Empty state of the connected agents table."
   },
   "templates.profile.noSignIn": {
-    "message": "Sign-in is off. Anyone who can reach this server can access its library.",
-    "description": "On Settings. Shown on an instance without sign-in. 'Gallery' is the library."
+    "message": "Sign-in is off. Anyone who can reach this server can access its gallery.",
+    "description": "On Settings. Shown on an instance without sign-in. 'Gallery' is the person's collection of artifacts."
   },
   "templates.profile.password": {
     "message": "Password",
@@ -4188,7 +4188,7 @@
   },
   "templates.profile.saveAppearance": {
     "message": "Save appearance",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Button that saves the chosen theme when JavaScript is off."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Button that saves the chosen theme when JavaScript is off."
   },
   "templates.profile.scheduledFetches": {
     "message": "Scheduled refreshes",
@@ -4233,7 +4233,7 @@
   },
   "templates.profile.themeLabel": {
     "message": "Theme",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Accessible name of the group of theme choices."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their gallery. Accessible name of the group of theme choices."
   },
   "templates.profile.title": {
     "message": "Settings — Jigsmith",
@@ -4244,7 +4244,7 @@
     "description": "On Settings. Warning shown with a newly issued agent token."
   },
   "templates.profile.tokenScope": {
-    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data, see which services have saved accounts and check linked sites and approval status. They can suggest access. You choose accounts and approve access in Jigsmith. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
+    "message": "Anyone with this token can search your gallery and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data, see which services have saved accounts and check linked sites and approval status. They can suggest access. You choose accounts and approve access in Jigsmith. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
     "description": "Scope of an agent token. A glance is a gallery card preview. Home Screen widgets run on iPhone and iPad."
   },
   "templates.profile.typeToConfirm": {
@@ -4452,7 +4452,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. What one action does. {collection} is the name of a list in the saved data, shown as code."
   },
   "templates.mobile.appScope": {
-    "message": "The app can browse your library, create and edit artifacts and widgets, stop schedules and run the agent on request. Agent use may cost money.",
+    "message": "The app can browse your gallery, create and edit artifacts and widgets, stop schedules and run the agent on request. Agent use may cost money.",
     "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. What the app may do. The agent is the AI assistant."
   },
   "templates.mobile.cancel": {
@@ -4589,7 +4589,7 @@
   },
   "templates.home.editorIntro": {
     "message": "Show saved data on your iPhone or iPad Home Screen. Your gallery glance stays separate.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library. A glance is the read-only preview on a gallery card."
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the gallery. A glance is the read-only preview on a gallery card."
   },
   "templates.home.editorTitle": {
     "message": "Home Screen",

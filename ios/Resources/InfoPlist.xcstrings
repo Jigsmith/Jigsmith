@@ -8,13 +8,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jigsmith uses your local network to load your library and update widgets from your server."
+            "value": "Jigsmith uses your local network to load your gallery and update widgets from your server."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jigsmith usa tu red local para cargar la biblioteca y actualizar los widgets desde tu servidor."
+            "value": "Jigsmith usa tu red local para cargar la galería y actualizar los widgets desde tu servidor."
           }
         }
       }

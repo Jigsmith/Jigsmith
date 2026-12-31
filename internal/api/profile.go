@@ -265,9 +265,12 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 // reason: the page is a client, and a client-side interlock is a courtesy to
 // whoever is clicking, never a control.
 //
-// Keep the existing phrase as the API contract for hosted and self-hosted
-// callers; the hosted confirmation separately states that the sign-in goes too.
-const deleteAccountConfirmation = "delete my library"
+// Hosted and self-hosted accounts type the same phrase; the hosted confirmation separately states that the sign-in goes too.
+const deleteAccountConfirmation = "delete my gallery"
+
+// legacyDeleteAccountConfirmation is the phrase from before the library was
+// called the gallery, still accepted from API callers and pages already open.
+const legacyDeleteAccountConfirmation = "delete my library"
 
 type deleteAccountRequest struct {
 	Confirm string `json:"confirm"`
@@ -306,7 +309,7 @@ func (ro *Router) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Confirm != deleteAccountConfirmation {
+	if req.Confirm != deleteAccountConfirmation && req.Confirm != legacyDeleteAccountConfirmation {
 		writeError(w, http.StatusBadRequest,
 			messages.Text(requestLocale(r), "server.api.profile.confirmDeletion", "phrase", deleteAccountConfirmation))
 		return
