@@ -1131,7 +1131,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
       complete: true, echoMatched: false, submissionPositive: false, submissionStatus: '',
-      releaseDeferred: false, external: false,
+      pausedAccepted: false, releaseDeferred: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
     return admitted;
@@ -1233,13 +1233,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // Match a paused waiter to the run that owns it, including an uncertain
   // submission whose HTTP answer was lost. A foreign or unowned marker never
-  // creates ownership.
+  // creates ownership. Matching an admitted run is itself authoritative
+  // acceptance of that submission: record the receipt once, release its held
+  // draft, and keep it authoritative over late retry answers and lookups.
   function pausedWaiterOwner(record) {
     if (admitted && !admitted.finished) {
-      return ownsPausedQuestion(record, admitted) ? admitted : null;
+      if (!ownsPausedQuestion(record, admitted)) return null;
+      if (!admitted.pausedAccepted) {
+        admitted.pausedAccepted = true;
+        recordSubmissionReceipt(admitted, 'accepted', { release: true });
+        rememberSession(admitted.sessionId || sessionId);
+      }
+      return admitted;
     }
     if (!admitted && uncertainSubmission?.id && ownsPausedQuestion(record, { submissionId: uncertainSubmission.id })) {
-      return recoverUncertainRun(memo => memo.id === submissionOwnerOf(record));
+      const recovered = recoverUncertainRun(memo => memo.id === submissionOwnerOf(record));
+      if (recovered) recovered.pausedAccepted = true;
+      return recovered;
     }
     return null;
   }
@@ -1511,6 +1521,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (ordinaryRefusal) {
         return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
       }
+      if (run.pausedAccepted) return { kind: 'accepted' };
       // Process-loss recovery may already have completed this send. Its durable
       // outcome is authoritative over a late HTTP failure.
       return reconciledSubmissionResult(run)
@@ -1526,6 +1537,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         rememberSession(run.sessionId);
         if (admitted === run && phase === 'sending') setPhase('working');
       };
+      if (run.pausedAccepted) {
+        markAccepted();
+        return { kind: 'accepted' };
+      }
       if (response?.ok) {
         const status = submissionStatusOf(response);
         // A terminal or replayed receipt only proves what this process knew.
@@ -1537,8 +1552,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         markAccepted(isAdmittedSubmissionStatus(status) ? status : 'accepted', { release: !reconcile });
         if (reconcile) {
           const refreshed = await refreshSubmissionStatus(run);
-          const reconciled = reconciledSubmissionResult(run);
           run.releaseDeferred = false;
+          if (run.pausedAccepted) {
+            markAccepted();
+            return { kind: 'accepted' };
+          }
+          const reconciled = reconciledSubmissionResult(run);
           if (!currentSessionStream(sentSession, sentStream)) {
             return reconciled || rejectedSwitch(PAGE_CLOSING);
           }
@@ -1599,6 +1618,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       rememberUncertainSubmission(entry, run);
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
       const refreshed = await refreshSubmissionStatus(run);
+      if (run.pausedAccepted) {
+        markAccepted();
+        return { kind: 'accepted' };
+      }
       const reconciled = reconciledSubmissionResult(run);
       if (reconciled) return reconciled;
       if (!currentSessionStream(sentSession, sentStream)) {

@@ -26,7 +26,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null,
   attachmentsEnabled = false, sessionAttachments = [], sessionRevision = 0,
   apiFetch: customFetch = null, apiEventSource: customEventSource = null,
-  htmx = { swap() {} } } = {}) {
+  htmx = { swap() {} }, timers = null } = {}) {
   const posts = [];
   let revision = 0;
   const defaultFetch = async (apiPath, options = {}) => {
@@ -58,6 +58,7 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
     ...(storage && { localStorage: storage }),
     AbortController,
     htmx,
+    ...(timers && { setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout }),
     apiFetch: customFetch || defaultFetch,
     // A send opens the run's stream; this page is not what is being tested here.
     apiEventSource: customEventSource || (() => ({ close() {}, onopen: null, onmessage: null, onerror: null }))
@@ -76,11 +77,12 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
 
   // The shell's callbacks: this module only ever tells it things.
   const shellCalls = [];
+  const runs = [];
   const shell = {
     pulseMark: () => shellCalls.push("pulseMark"),
     openComposer: () => shellCalls.push("openComposer"),
     setMarks: () => shellCalls.push("setMarks"),
-    setRun: () => shellCalls.push("setRun"),
+    setRun: run => { runs.push(run); shellCalls.push("setRun"); },
     setPen: () => shellCalls.push("setPen"),
     questionReady: () => shellCalls.push("questionReady"),
     openConversation: () => shellCalls.push("openConversation")
@@ -94,7 +96,7 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
     page.byId("modify-request").value = text;
     return services.composer.sendDraft();
   };
-  return { ...page, root, services, send, posts, shellCalls, noAgentRefusal, shell };
+  return { ...page, root, services, send, posts, shellCalls, runs, noAgentRefusal, shell };
 }
 
 test("a conversation with no agent behind it refuses a send and posts nothing", async () => {
@@ -1569,4 +1571,301 @@ test("explicit Restore replaces an emptied selection for a reviewed paused quest
   assert.match(resent.message, /My answer/);
   assert.deepEqual(JSON.parse(JSON.stringify(resent.attachments)), [{ id: resetSavedFile.id }]);
   page.services.dispose();
+});
+
+// --- R18 regressions: paused waiter ownership survives a retried upload -------
+
+function testClock() {
+  const timers = new Map();
+  let serial = 0;
+  let now = 0;
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+  };
+  return {
+    setTimeout(fn, delay = 0) {
+      const id = ++serial;
+      timers.set(id, { fn, at: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    async advance(milliseconds = 0) {
+      const target = now + milliseconds;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= target)
+          .sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        now = due[1].at;
+        timers.delete(due[0]);
+        due[1].fn();
+        await flushMicrotasks();
+      }
+      now = Math.max(now, target);
+      await flushMicrotasks();
+    }
+  };
+}
+
+async function pausedRetryPage({ wait, ownership, edited = false }) {
+  const ticks = testClock();
+  const queued = ownership === "queued";
+  const retryPromptCall = queued ? 3 : 2;
+  let firstId = "";
+  let pausedReady = false;
+  let historyOpens = 0;
+  let creates = 0;
+  let promptCalls = 0;
+  let submissionTickets = 0;
+  let settleWait;
+  const retryWait = new Promise(resolve => { settleWait = resolve; });
+  const prompts = [];
+  const swaps = [];
+  const agent = controlledAgent({
+    create: call => {
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        historyOpens++;
+        return reply(200, {
+          id: "session-1", stream_id: "stream-1", private_state: false, privacy_revision: 0,
+          paused_question: {
+            request_id: "q1", submission_id: firstId,
+            prompt: { message: "Change with file", images: [], snippets: [],
+              attachment_review_required: true },
+            html: "<form>paused</form>", head: 7
+          }
+        });
+      }
+      if (body.idle_question_stream) {
+        creates++;
+        return reply(201, {
+          id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-new",
+          stream_id: "stream-2", attachments: [], attachment_revision: 0,
+          private_state: false, privacy_revision: 0
+        });
+      }
+      creates++;
+      return reply(201, {
+        id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
+        stream_id: "stream-1", attachments: [], attachment_revision: 0,
+        private_state: false, privacy_revision: 0
+      });
+    },
+    prompt: call => {
+      prompts.push(call);
+      promptCalls++;
+      if (queued && promptCalls === 1) return reply(202, {});
+      if (wait === "prompt" && promptCalls === retryPromptCall) return retryWait;
+      return Promise.reject(new Error("network down"));
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      const submissionId = query.get("submission_id");
+      if (!submissionId) return reply(201, { sse_ticket: "ticket-2" });
+      if (!firstId) firstId = submissionId;
+      submissionTickets++;
+      if (pausedReady) {
+        return reply(404, {
+          code: "question_paused", stream_id: "stream-1", request_id: "q1",
+          submission_id: firstId
+        });
+      }
+      if (submissionTickets === 1) {
+        return reply(201, {
+          sse_ticket: "ticket-2", stream_id: "stream-1", running: false,
+          stream_sequence: 0, submission: { id: submissionId, status: "unknown", sequence: 0 }
+        });
+      }
+      return retryWait;
+    }
+  });
+  const page = await servicesPage({
+    noAgent: false, attachmentsEnabled: true, timers: ticks,
+    htmx: { swap(args) { swaps.push(args); } },
+    apiFetch: agent.apiFetch, apiEventSource: agent.apiEventSource
+  });
+  const originalGet = page.document.getElementById;
+  page.document.getElementById = id => id === "agent-interaction-q1"
+    ? { querySelector: selector => selector === "form" ? {} : null }
+    : originalGet(id);
+  const lastRun = () => page.runs.at(-1);
+  assert.equal(await page.services.session.prepare(), true);
+  await flush();
+  let retry;
+  if (queued) {
+    page.byId("modify-request").value = "First turn";
+    assert.equal((await page.services.composer.sendDraft()).kind, "accepted");
+    await flush();
+    await addDraftFile(page, "notes.txt");
+    page.byId("modify-request").value = "Change with file";
+    assert.equal((await page.services.composer.sendDraft()).kind, "queued");
+    agent.latest().emit({ type: "message_end",
+      message: { role: "user", content: "First turn", timestamp: 1 } });
+    agent.latest().emit({ type: "agent_settled" });
+    await settleServices();
+    assert.equal(prompts.length, 2);
+    firstId = prompts[1].headers[submissionHeader];
+    assert.ok(firstId);
+    assert.match(page.byId("modify-queue-status").textContent, /may not have reached/);
+    agent.latest().onerror?.();
+    retry = page.byId("modify-queue-send").click();
+  } else {
+    await addDraftFile(page, "notes.txt");
+    page.byId("modify-request").value = "Change with file";
+    assert.equal((await page.services.composer.sendDraft()).kind, "held");
+    firstId = prompts[0].headers[submissionHeader];
+    assert.ok(firstId);
+    agent.latest().onerror?.();
+    retry = page.services.composer.sendDraft();
+  }
+  await flush();
+  assert.equal(prompts.length, queued ? 3 : 2);
+  assert.equal(prompts[queued ? 2 : 1].headers[submissionHeader], firstId,
+    "the retry keeps its original submission id");
+  assert.equal(submissionTickets, wait === "prompt" ? 1 : 2,
+    `the retry ${wait} is outstanding while reconnecting`);
+  if (edited) page.byId("modify-request").value = "Edited after retry";
+  return {
+    page, agent, prompts, swaps, ticks, lastRun,
+    get firstId() { return firstId; },
+    get historyOpens() { return historyOpens; },
+    get creates() { return creates; },
+    setPausedReady() { pausedReady = true; },
+    retry,
+    settleWait(value) { settleWait(value); }
+  };
+}
+
+for (const wait of ["prompt", "ticket"]) {
+  for (const ownership of ["direct", "queued"]) {
+    for (const answerTiming of ["before-lookup", "after-lookup"]) {
+      for (const lookup of ["404", "timeout"]) {
+        test(`a paused waiter keeps the accepted ${ownership} retry and reviewed draft with ${wait} ${lookup} ${answerTiming}`, async () => {
+          const scenario = await pausedRetryPage({ wait, ownership });
+          const { page, agent, prompts, swaps, ticks, lastRun, retry } = scenario;
+          const queued = ownership === "queued";
+          try {
+            scenario.setPausedReady();
+            await ticks.advance(1000);
+            await settleServices();
+            assert.equal(scenario.historyOpens, 1, "the matching paused waiter restores its History question");
+            assert.equal(swaps.at(-1)?.text, "<form>paused</form>");
+            assert.equal(lastRun().phase, "asking");
+            assert.deepEqual([...lastRun().pending], ["q1"]);
+            assert.equal(page.byId("modify-request").value, "",
+              "the accepted original draft is released before the question");
+            assert.equal(page.byId("modify-queue").hidden, true,
+              "no original queued draft stays beside the question");
+
+            const answer = async () => {
+              const detail = {
+                sessionId: "session-1", streamId: "stream-1", requestId: "q1",
+                questions: [{ id: "title", question: "Which title?" }],
+                responseBody: { action: "message", message: "My answer" }
+              };
+              await page.document.dispatchEvent(
+                new CustomEvent("jigsmith:resume-question", { detail }));
+              const result = await detail.response;
+              assert.equal(result.retired, true);
+              assert.equal(scenario.creates, 2, "answering restarts the paused conversation");
+              assert.equal(lastRun().phase, "idle");
+              assert.equal(page.byId("modify-queue").hidden, false);
+              assert.match(page.byId("modify-queue-prompt").textContent, /Change with file/);
+              assert.match(page.byId("modify-queue-prompt").textContent, /My answer/);
+            };
+            const finishWait = async () => {
+              if (lookup === "404") {
+                scenario.settleWait(reply(404, {
+                  code: "question_paused", stream_id: "stream-1", request_id: "q1",
+                  submission_id: scenario.firstId
+                }));
+              } else {
+                await ticks.advance(wait === "prompt" ? 60000 : 10000);
+              }
+              await settleServices();
+              const result = await retry;
+              if (!queued) assert.equal(result.kind, "accepted",
+                `the paused waiter acceptance outlives its ${wait}`);
+              assert.equal(page.byId("modify-draft-status").textContent, "",
+                "the delayed completion adds no uncertainty notice");
+            };
+
+            if (answerTiming === "before-lookup") {
+              await answer();
+              assert.equal(page.byId("modify-request").value, "");
+              assert.equal(page.services.composer.hasDraftAttachments(), false,
+                "the original files are released rather than restored beside the reviewed draft");
+              assert.equal(prompts.length, queued ? 3 : 2, "answering never resends the upload");
+              await finishWait();
+              assert.equal(page.byId("modify-queue").hidden, false);
+              assert.match(page.byId("modify-queue-prompt").textContent, /My answer/);
+            } else {
+              await finishWait();
+              assert.equal(lastRun().phase, "asking",
+                "a delayed 404 or timeout never closes the restored question");
+              assert.deepEqual([...lastRun().pending], ["q1"]);
+              assert.equal(page.byId("modify-stop").hidden, false);
+              assert.equal(swaps.at(-1)?.text, "<form>paused</form>");
+              await answer();
+            }
+            assert.equal(prompts.length, queued ? 3 : 2, "the same-id retry never dispatches again");
+            assert.equal(page.services.composer.hasDraftAttachments(), false);
+            await page.byId("modify-queue-restore").click();
+            assert.equal(page.byId("modify-queue").hidden, true, "the reviewed draft restores once");
+            assert.match(page.byId("modify-request").value, /Change with file/);
+            assert.match(page.byId("modify-request").value, /My answer/);
+            assert.equal(page.byId("modify-attachment-list").children.length, 1,
+              "the reviewed draft keeps one copy of its files");
+          } finally {
+            page.services.dispose();
+          }
+        });
+      }
+    }
+  }
+}
+
+test("a paused waiter retry preserves a newer edited draft and keeps the reviewed draft waiting", async () => {
+  const scenario = await pausedRetryPage({ wait: "ticket", ownership: "direct", edited: true });
+  const { page, ticks, lastRun, retry } = scenario;
+  try {
+    scenario.setPausedReady();
+    await ticks.advance(1000);
+    await settleServices();
+    assert.equal(lastRun().phase, "asking");
+    assert.equal(page.byId("modify-request").value, "Edited after retry",
+      "matching paused ownership clears no newer edit");
+    assert.equal(page.services.composer.hasDraftAttachments(), true,
+      "the edited draft keeps its files");
+    assert.doesNotMatch(page.byId("modify-draft-status").textContent, /may not have reached/,
+      "matching paused ownership clears the old uncertainty");
+
+    const detail = {
+      sessionId: "session-1", streamId: "stream-1", requestId: "q1",
+      questions: [{ id: "title", question: "Which title?" }],
+      responseBody: { action: "message", message: "My answer" }
+    };
+    await page.document.dispatchEvent(new CustomEvent("jigsmith:resume-question", { detail }));
+    assert.equal((await detail.response).retired, true);
+    assert.equal(page.byId("modify-request").value, "Edited after retry");
+    assert.equal(page.byId("modify-queue").hidden, false);
+    assert.match(page.byId("modify-queue-prompt").textContent, /My answer/);
+    await page.byId("modify-queue-restore").click();
+    assert.equal(page.byId("modify-request").value, "Edited after retry",
+      "restoring the reviewed question never overwrites a newer edit");
+    assert.equal(page.byId("modify-queue").hidden, false,
+      "the reviewed draft waits until the composer is free");
+
+    scenario.settleWait(reply(404, {
+      code: "question_paused", stream_id: "stream-1", request_id: "q1",
+      submission_id: scenario.firstId
+    }));
+    await settleServices();
+    assert.equal((await retry).kind, "accepted");
+    assert.equal(page.byId("modify-request").value, "Edited after retry");
+    assert.equal(page.byId("modify-queue").hidden, false);
+    assert.equal(page.services.composer.hasDraftAttachments(), true);
+    assert.equal(scenario.prompts.length, 2, "the same-id retry never dispatches again");
+  } finally {
+    page.services.dispose();
+  }
 });

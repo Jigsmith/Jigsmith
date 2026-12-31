@@ -841,10 +841,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
     if (result?.kind === 'accepted') {
       // A late acceptance may already have cleared this draft and started the
-      // next one; the callback wins and the HTTP answer must not clear twice.
+      // next one, or the person may have edited it since. Clear only the exact
+      // draft this answer carried away; its marks still went with the request.
       if (submitted.id === draftId) {
-        clearAccepted(submitted);
-        draftId = nextDraftId();
+        if (sameSubmittedDraft(submitted)) {
+          clearAccepted(submitted);
+          draftId = nextDraftId();
+        } else {
+          for (const mark of submitted.marks) marks.remove?.(mark.id);
+        }
       }
       notice = '';
     } else if (result?.kind === 'queued') {

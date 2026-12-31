@@ -6736,3 +6736,157 @@ for (const foreignEcho of ['Change', 'Change the title']) {
     });
   }
 }
+
+// --- R18 regressions (Exh-b81t) ---------------------------------------------
+
+for (const wait of ['prompt', 'ticket']) {
+  for (const ownership of ['direct', 'queued']) {
+    for (const answerTiming of ['before-lookup', 'after-lookup']) {
+      for (const lookup of ['404', 'timeout']) {
+        test(`a paused waiter keeps an uncertain ${ownership} retry accepted when its ${wait} ${lookup === '404' ? '404' : 'timeout'} arrives ${answerTiming}`, async () => {
+          let firstId = '';
+          let pausedReady = false;
+          let historyOpens = 0;
+          let creates = 0;
+          let promptCalls = 0;
+          let submissionTickets = 0;
+          const retryWait = deferred();
+          const queued = ownership === 'queued';
+          const draftId = queued ? 'queued-upload' : 'attached-draft-1';
+          const retryPromptCall = queued ? 3 : 2;
+          const h = await harness({ responses: {
+            create: call => {
+              const body = JSON.parse(call.body);
+              if (body.history_question_stream) {
+                historyOpens++;
+                return json(200, { id: 'session-1', stream_id: 'stream-1', private_state: false,
+                  privacy_revision: 0, paused_question: {
+                    request_id: 'q1', submission_id: firstId,
+                    prompt: { message: 'Change with file', images: [], snippets: [],
+                      attachment_review_required: true },
+                    html: '<form>paused</form>', head: 7
+                  } });
+              }
+              if (body.idle_question_stream) {
+                creates++;
+                return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-new',
+                  stream_id: 'stream-2', attachments: [], attachment_revision: 0 });
+              }
+              creates++;
+              return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
+                stream_id: 'stream-1', attachments: [], attachment_revision: 0 });
+            },
+            prompt: () => {
+              promptCalls++;
+              if (queued && promptCalls === 1) return acceptedSubmission();
+              if (wait === 'prompt' && promptCalls === retryPromptCall) return retryWait.promise;
+              return Promise.reject(new Error('network down'));
+            },
+            ticket: call => {
+              const query = new URLSearchParams(call.query);
+              const submissionId = query.get('submission_id');
+              if (!submissionId) return json(201, { sse_ticket: 'ticket-2' });
+              if (!firstId) firstId = submissionId;
+              submissionTickets++;
+              if (pausedReady) {
+                return json(404, { code: 'question_paused', stream_id: 'stream-1', request_id: 'q1',
+                  submission_id: firstId });
+              }
+              if (submissionTickets === 1) {
+                return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false,
+                  stream_sequence: 0, submission: { id: submissionId, status: 'unknown', sequence: 0 } });
+              }
+              return retryWait.promise;
+            }
+          } });
+          h.questionCards.set('agent-interaction-q1', {
+            querySelector: selector => selector === 'form' ? {} : null
+          });
+
+          let retry;
+          if (queued) {
+            assert.equal((await h.session.submit({ ...draft('First'), id: 'first-draft' })).kind, 'accepted');
+            const upload = { ...attachedDraft('Change with file'), id: draftId };
+            assert.equal((await h.session.submit(upload)).kind, 'queued');
+            h.echo('First');
+            h.emit({ type: 'agent_settled' });
+            await h.settle(); await h.settle(); await h.settle();
+            assert.equal(promptCalls, 2);
+            h.stream().fail();
+            retry = h.queueRow.send();
+          } else {
+            assert.equal((await h.session.submit(attachedDraft('Change with file'))).kind, 'held');
+            assert.equal(promptCalls, 1);
+            h.stream().fail();
+            retry = h.session.submit(attachedDraft('Change with file'));
+          }
+          await h.settle();
+          assert.equal(firstId, h.api.promptHeaders()[queued ? 1 : 0]['X-Jigsmith-Submission-ID']);
+          assert.equal(h.api.promptHeaders()[queued ? 2 : 1]['X-Jigsmith-Submission-ID'], firstId,
+            'the retry keeps its original submission id');
+          assert.equal(submissionTickets, wait === 'prompt' ? 1 : 2,
+            `the retry ${wait} is outstanding while reconnecting`);
+
+          pausedReady = true;
+          await h.ticks.advance(1000);
+          await h.settle();
+          assert.equal(historyOpens, 1, 'the matching paused waiter restores its History question');
+          assert.equal(h.swaps.at(-1)?.text, '<form>paused</form>');
+          assert.equal(h.lastRun().phase, 'asking');
+          assert.deepEqual([...h.lastRun().pending], ['q1']);
+          assert.equal(h.queueRow.hidden(), true,
+            'the accepted original draft releases once before the question');
+          assert.equal(h.admitted.filter(item => item.id === draftId).length, 1,
+            'the accepted retry releases its own draft once');
+
+          const answer = async () => {
+            const detail = { sessionId: 'session-1', streamId: 'stream-1', requestId: 'q1',
+              questions: [{ id: 'title', question: 'Which title?' }],
+              responseBody: { action: 'message', message: 'My answer' } };
+            await h.page.document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+            const result = await detail.response;
+            assert.equal(result.retired, true);
+            assert.equal(creates, 2, 'answering restarts the paused conversation');
+            assert.equal(h.lastRun().phase, 'idle');
+            assert.match(h.queueRow.prompt(), /Change with file/);
+            assert.match(h.queueRow.prompt(), /My answer/);
+          };
+          const finishWait = async () => {
+            if (lookup === '404') {
+              retryWait.resolve(json(404, { code: 'question_paused', stream_id: 'stream-1',
+                request_id: 'q1', submission_id: firstId }));
+            } else {
+              await h.ticks.advance(wait === 'prompt' ? 60000 : 10000);
+            }
+            await h.settle();
+            const result = await retry;
+            if (!queued) {
+              assert.equal(result.kind, 'accepted', `the paused waiter acceptance outlives its ${wait}`);
+            }
+            assert.equal(h.admitted.filter(item => item.id === draftId).length, 1,
+              'a delayed completion never releases the reviewed draft or its marks again');
+          };
+
+          if (answerTiming === 'before-lookup') {
+            await answer();
+            assert.equal(h.api.prompts().length, queued ? 3 : 2, 'answering a file-bearing question never resends');
+            await finishWait();
+            assert.equal(h.queueRow.hidden(), false);
+            assert.match(h.queueRow.prompt(), /Change with file/);
+            assert.match(h.queueRow.prompt(), /My answer/);
+          } else {
+            await finishWait();
+            assert.equal(h.lastRun().phase, 'asking', 'a delayed 404 or timeout never closes the question');
+            assert.equal(h.stopHidden(), false);
+            assert.deepEqual([...h.lastRun().pending], ['q1']);
+            await answer();
+            assert.equal(h.swaps.at(-1)?.text, '<form>paused</form>',
+              'History Continue never reports success without restoring the waiter');
+          }
+          assert.equal(h.api.prompts().length, queued ? 3 : 2, 'the same-id retry never dispatches again');
+          h.dispose();
+        });
+      }
+    }
+  }
+}
