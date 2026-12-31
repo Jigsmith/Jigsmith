@@ -608,11 +608,25 @@ func TestStartModifyAttachmentMaintenanceReclaimsExpiredStaging(t *testing.T) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ro.StartModifyAttachmentMaintenance(runCtx)
+	blobPath := filepath.Join(blobDir, "blob-maintenance")
 	require.Eventually(t, func() bool {
 		att, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, "s-live", "maintenance")
-		return err == nil && att == nil
+		if err != nil || att != nil {
+			return false
+		}
+		if _, err := os.Stat(blobPath); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		pending, err := ro.cfg.Store.PendingBlobDeletions(ctx)
+		return err == nil && len(pending) == 0
 	}, 5*time.Second, 20*time.Millisecond)
-	assert.NoFileExists(t, filepath.Join(blobDir, "blob-maintenance"))
+	att, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, "s-live", "maintenance")
+	require.NoError(t, err)
+	assert.Nil(t, att)
+	assert.NoFileExists(t, blobPath)
+	pending, err := ro.cfg.Store.PendingBlobDeletions(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
 }
 
 func TestExpireModifyAttachmentStagingAfterReapedQuestionStops(t *testing.T) {
