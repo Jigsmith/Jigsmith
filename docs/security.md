@@ -2008,9 +2008,10 @@ change one artifact's connection access and run the agent. It cannot reach
 settings, provider keys, account connections, agent grants, other devices or
 administration, and cannot outlast the device or 24 hours. A server without a
 login gives the app the same limited session, never the operator's token.
-Revoking the device ends the agent work its pages asked for or resumed by
-answering a card, also in a conversation a browser started, and closes its open
-event streams within 15 seconds. The agent's credential names the device too, so its tools stop at once.
+Revoking the device ends every running agent session its pages wrote to or
+answered a card in, also one a browser started or has used since, and closes its
+open event streams within 15 seconds. The conversation stays in
+History. The agent's credential names the devices too, so its tools stop at once.
 
 Artifact frames share the web view with their page and can call its message
 handlers. The handlers answer only the main frame of the app origin. They grant

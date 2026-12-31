@@ -439,7 +439,6 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if err != nil {
 		return nil, err
 	}
-	grant.SetPage(opts.PageDeviceID)
 	defer func() {
 		if !spawned {
 			m.cfg.Credentials.Revoke(grant) // no live subprocess ⇒ no live token
@@ -643,10 +642,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	// The device may have been signed out while Pi started, before CloseDevice
 	// could see this session.
-	if m.devices.ended(grant.Device()) {
+	if err := m.devices.claim(grant, opts.PageDeviceID); err != nil {
 		m.mu.Unlock()
 		s.kill()
-		return nil, ErrDeviceEnded
+		return nil, err
 	}
 	// Stop or signing out can drop the question while Pi starts. Then there is
 	// nothing left to restart.
@@ -1046,7 +1045,6 @@ type Session struct {
 	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
-	deviceClaim         uint64 // counts claimFor; guarded by the manager's devices
 	interactionEpoch    uint64 // fences prompts prepared before a concurrent Stop
 	streaming           bool
 	settled             bool // the latest run has finished
@@ -1528,7 +1526,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
-	unclaim := func() {}
 	response, err := s.callWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
@@ -1546,8 +1543,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
 		}
-		var err error
-		if unclaim, err = s.claimFor(ctx); err != nil {
+		if err := s.claimFor(ctx); err != nil {
 			return err
 		}
 		s.interactionsStopped = false
@@ -1555,9 +1551,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	})
 	resp := response.line
 	if err != nil {
-		if errors.Is(err, errNotWritten) {
-			unclaim()
-		}
 		return err
 	}
 	var r struct {
@@ -1568,7 +1561,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		return err
 	}
 	if !r.Success {
-		unclaim()
 		return fmt.Errorf("prompt rejected: %s", r.Error)
 	}
 	s.promptLanded(message)

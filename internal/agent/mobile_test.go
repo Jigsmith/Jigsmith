@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -236,7 +238,7 @@ func TestRevokingAPhoneWhileItsWorkStartsRefusesIt(t *testing.T) {
 	require.Empty(t, m.sessions)
 }
 
-func TestRevokingAPhoneEndsTheTurnItAskedABrowserConversationFor(t *testing.T) {
+func TestRevokingAPhoneEndsABrowserConversationItAskedForWork(t *testing.T) {
 	m := newLimitedManager(t)
 	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
 	require.NoError(t, err)
@@ -245,61 +247,34 @@ func TestRevokingAPhoneEndsTheTurnItAskedABrowserConversationFor(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 		require.ErrorIs(t, s.Prompt(WithPageDevice(ctx, device), "Make it blue", nil, nil, ""), context.DeadlineExceeded)
-		require.Equal(t, device, s.grant.Device())
 	}
-	ask("phone")
-	ask("") // the browser took the conversation back
-	m.CloseDevice(7, "phone")
-	require.NotNil(t, m.Get(7, s.ID))
-	require.ErrorIs(t, s.Prompt(WithPageDevice(t.Context(), "phone"), "Make it red", nil, nil, ""), ErrDeviceEnded)
-	ask("tablet")
+	ask("")
 	m.CloseDevice(7, "tablet")
+	require.ErrorIs(t, s.Prompt(WithPageDevice(t.Context(), "tablet"), "Make it red", nil, nil, ""), ErrDeviceEnded)
+	require.NotNil(t, m.Get(7, s.ID), "a refused prompt changes nothing")
+	require.Empty(t, s.grant.Devices())
+	ask("phone")
+	ask("") // steers what the phone asked for, and does not take it over
+	m.CloseDevice(7, "phone")
 	waitForConversationRelease(t, m, s.ID)
 }
 
-// refusingPi reads a prompt and declines it, once meanwhile has run.
-type refusingPi struct {
-	io.WriteCloser
-	s         *Session
-	meanwhile func()
-}
-
-func (p refusingPi) Write(line []byte) (int, error) {
-	var cmd struct{ ID string }
-	if err := json.Unmarshal(line, &cmd); err != nil {
-		return 0, err
-	}
-	p.meanwhile()
-	p.s.mu.Lock()
-	defer p.s.mu.Unlock()
-	p.s.pending[cmd.ID] <- rpcResponse{line: []byte(`{"success":false,"error":"busy"}`)}
-	return len(line), nil
-}
-
-// A prompt the agent did not take leaves the running turn with its device.
-func TestARefusedPromptLeavesTheTurnToItsDevice(t *testing.T) {
-	for name, c := range map[string]struct {
-		refuse func(*Session)
-		ends   bool
-	}{
-		"stopping":     {refuse: func(s *Session) { s.aborting = true }},
-		"pi declines":  {refuse: func(s *Session) { s.stdin = refusingPi{s.stdin, s, func() {}} }},
-		"not written":  {refuse: func(s *Session) { s.stdin = closedPipe{s.stdin} }},
-		"device ended": {refuse: func(s *Session) { s.stdin = refusingPi{s.stdin, s, func() { s.mgr.CloseDevice(7, "phone") }} }, ends: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := newLimitedManager(t)
-			s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k", PageDeviceID: "phone"})
-			require.NoError(t, err)
-			c.refuse(s)
-			require.Error(t, s.Prompt(WithPageDevice(t.Context(), ""), "Make it blue", nil, nil, ""))
-			require.Equal(t, "phone", s.grant.Device())
-			if !c.ends {
-				require.NotNil(t, m.Get(7, s.ID))
-				m.CloseDevice(7, "phone")
-			}
-			waitForConversationRelease(t, m, s.ID)
-		})
+// Whatever the order, no session works on for a device that signed out.
+func TestRevokingAPhoneAsItAsksForWork(t *testing.T) {
+	for range 200 {
+		credentials := agentscope.NewRegistry()
+		grant, err := credentials.IssueSession(7, "", "chat", "", "")
+		require.NoError(t, err)
+		m := &Manager{cfg: Config{Credentials: credentials}, sessions: map[string]*Session{}}
+		s := &Session{ID: "chat", OwnerID: 7, mgr: m, grant: grant, stdin: closedPipe{}}
+		m.sessions[s.ID] = s
+		var asking sync.WaitGroup
+		var refused error
+		asking.Go(func() { refused = s.claimFor(WithPageDevice(t.Context(), "phone")) })
+		asking.Go(func() { _ = s.claimFor(WithPageDevice(t.Context(), "tablet")) })
+		m.CloseDevice(7, "phone")
+		asking.Wait()
+		require.Equal(t, refused != nil, credentials.Resolve(grant.Token()) != nil)
 	}
 }
 
@@ -319,9 +294,8 @@ func TestAnsweringFromAPhoneMakesTheTurnItsWork(t *testing.T) {
 	ask("first")
 	m.CloseDevice(7, "phone")
 	require.ErrorIs(t, answer("phone", "first"), ErrDeviceEnded)
-	require.Empty(t, s.grant.Device())
+	require.Empty(t, s.grant.Devices())
 	require.NoError(t, answer("tablet", "first"), "the question still waits")
-	require.Equal(t, "tablet", s.grant.Device())
 	m.CloseDevice(7, "tablet")
 	waitForConversationRelease(t, m, s.ID)
 }
@@ -451,6 +425,7 @@ func TestPhoneQuestionWaitsAgainWhenItsReplyIsNotSent(t *testing.T) {
 type closedPipe struct{ io.WriteCloser }
 
 func (closedPipe) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+func (closedPipe) Close() error              { return nil }
 
 // brokenPipe fails partway through a write.
 type brokenPipe struct{ io.WriteCloser }

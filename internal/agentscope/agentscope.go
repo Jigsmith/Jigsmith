@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -73,8 +74,8 @@ type Grant struct {
 	// saved data is private (Exh-uf6a), made by the owner in Modify. Nil until
 	// they make one, which leaves the artifact's setting in force.
 	stateChoice *bool
-	// page is the device whose web view asked for the work in progress.
-	page string
+	// pages are the devices whose web views asked this session for work.
+	pages []string
 }
 
 // SessionID is the chat this credential belongs to.
@@ -94,26 +95,26 @@ func (g *Grant) Prompt() string {
 	return g.prompt
 }
 
-// SetPage records the device whose web view asked for the work that follows,
-// or "" for a browser. A page works as a browser does, so this changes nothing
-// about what the credential reaches, only how long it lasts. It returns the
-// device recorded before.
-func (g *Grant) SetPage(device string) (previous string) {
+// AddPage records a device whose web view asks this session for work. A page
+// works as a browser does, so this changes nothing about what the credential
+// reaches, only how long it lasts.
+func (g *Grant) AddPage(device string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	previous, g.page = g.page, device
-	return previous
+	if device != "" && !slices.Contains(g.pages, device) {
+		g.pages = append(g.pages, device)
+	}
 }
 
-// Device is the enrolled device this credential works for, or "". Without that
-// device's access the credential has none.
-func (g *Grant) Device() string {
+// Devices are the enrolled devices this credential works for. It has no access
+// once any of them loses theirs.
+func (g *Grant) Devices() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.scope.DeviceID != "" {
-		return g.scope.DeviceID
+		return append([]string{g.scope.DeviceID}, g.pages...)
 	}
-	return g.page
+	return slices.Clone(g.pages)
 }
 
 // SetStatePrivate records the owner's choice, in the conversation this

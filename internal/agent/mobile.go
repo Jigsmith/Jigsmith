@@ -419,7 +419,7 @@ func (m *Manager) CloseDevice(owner int64, device string) {
 	var closing []*Session
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if s.OwnerID == owner && s.grant.Device() == device {
+		if s.OwnerID == owner && slices.Contains(s.grant.Devices(), device) {
 			s.markStopping()
 			closing = append(closing, s)
 		}

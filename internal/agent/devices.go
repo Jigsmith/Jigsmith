@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/momja/Jigsmith/internal/agentscope"
 )
 
 // ErrDeviceEnded refuses work for a device that was signed out as it began.
@@ -13,8 +15,8 @@ var ErrDeviceEnded = errors.New("that device is signed out")
 type pageDeviceKey struct{}
 
 // WithPageDevice names the device whose web view sent this request, or "" for
-// a browser. Work the request starts then ends when that device is signed out,
-// whoever started the conversation.
+// a browser. A session that takes the request then ends when that device is
+// signed out, whoever started the conversation.
 func WithPageDevice(ctx context.Context, device string) context.Context {
 	return context.WithValue(ctx, pageDeviceKey{}, device)
 }
@@ -45,44 +47,26 @@ func (d *deviceClaims) end(device string) {
 	d.gone[device] = time.Now()
 }
 
-func (d *deviceClaims) ended(device string) bool {
+// claim records that a page of device asks grant's session for work, or refuses
+// it if that device, or another the session works for, has signed out. An empty
+// device is a browser. The session keeps every device that asked: it may still
+// be answering one when another writes, and Pi does not always say which
+// messages it took.
+func (d *deviceClaims) claim(grant *agentscope.Grant, device string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.endedLocked(device)
+	for _, held := range append(grant.Devices(), device) {
+		if _, gone := d.gone[held]; gone {
+			return ErrDeviceEnded
+		}
+	}
+	grant.AddPage(device)
+	return nil
 }
 
-func (d *deviceClaims) endedLocked(device string) bool {
-	_, gone := d.gone[device]
-	return gone
-}
-
-// claimFor makes the device that sent ctx's request the one whose sign-out ends
-// this session's work. Call it as the request is written to Pi, and call undo
-// if Pi did not take it: the turn then still belongs to whoever had it.
-func (s *Session) claimFor(ctx context.Context) (undo func(), err error) {
-	d := &s.mgr.devices
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	restore := func() {}
-	if device, page := ctx.Value(pageDeviceKey{}).(string); page {
-		previous := s.grant.SetPage(device)
-		restore = func() { s.grant.SetPage(previous) }
-	}
-	if d.endedLocked(s.grant.Device()) {
-		restore()
-		return func() {}, ErrDeviceEnded
-	}
-	s.deviceClaim++
-	claim := s.deviceClaim
-	return func() {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if s.deviceClaim != claim { // someone has claimed the session since
-			return
-		}
-		restore()
-		if d.endedLocked(s.grant.Device()) { // CloseDevice missed that this was its turn
-			go s.kill()
-		}
-	}, nil
+// claimFor claims the session for the device that sent ctx's request. Call it
+// as the request is written to Pi.
+func (s *Session) claimFor(ctx context.Context) error {
+	device, _ := ctx.Value(pageDeviceKey{}).(string)
+	return s.mgr.devices.claim(s.grant, device)
 }
