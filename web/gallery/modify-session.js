@@ -100,6 +100,9 @@ const SUBMISSION_REPLAYED_HEADER = 'X-Jigsmith-Submission-Replayed';
 const TERMINAL_SUBMISSION_STATUSES = new Set(['done', 'stopped', 'failed']);
 const ADMITTED_SUBMISSION_STATUSES = new Set(['accepted', 'done', 'stopped', 'failed']);
 const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 403, 413, 415, 422]);
+const ATTACHMENT_RESELECTION_CODES = new Set([
+  'attachment_missing', 'attachment_unavailable', 'attachment_corrupt', 'attachment_not_found'
+]);
 // Events the server publishes only after Pi has accepted the turn. A stamped
 // reference error or guard block is not acceptance evidence.
 const SUBMISSION_ACCEPTANCE_EVENTS = new Set([
@@ -604,6 +607,46 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!Array.isArray(list)) return [];
     return list.filter(item => item && typeof item === 'object' && item.id)
       .map(item => ({ ...item }));
+  }
+
+  function unavailableAttachmentIDs(list) {
+    return new Set((Array.isArray(list) ? list : [])
+      .filter(item => item?.unavailable && item.id !== undefined && item.id !== null && item.id !== '')
+      .map(item => String(item.id)));
+  }
+
+  function markSavedAttachmentsUnavailable(list, unavailable = new Set()) {
+    let changed = false;
+    const marked = (Array.isArray(list) ? list : []).map(item => {
+      if (!item || item.file || item.id === undefined || item.id === null || item.id === '') return item;
+      if (!item.unavailable && !unavailable.has(String(item.id))) return item;
+      changed = true;
+      return item.unavailable ? item : { ...item, unavailable: true };
+    });
+    return { marked, changed };
+  }
+
+  function announceAttachmentsUnavailable(ids) {
+    if (!ids?.size || typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
+    for (const id of ids) {
+      document.dispatchEvent(new CustomEvent('jigsmith:attachment-removed', {
+        detail: { artifactId: artifact, sessionId, attachmentId: id, state: { unavailable: true } }
+      }));
+    }
+  }
+
+  function markEntryAttachmentsUnavailable(entry) {
+    const ids = new Set();
+    const mark = list => (Array.isArray(list) ? list : []).map(item => {
+      if (!item || item.file || item.id === undefined || item.id === null || item.id === '') return item;
+      ids.add(String(item.id));
+      return item.unavailable ? item : { ...item, unavailable: true };
+    });
+    if (Array.isArray(entry?.attachments)) entry.attachments = mark(entry.attachments);
+    if (entry?.draft && Array.isArray(entry.draft.attachments)) {
+      entry.draft = { ...entry.draft, attachments: mark(entry.draft.attachments) };
+    }
+    return ids;
   }
 
   function publishAttachments() {
@@ -1246,6 +1289,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           reportPrivacy(failure);
           return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
         }
+        if (ATTACHMENT_RESELECTION_CODES.has(String(failure.code || ''))) {
+          const reason = msg("modify.session.reselectUnavailableFilesBeforeSending");
+          const ids = markEntryAttachmentsUnavailable(entry);
+          if (ids.size) reportAttachmentRemoval(ids);
+          announceAttachmentsUnavailable(ids);
+          if (admitted === run && !disposed && !leaving) {
+            admitted = null;
+            setPhase('idle');
+            holdQueuedSlot(reason);
+            publishRun();
+          }
+          return { kind: 'held', message: reason, review: true };
+        }
         if (admitted === run && !disposed && !leaving) {
           admitted = null;
           setPhase('idle');
@@ -1760,6 +1816,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (ticketController !== request || sessionId !== watching) return;
       ticketController = null;
       if (!response || !response.ok) {
+        // A matching paused waiter outlives its reaped process. Keep the
+        // conversation (and any attached submission id) so the answer can
+        // resume it, instead of treating the 404 as process loss.
+        if (data?.code === 'question_paused' && data.stream_id === streamId && data.request_id) {
+          if (pauseQuestion(data.request_id) || admitted?.paused === data.request_id) return;
+          if (admitted && !admitted.finished) return;
+        }
         if (response?.status === 409 && data?.process_lost === true) {
           dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
             submissionId, durable: data.durable === true
@@ -1770,7 +1833,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // native app now runs the conversation (Exh-uf6a): either way it is
         // no longer this page's, so stop retrying.
         if (response && (response.status === 404 || response.status === 409)) {
-          if (data?.code === 'question_paused' && data.stream_id === streamId && pauseQuestion(data.request_id)) return;
           handleEvent({ type: 'jigsmith_session_closed' });
           return;
         }
@@ -2533,13 +2595,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // the attachment selection belongs to the original send. Hold the complete
   // prompt and answer for explicit review/reselection instead of silently
   // dropping the files.
-  function holdQuestionForReview(run, message, restoredMarker) {
-    const reason = msg(restoredMarker
+  function holdQuestionForReview(run, message, restoredMarker, unavailableIDs = new Set()) {
+    const base = run.draft || {};
+    let attachments = null;
+    let needsReselect = restoredMarker;
+    if (Array.isArray(base.attachments)) {
+      const result = markSavedAttachmentsUnavailable(base.attachments, unavailableIDs);
+      attachments = result.marked;
+      needsReselect ||= result.changed;
+    }
+    const reason = msg(needsReselect
       ? 'modify.session.reviewAndReselectFilesBeforeSending'
       : 'modify.session.reviewFilesBeforeSending');
-    const base = run.draft || {};
     const reviewDraft = {
       ...base,
+      ...(attachments ? { attachments, attachmentRevision } : {}),
       id: base.id || run.request?.draftId || 'paused-question',
       text: message,
       marks: []
@@ -2575,6 +2645,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   async function restartTurn(run, { requestId, questions, responseBody }) {
     const current = () => admitted === run && !run.stopRequested && !admissionRefusal();
     const fileReview = questionHasAttachments(run);
+    const unavailableIDs = unavailableAttachmentIDs(activeAttachments);
     // The composer removed accepted marks from the pen. The immutable
     // snippets and images still describe the head checked on the first send.
     const gate = fileReview ? { ok: true, headSeq: run.startSeq } : await gateFor({ ...run.draft, marks: [] });
@@ -2609,13 +2680,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return { ok: false };
       }
       beginStream(started);
+      // A replacement process starts with its own empty selection revision,
+      // not the reaped stream's. Reset before holding the reviewed draft or
+      // its old expected revision would reject every resend as stale.
+      reportAttachments(started, { reset: true });
+      for (const id of unavailableAttachmentIDs(activeAttachments)) unavailableIDs.add(id);
       startPrivacyOver(started.private_state, started.privacy_revision);
       connectEvents(started.sse_ticket);
     }
     if (fileReview) {
       const restoredMarker = run.attachmentReviewRequired === true && !run.attachment;
       const { message } = questionRestartMessage(run, questions, responseBody);
-      return holdQuestionForReview(run, message, restoredMarker);
+      return holdQuestionForReview(run, message, restoredMarker, unavailableIDs);
     }
     // Resume the last settled history. The interrupted turn isn't in that
     // history, so supply the original request, its attachments and the reply.

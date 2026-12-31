@@ -2955,6 +2955,57 @@ test('a sleeping tab can recover a missed pause, and Stop cancels the pending re
   h.dispose();
 });
 
+test('a sleeping attached tab keeps its paused question on reconnect and can answer', async () => {
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'old', sse_ticket: 'first',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', stream_id: 'new', sse_ticket: 'again',
+          attachments: [], attachment_revision: 0 });
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      return query.get('submission_id')
+        ? json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1' })
+        : json(201, { sse_ticket: 'ticket-2' });
+    },
+    prompt: () => acceptedSubmission()
+  } });
+  const first = await h.session.submit(attachedDraft('Change with file'));
+  assert.equal(first.kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Change with file' }], timestamp: 1 },
+    attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+    attachment_revision: 1, submission_id: firstId });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q1', pending: true, submission_id: firstId });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  const ticket = h.api.tickets()[0];
+  assert.equal(new URLSearchParams(ticket.query).get('submission_id'), firstId);
+  assert.equal(h.lastRun().phase, 'asking', 'the paused question is not mistaken for process loss');
+  assert.equal(h.lastRun().sessionId, 'session-1');
+
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'My answer' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  const result = await detail.response;
+  assert.ok(result, 'the answer still reaches the paused waiter after reconnect');
+  assert.equal(result.retired, true);
+  assert.equal(creates, 2);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.prompt(), /Change with file/);
+  assert.match(h.queueRow.prompt(), /My answer/);
+  h.dispose();
+});
+
 test('a marked restart retains earlier answers and a queued change through a refused send', async () => {
   let headSeq = 7, cleared = false;
   const h = await harness({ beforeSend: async draft => {
@@ -4638,14 +4689,21 @@ test('a live paused file-bearing question is held for review instead of resendin
     create: () => {
       creates++;
       return creates === 1
-        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old' })
-        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new' });
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new',
+          attachments: [], attachment_revision: 0 });
     },
     prompt: () => acceptedSubmission()
   } });
   const first = await h.session.submit(attachedDraft('Change with file'));
   assert.equal(first.kind, 'accepted');
   const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Change with file' }], timestamp: 1 },
+    attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+    attachment_revision: 1, submission_id: firstId });
+  assert.equal(h.attachmentStates.at(-1).revision, 1, 'the accepted echo advanced the old stream');
   h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
   h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
     requestId: 'q1', pending: true, submission_id: firstId });
@@ -4662,6 +4720,8 @@ test('a live paused file-bearing question is held for review instead of resendin
   assert.match(result.message, /Review/);
   assert.equal(h.api.prompts().length, 1, 'the attached question never restarts as text alone');
   assert.equal(creates, 2, 'the paused process is replaced without sending a prompt');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 0 }, 'the replacement process resets selection state');
   assert.equal(h.queueRow.hidden(), false);
   assert.equal(h.queueRow.restoreHidden(), false);
   assert.equal(h.queueRow.sendHidden(), true, 'the person must review before sending');
@@ -4678,6 +4738,7 @@ test('a live paused file-bearing question is held for review instead of resendin
   assert.match(h.restored[0].text, /Change with file/);
   assert.match(h.restored[0].text, /My answer/);
   assert.equal(h.restored[0].attachments[0].id, 'file-1');
+  assert.equal(h.restored[0].attachmentRevision, 0, 'the reviewed draft expects the new stream revision');
   const resent = await h.session.submit(h.restored[0]);
   assert.equal(resent.kind, 'accepted');
   assert.equal(h.api.prompts().length, 2);
@@ -4686,6 +4747,7 @@ test('a live paused file-bearing question is held for review instead of resendin
     'reviewing the draft creates a new submission intent');
   const multipart = multipartOf(resend);
   assert.ok(multipart, 'the reviewed resend keeps the multipart transport');
+  assert.equal(multipart.request.attachment_revision, 0);
   assert.match(multipart.request.message, /Change with file/);
   assert.match(multipart.request.message, /My answer/);
   assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
@@ -4749,6 +4811,93 @@ test('a restored paused question marked for attachment review requires files to 
   assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
   h.dispose();
 });
+
+test('a paused attached question marks a file removed while waiting as unavailable for reselection', async () => {
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old',
+          attachments: [], attachment_revision: 0 })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new',
+          attachments: [], attachment_revision: 0 });
+    },
+    prompt: () => acceptedSubmission()
+  } });
+  assert.equal((await h.session.submit(attachedDraft('Change with file'))).kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Change with file' }], timestamp: 1 },
+    attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+    attachment_revision: 1, submission_id: firstId });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q1', pending: true, submission_id: firstId });
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  h.session.reportAttachmentRemoval('file-1');
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'My answer' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  const result = await detail.response;
+  assert.equal(result.ok, false);
+  assert.match(result.message, /reselect/);
+  assert.equal(h.queueRow.sendHidden(), true, 'a non-reusable file blocks sending');
+  await h.queueRow.restore();
+  assert.equal(h.restored[0].attachmentRevision, 0);
+  assert.equal(h.restored[0].attachments[0].id, 'file-1');
+  assert.equal(h.restored[0].attachments[0].unavailable, true);
+  h.dispose();
+});
+
+for (const [label, status, code] of [
+  ['an expired staged file', 400, 'attachment_missing'],
+  ['an inaccessible saved file', 409, 'attachment_unavailable']
+]) {
+  test(`a reviewed attached resend with ${label} holds for actionable reselection`, async () => {
+    let creates = 0;
+    const h = await harness({ responses: {
+      create: () => {
+        creates++;
+        return creates === 1
+          ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old',
+            attachments: [], attachment_revision: 0 })
+          : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new',
+            attachments: [], attachment_revision: 0 });
+      },
+      prompt: () => acceptedSubmission()
+    } });
+    assert.equal((await h.session.submit(attachedDraft('Change with file'))).kind, 'accepted');
+    const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+    h.emit({ type: 'message_end',
+      message: { role: 'user', content: [{ type: 'text', text: 'Change with file' }], timestamp: 1 },
+      attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+      attachment_revision: 1, submission_id: firstId });
+    h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+    h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+      requestId: 'q1', pending: true, submission_id: firstId });
+    h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+    const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+      questions: [{ id: 'title', question: 'Which title?' }],
+      responseBody: { action: 'message', message: 'My answer' } };
+    await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+    assert.equal((await detail.response).retired, true);
+    await h.queueRow.restore();
+    h.api.set('prompt', () => json(status, { error: 'Not found', code },
+      { 'X-Jigsmith-Submission-Status': 'refused' }));
+    const removed = [];
+    h.page.document.addEventListener('jigsmith:attachment-removed', event => removed.push(event.detail));
+    const resent = await h.session.submit(h.restored[0]);
+    assert.equal(resent.kind, 'held');
+    assert.equal(resent.review, true);
+    assert.match(resent.message, /no longer available/);
+    assert.equal(removed.length, 1);
+    assert.equal(removed[0].attachmentId, 'file-1');
+    assert.equal(h.api.prompts().length, 2);
+    h.dispose();
+  });
+}
 
 test('an occupied slot keeps a paused attached question and its answer for retry', async () => {
   let creates = 0;

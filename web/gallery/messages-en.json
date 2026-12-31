@@ -1081,6 +1081,10 @@
     "message": "Review this message and its files, then send it again.",
     "description": "Modify mode, a notice when a paused question belonged to a message with attached files. The message and its files are held for review instead of being resent as text alone."
   },
+  "modify.session.reselectUnavailableFilesBeforeSending": {
+    "message": "Some files are no longer available. Remove them or select the files again, then send this message again.",
+    "description": "Modify mode, a refusal when a previous message’s saved or staged files are no longer available to the server. The message is held for review so the person can remove the unavailable files or select them again before sending."
+  },
   "modify.session.sendsWhenThisChangeSettles": {
     "message": "Sends if the current change succeeds.",
     "description": "Modify mode, a notice or refusal in the conversation. Status of a waiting message."
