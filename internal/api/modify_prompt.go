@@ -359,7 +359,10 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 	for i, file := range resolved.Files {
 		files[i] = agent.ReferenceFile{Summary: file.Summary, Data: file.Data}
 	}
-	refs := &agent.ReferenceSet{Revision: upload.Revision, Files: files}
+	refs := &agent.ReferenceSet{
+		Revision: upload.Revision, Files: files,
+		HistoryPrompt: pausedPrompt, HistoryHead: head,
+	}
 	if len(resolved.StagedIDs) > 0 {
 		// The HTTP handler can be gone by the time Pi decides. Release exactly
 		// this send's new staged rows when admission reaches a terminal
@@ -377,8 +380,5 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 		ro.releaseRefusedModifyStaged(r.Context(), ownerID, s.ArtifactID(), s.ID, resolved.StagedIDs)
 	}
 	releaseResolution()
-	if !result.Replayed && len(pausedPrompt) > 0 && submissionAccepted(result) {
-		s.RememberModifyPrompt(pausedPrompt, head)
-	}
 	ro.writePromptSubmissionOutcome(w, r, s, result, promptErr)
 }

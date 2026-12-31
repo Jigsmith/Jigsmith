@@ -926,11 +926,12 @@ func (s *Session) finishPromptAdmission() {
 
 // Session is one live pi subprocess plus its event fanout.
 type Session struct {
-	historyPrompt  json.RawMessage
-	historyHead    int
-	historyReplies []string
-	ID             string
-	OwnerID        int64
+	historyPrompt     json.RawMessage
+	historyHead       int
+	historySubmission string
+	historyReplies    []string
+	ID                string
+	OwnerID           int64
 
 	// StreamID identifies this process. A conversation ID can be reused when
 	// History starts a new process, whose events begin again at sequence 1.
@@ -2073,6 +2074,8 @@ func (s *Session) handleLine(line []byte) {
 		s.finishDiagnosticsLocked(nil)
 		s.streaming = false
 		s.historyPrompt = nil
+		s.historyHead = 0
+		s.historySubmission = ""
 		s.historyReplies = nil
 		s.settled = true
 		s.lastActive = time.Now()

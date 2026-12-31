@@ -332,6 +332,11 @@ func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
 	require.Empty(t, m.PausedTurns(7, "elsewhere"))
 	require.False(t, m.ForgetIdleQuestion(8, s.ID, s.StreamID))
 	require.False(t, m.ForgetIdleQuestion(7, s.ID, "replaced"))
+	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, "artifact"))
+	require.Equal(t, "second", m.IdleQuestionFor(7, s.ID, s.StreamID, ""))
+	require.Empty(t, m.IdleQuestionFor(8, s.ID, s.StreamID, "artifact"), "another owner cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, "replaced", "artifact"), "another turn cannot borrow the paused question")
+	require.Empty(t, m.IdleQuestionFor(7, s.ID, s.StreamID, "elsewhere"), "another artifact cannot borrow the paused question")
 	turn := m.PausedTurns(7, "artifact")[s.ID]
 	require.NotNil(t, turn)
 	require.True(t, turn.Question.Questions.Pending)

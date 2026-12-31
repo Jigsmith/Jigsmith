@@ -85,6 +85,11 @@ type submissionReceipt struct {
 	// onRefused releases caller-owned new inventory when this receipt becomes
 	// a terminal refusal. It is taken exactly once and never for acceptance.
 	onRefused func()
+	// historyPrompt/historyHead hold one validated Modify request until this
+	// receipt becomes authoritative or terminal, then release the bytes.
+	historyPrompt   json.RawMessage
+	historyHead     int
+	historyRecorded bool
 }
 
 type submissionRun struct {
@@ -169,6 +174,9 @@ func (s *Session) acceptSubmissionLocked(id string, sequence uint64) {
 		r.onRefused = nil
 		s.closeSubmissionDoneLocked(r)
 	}
+	if r.status == SubmissionAccepted {
+		s.rememberSubmissionHistoryLocked(r)
+	}
 }
 
 func (s *Session) refuseGuardBlockedLocked(id string, sequence uint64) func() {
@@ -182,6 +190,7 @@ func (s *Session) refuseGuardBlockedLocked(id string, sequence uint64) func() {
 		r.refusal = &SubmissionRefusal{Status: 422, Message: GuardrailBlockedReply}
 	}
 	s.closeSubmissionDoneLocked(r)
+	s.clearSubmissionHistoryLocked(r)
 	if s.activeSubmission == id {
 		s.activeSubmission = ""
 	}
@@ -203,6 +212,7 @@ func (s *Session) settleSubmissionLocked(r *submissionReceipt, status string, se
 	if r.status != SubmissionRefused {
 		r.onRefused = nil
 	}
+	s.clearSubmissionHistoryLocked(r)
 	if s.activeSubmission == r.id {
 		s.activeSubmission = ""
 	}
@@ -268,6 +278,7 @@ func (s *Session) finishActiveSubmissionOnExitLocked() {
 		s.closeSubmissionDoneLocked(r)
 	}
 	r.onRefused = nil
+	s.clearSubmissionHistoryLocked(r)
 	s.activeSubmission = ""
 }
 
@@ -427,6 +438,8 @@ func (s *Session) promptSubmissionWithReferences(ctx context.Context, id string,
 		r = newSubmissionReceipt(id, fingerprint, s.eventSequence)
 		if refs != nil {
 			r.onRefused = refs.OnRefused
+			r.historyPrompt = append(json.RawMessage(nil), refs.HistoryPrompt...)
+			r.historyHead = refs.HistoryHead
 		}
 		s.submissions[id] = r
 		s.mu.Unlock()
@@ -507,11 +520,15 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 			if r.refusal == nil && refusal != nil {
 				r.refusal = refusal
 			}
+			s.clearSubmissionHistoryLocked(r)
 			cleanup = s.takeRefusedCleanupLocked(r)
 		case SubmissionAccepted, SubmissionDone, SubmissionStopped, SubmissionFailed:
 			// Stream evidence already established the outcome; a late HTTP
 			// error must not reopen or downgrade it.
 			r.onRefused = nil
+			if r.status != SubmissionAccepted {
+				s.clearSubmissionHistoryLocked(r)
+			}
 		default:
 			if run.rejected || !run.dispatched || errors.Is(err, errInteractionDeliveryFailed) {
 				if refusal == nil {
@@ -521,6 +538,7 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 				r.sequence = s.eventSequence
 				r.refusal = refusal
 				s.closeSubmissionDoneLocked(r)
+				s.clearSubmissionHistoryLocked(r)
 				if s.activeSubmission == r.id {
 					s.activeSubmission = ""
 				}
@@ -538,6 +556,9 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 		r.sequence = s.eventSequence
 		r.onRefused = nil
 		s.closeSubmissionDoneLocked(r)
+	}
+	if r.status == SubmissionAccepted {
+		s.rememberSubmissionHistoryLocked(r)
 	}
 	result := s.submissionResultLocked(r, false)
 	s.mu.Unlock()
@@ -565,6 +586,7 @@ func (s *Session) finishDetachedPromptDecision(staged *stagedReferences, run *su
 			if s.activeSubmission == run.id {
 				s.activeSubmission = ""
 			}
+			s.clearSubmissionHistoryLocked(r)
 		}
 		s.mu.Unlock()
 		if preAcceptance {
@@ -644,6 +666,7 @@ func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 					r.refusal = &SubmissionRefusal{Status: 409, Message: ErrSubmissionStopped.Error()}
 				}
 				s.closeSubmissionDoneLocked(r)
+				s.clearSubmissionHistoryLocked(r)
 				if s.activeSubmission == id {
 					s.activeSubmission = ""
 				}

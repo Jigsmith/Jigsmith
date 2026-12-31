@@ -62,6 +62,22 @@ func (m *Manager) IdleQuestion(owner int64, id string) (stream, request string) 
 	return q.stream, q.request
 }
 
+// IdleQuestionFor reports the request of the owner's paused waiter only for the
+// named stream (and artifact, when supplied). A wrong stream or another turn
+// is not a paused question.
+func (m *Manager) IdleQuestionFor(owner int64, id, stream, artifact string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	q := m.idleQuestions[id]
+	if q.owner != owner || stream == "" || q.stream != stream || !time.Now().Before(q.until) {
+		return ""
+	}
+	if artifact != "" && q.artifact != artifact {
+		return ""
+	}
+	return q.request
+}
+
 // PausedTurn is the submitted portion of a Modify turn. The browser still
 // owns any edits that haven't been sent. The prompt is the validated browser
 // request so attachments remain separate from instructions on resubmission.
@@ -81,9 +97,44 @@ type PausedTurn struct {
 func (s *Session) RememberModifyPrompt(prompt json.RawMessage, head int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.closed && !s.stopping && !s.guardBlocked && s.grant.Scope().Modify {
-		s.historyPrompt = prompt
-		s.historyHead = head
+	s.rememberModifyPromptLocked(prompt, head, "")
+}
+
+func (s *Session) rememberModifyPromptLocked(prompt json.RawMessage, head int, submission string) {
+	if len(prompt) == 0 || s.closed || s.stopping || s.guardBlocked || !s.grant.Scope().Modify {
+		return
+	}
+	s.historyPrompt = prompt
+	s.historyHead = head
+	s.historySubmission = submission
+}
+
+// rememberSubmissionHistoryLocked ties a validated Modify prompt to the
+// receipt's authoritative acceptance and releases the receipt's copy. Caller
+// holds s.mu.
+func (s *Session) rememberSubmissionHistoryLocked(r *submissionReceipt) {
+	if r == nil || r.historyRecorded || len(r.historyPrompt) == 0 {
+		return
+	}
+	prompt, head := r.historyPrompt, r.historyHead
+	r.historyRecorded = true
+	r.historyPrompt = nil
+	r.historyHead = 0
+	s.rememberModifyPromptLocked(prompt, head, r.id)
+}
+
+// clearSubmissionHistoryLocked drops a terminal receipt's retained prompt,
+// including the session snapshot it installed. Caller holds s.mu.
+func (s *Session) clearSubmissionHistoryLocked(r *submissionReceipt) {
+	if r == nil {
+		return
+	}
+	r.historyPrompt = nil
+	r.historyHead = 0
+	if s.historySubmission == r.id {
+		s.historyPrompt = nil
+		s.historyHead = 0
+		s.historySubmission = ""
 	}
 }
 

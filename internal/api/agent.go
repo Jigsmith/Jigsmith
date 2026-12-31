@@ -443,8 +443,13 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		ownerID := ownerIDFromCtx(r.Context())
 		sessionID := chi.URLParam(r, "sessionID")
+		requestedStream := query.Get("stream_id")
 		live := ro.cfg.Agent.Get(ownerID, sessionID)
-		if live == nil || query.Get("stream_id") != live.StreamID {
+		if live == nil || requestedStream != live.StreamID {
+			if request := ro.cfg.Agent.IdleQuestionFor(ownerID, sessionID, requestedStream, query.Get("artifact_id")); request != "" {
+				ro.writePausedQuestion(w, r, requestedStream, request)
+				return
+			}
 			// The reconnect names its artifact explicitly. A replacement
 			// process must agree with it; otherwise this lookup would cross
 			// conversations and fails closed.
@@ -818,6 +823,13 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (ro *Router) writePausedQuestion(w http.ResponseWriter, r *http.Request, stream, request string) {
+	writeJSON(w, http.StatusNotFound, map[string]string{
+		"code": "question_paused", "stream_id": stream, "request_id": request,
+		"error": messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"),
+	})
+}
+
 // agentSession resolves the {sessionID} route param to a live session *of this
 // request's owner*, writing the error response itself when it can't. Every
 // route that reaches a session by id goes through here, which is the whole
@@ -844,10 +856,7 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
 		if stream, request := ro.cfg.Agent.IdleQuestion(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID")); stream != "" {
-			writeJSON(w, http.StatusNotFound, map[string]string{
-				"code": "question_paused", "stream_id": stream, "request_id": request,
-				"error": messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"),
-			})
+			ro.writePausedQuestion(w, r, stream, request)
 			return nil
 		}
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))

@@ -58,6 +58,11 @@ type ReferenceSet struct {
 	// uses it to release the new inventory rows staged for this send even after
 	// its HTTP request disconnected and returned without the outcome.
 	OnRefused func()
+	// HistoryPrompt and HistoryHead are the validated browser request and draft
+	// head kept for a paused History snapshot once this send becomes the
+	// accepted turn. They never travel to Pi or into the transcript.
+	HistoryPrompt json.RawMessage
+	HistoryHead   int
 }
 
 var (

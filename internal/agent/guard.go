@@ -178,6 +178,7 @@ func (s *Session) noteGuardBlocked(detail string) {
 				r.refusal = &SubmissionRefusal{Status: 409, Message: ErrSubmissionStopped.Error()}
 			}
 			s.closeSubmissionDoneLocked(r)
+			s.clearSubmissionHistoryLocked(r)
 			if s.activeSubmission == id {
 				s.activeSubmission = ""
 			}
