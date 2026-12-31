@@ -1160,7 +1160,7 @@ test('an automatically sent build brief clears from the open conversation reply'
   });
   const shell = connectModifyShell({ root: page.root, services: { ...page.services, composer } });
   shell.enter({ prepare: false });
-  storeBuildBrief({ artifactId: 'abc123', title: 'Session timer', description: 'A timer for work and breaks.' });
+  storeBuildBrief({ artifactId: 'abc123', description: 'A timer for work and breaks.' });
   assert.equal(await startModifyBuild({ root: page.root, artifactId: 'abc123', shell, composer }), true);
 
   assert.deepEqual(sent, ['A timer for work and breaks.']);

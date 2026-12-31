@@ -256,7 +256,12 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(300*time.Millisecond)))
 			run(chromedp.Poll[chromedp.Void](`location.pathname === '/artifacts/new-build'`))
 			check(`location.search === '?modify=1&build=1' && !location.href.includes('Keep') && !location.href.includes('session')`)
-			check(`JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).artifactId === 'new-build' && JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).title === 'Session timer' && JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief')).description === 'Keep my session time'`)
+			// The title is already on the created artifact. Only the prompt
+			// and its target need to cross the navigation in this tab.
+			check(`(() => {
+				const brief = JSON.parse(sessionStorage.getItem('exhibit:modify-build-brief'));
+				return brief.artifactId === 'new-build' && brief.description === 'Keep my session time' && !('title' in brief);
+			})()`)
 			select {
 			case payload := <-payloads:
 				require.Equal(t, "Session timer", payload["title"])

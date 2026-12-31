@@ -106,7 +106,7 @@ func TestNewPageHandsTheBuildBriefOffOutOfBandOfTheURL(t *testing.T) {
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
 	assert.Contains(t, newJS, `import { storeBuildBrief } from './modify-build.js';`)
-	assert.Contains(t, newJS, `storeBuildBrief({ artifactId: id, title, description, connectionRefs });`)
+	assert.Contains(t, newJS, `storeBuildBrief({ artifactId: id, description, connectionRefs });`)
 	assert.Contains(t, newJS, `location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;`)
 	assert.Contains(t, newJS, `const BUILD_URL_FLAGS = '?modify=1&build=1';`)
 	assert.NotContains(t, newJS, `'/agent'`, "the old agent page is not an entry point any more")
