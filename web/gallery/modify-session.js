@@ -1127,6 +1127,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return sendPrompt(run, entry);
   }
 
+  // A completed process-loss reconciliation owns the answer, whether it
+  // finished while the prompt request or its follow-up ticket was pending.
+  function reconciledSubmissionResult(run) {
+    if (!run?.finished) return null;
+    if (run.outcome === 'done') return { kind: 'accepted' };
+    if (run.outcome === 'unknown') {
+      return { kind: 'held', message: UNCERTAIN_STATUS, review: true };
+    }
+    return null;
+  }
+
   async function sendPrompt(run, entry) {
     run.streamId = streamId;
     if (!entry.retryOfUncertain) entry.multipart = usesMultipart(entry);
@@ -1192,11 +1203,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed || leaving || sessionId !== run.sessionId) {
       // Process-loss recovery may already have completed this send. Its durable
       // outcome is authoritative over a late HTTP failure.
-      if (run.finished && run.outcome === 'done') return { kind: 'accepted' };
-      if (run.finished && run.outcome === 'unknown') {
-        return { kind: 'held', message: UNCERTAIN_STATUS, review: true };
-      }
-      return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
+      return reconciledSubmissionResult(run)
+        || (response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING));
     }
     if (failure.attachments !== undefined || failure.attachment_revision !== undefined) {
       reportAttachments(failure);
@@ -1213,15 +1221,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         const status = submissionStatusOf(response);
         if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
           const refreshed = await refreshSubmissionStatus(run);
+          const reconciled = reconciledSubmissionResult(run);
+          if (reconciled) return reconciled;
           if (refreshed?.processLost) {
+            const durable = refreshed.durable === true;
             dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
-              submissionId: entry.submissionId, durable: refreshed.durable === true
+              submissionId: entry.submissionId, durable
             });
+            return durable ? { kind: 'accepted' }
+              : { kind: 'held', message: UNCERTAIN_STATUS, review: true };
           } else if (!refreshed?.status && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
             applySubmissionTicket(run, { id: entry.submissionId, status });
           }
         }
-        return { kind: 'accepted' };
+        return reconciledSubmissionResult(run) || { kind: 'accepted' };
       }
       if (run.submissionPositive) {
         markAccepted();
@@ -1247,6 +1260,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       rememberUncertainSubmission(entry, run);
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
       const refreshed = await refreshSubmissionStatus(run);
+      const reconciled = reconciledSubmissionResult(run);
+      if (reconciled) return reconciled;
       if (disposed || leaving || sessionId !== run.sessionId) {
         return rejectedSwitch(PAGE_CLOSING);
       }
@@ -2477,6 +2492,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const run = beginRun({ draft, request, display: prompt.message }, head);
     run.complete = false;
     run.paused = id;
+    run.attachmentReviewRequired = prompt?.attachment_review_required === true;
     run.exchanges = new Map((previous || []).map(reply => [reply.toolCallId, questionExchange(reply.questions, reply)]));
     const messages = find('messages');
     window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'beforeend settle:0' });
@@ -2501,19 +2517,78 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     detail.response = restartTurn(admitted, detail);
   }
 
+  function questionHasAttachments(run) {
+    return Boolean(run?.attachmentReviewRequired || run?.attachment || run?.submissionId
+      || (Array.isArray(run?.draft?.attachments) && run.draft.attachments.length > 0));
+  }
+
+  function questionRestartMessage(run, questions, responseBody) {
+    const reply = questionExchange(questions, responseBody);
+    const previous = run.request;
+    const message = [previous.message, ...(run.exchanges?.values() || []), reply].join('\n\n');
+    return { reply, previous, message };
+  }
+
+  // A file-bearing question cannot be answered by resending its words alone:
+  // the attachment selection belongs to the original send. Hold the complete
+  // prompt and answer for explicit review/reselection instead of silently
+  // dropping the files.
+  function holdQuestionForReview(run, message, restoredMarker) {
+    const reason = msg(restoredMarker
+      ? 'modify.session.reviewAndReselectFilesBeforeSending'
+      : 'modify.session.reviewFilesBeforeSending');
+    const base = run.draft || {};
+    const reviewDraft = {
+      ...base,
+      id: base.id || run.request?.draftId || 'paused-question',
+      text: message,
+      marks: []
+    };
+    const built = buildModifyRequest(reviewDraft);
+    const entry = built.ok ? {
+      draft: built.draft,
+      request: built.request,
+      display: built.display,
+      ...(built.hasSelection ? {
+        hasSelection: true,
+        attachments: built.attachments,
+        attachmentRevision: built.attachmentRevision
+      } : {})
+    } : null;
+    clearQuestions();
+    admitted = null;
+    run.finished = true;
+    run.paused = null;
+    run.retryQuestion = null;
+    run.attachmentReviewRequired = false;
+    if (entry && !slot) {
+      fillSlot(entry, { held: true, review: true, reason });
+    } else if (slot) {
+      // An earlier waiting change keeps its place. The interrupted request can
+      // go back to the composer when it has room, and both wait for review.
+      if (typeof onRestoreDraft === 'function') onRestoreDraft(entry?.draft);
+      fillSlot(slot, { held: true, review: true, reason: slot.reason || reason });
+    }
+    transcript.addNotice(reason);
+    setPhase('idle');
+    publishRun();
+    return { ok: false, retired: true, message: reason };
+  }
+
   async function restartTurn(run, { requestId, questions, responseBody }) {
     const current = () => admitted === run && !run.stopRequested && !admissionRefusal();
+    const fileReview = questionHasAttachments(run);
     // The composer removed accepted marks from the pen. The immutable
     // snippets and images still describe the head checked on the first send.
-    const gate = await gateFor({ ...run.draft, marks: [] });
+    const gate = fileReview ? { ok: true, headSeq: run.startSeq } : await gateFor({ ...run.draft, marks: [] });
     const marked = run.draft.marks?.length || run.request.body.snippets?.length || run.request.body.images?.length;
-    if (marked && gate.ok && gate.headSeq !== run.startSeq) {
+    if (!fileReview && marked && gate.ok && gate.headSeq !== run.startSeq) {
       return { ok: false, message: msg("modify.session.theArtifactChangedSinceYouMarked") };
     }
     if (!current() || !gate.ok) return { ok: false, message: gate.reason };
     await privacyWrite;
     if (!current()) return { ok: false };
-    run.startSeq = gate.headSeq;
+    run.startSeq = gate.headSeq ?? run.startSeq;
     const intent = privacy?.intended;
     if (!run.retryQuestion) {
       const response = await requestSession({
@@ -2531,12 +2606,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startPrivacyOver(started.private_state, started.privacy_revision);
       connectEvents(started.sse_ticket);
     }
+    if (fileReview) {
+      const restoredMarker = run.attachmentReviewRequired === true && !run.attachment;
+      const { message } = questionRestartMessage(run, questions, responseBody);
+      return holdQuestionForReview(run, message, restoredMarker);
+    }
     // Resume the last settled history. The interrupted turn isn't in that
     // history, so supply the original request, its attachments and the reply.
     // A partial turn may already have changed the artifact.
-    const reply = questionExchange(questions, responseBody);
-    const previous = run.request;
-    const message = [previous.message, ...(run.exchanges?.values() || []), reply].join('\n\n');
+    const { reply, previous, message } = questionRestartMessage(run, questions, responseBody);
     run.request = { ...previous, message, body: { ...previous.body, message } };
     run.display = reply;
     run.complete = false;

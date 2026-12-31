@@ -4577,3 +4577,175 @@ test('reconnect snapshots keep foreign and unowned question ownership through a 
   assert.ok(h.lastRun().pending.includes('q-unowned'), 'terminal A does not claim an unowned question');
   h.dispose();
 });
+
+for (const mode of ['failure', 'terminal']) {
+  for (const durable of [true, false]) {
+    test(`a delayed ${mode} reconciliation ticket honors a completed process-loss lookup durable=${durable}`, async () => {
+      const promptGate = deferred();
+      const ticketGate = deferred();
+      let reconciliationTickets = 0;
+      const h = await harness({ responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+        }),
+        prompt: () => mode === 'failure' ? Promise.reject(new Error('network down')) : promptGate.promise,
+        ticket: call => {
+          const query = new URLSearchParams(call.query);
+          if (!query.get('submission_id')) return json(201, { sse_ticket: 'ticket-2' });
+          reconciliationTickets++;
+          if (reconciliationTickets === 1) return ticketGate.promise;
+          return json(409, { process_lost: true, durable });
+        }
+      } });
+      let settled = null;
+      const pending = h.session.submit(attachedDraft('Reconcile me'))
+        .then(result => { settled = result; return result; });
+      await h.settle();
+      if (mode === 'terminal') {
+        const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+        assert.ok(id);
+        promptGate.resolve(acceptedSubmission('failed'));
+        await h.settle();
+      }
+      assert.equal(reconciliationTickets, 1);
+      assert.equal(settled, null, 'the prompt request waits for its own reconciliation ticket');
+
+      h.emit({ type: 'jigsmith_session_closed' });
+      await h.settle();
+      assert.equal(h.finished.length, 1);
+      assert.equal(h.finished[0].outcome, durable ? 'done' : 'unknown');
+      assert.equal(h.lastRun().sessionId, null);
+
+      ticketGate.resolve(json(503, { error: 'unavailable' }));
+      await h.settle();
+      const result = await pending;
+      if (durable) {
+        assert.equal(result.kind, 'accepted', 'the completed reconciliation wins over the delayed ticket');
+      } else {
+        assert.equal(result.kind, 'held', 'an unaccepted process loss is never returned as accepted');
+        assert.match(result.message, /may not have reached/);
+      }
+      assert.equal(h.finished.length, 1);
+      assert.equal(h.api.prompts().length, 1);
+      h.dispose();
+    });
+  }
+}
+
+test('a live paused file-bearing question is held for review instead of resending text alone', async () => {
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: () => {
+      creates++;
+      return creates === 1
+        ? json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'first', stream_id: 'old' })
+        : json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'again', stream_id: 'new' });
+    },
+    prompt: () => acceptedSubmission()
+  } });
+  const first = await h.session.submit(attachedDraft('Change with file'));
+  assert.equal(first.kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
+    requestId: 'q1', pending: true, submission_id: firstId });
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  assert.equal(h.lastRun().phase, 'asking');
+
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }],
+    responseBody: { action: 'message', message: 'My answer' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  const result = await detail.response;
+  assert.equal(result.ok, false);
+  assert.equal(result.retired, true);
+  assert.match(result.message, /Review/);
+  assert.equal(h.api.prompts().length, 1, 'the attached question never restarts as text alone');
+  assert.equal(creates, 2, 'the paused process is replaced without sending a prompt');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.restoreHidden(), false);
+  assert.equal(h.queueRow.sendHidden(), true, 'the person must review before sending');
+  assert.match(h.queueRow.prompt(), /Change with file/);
+  assert.match(h.queueRow.prompt(), /My answer/);
+  assert.match(h.queueRow.prompt(), /notes\.txt/);
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.deepEqual([...h.lastRun().pending], []);
+  assert.ok(notices(h).some(text => /Review/.test(text)));
+
+  await h.queueRow.restore();
+  assert.equal(h.queueRow.hidden(), true);
+  assert.equal(h.restored.length, 1);
+  assert.match(h.restored[0].text, /Change with file/);
+  assert.match(h.restored[0].text, /My answer/);
+  assert.equal(h.restored[0].attachments[0].id, 'file-1');
+  const resent = await h.session.submit(h.restored[0]);
+  assert.equal(resent.kind, 'accepted');
+  assert.equal(h.api.prompts().length, 2);
+  const resend = h.api.prompts()[1];
+  assert.notEqual(resend.headers['X-Jigsmith-Submission-ID'], firstId,
+    'reviewing the draft creates a new submission intent');
+  const multipart = multipartOf(resend);
+  assert.ok(multipart, 'the reviewed resend keeps the multipart transport');
+  assert.match(multipart.request.message, /Change with file/);
+  assert.match(multipart.request.message, /My answer/);
+  assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
+  h.dispose();
+});
+
+test('a restored paused question marked for attachment review requires files to be reselected', async () => {
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: call => {
+      creates++;
+      const body = JSON.parse(call.body);
+      if (body.history_question_stream) {
+        return json(200, { id: 'saved', stream_id: 'old', private_state: false, privacy_revision: 0,
+          paused_question: { request_id: 'q1', prompt: { message: 'Change with file', images: [],
+            snippets: [], attachment_review_required: true }, html: '<form></form>', head: 5 } });
+      }
+      return json(201, { id: 'saved', stream_id: 'new', sse_ticket: 'again',
+        private_state: false, privacy_revision: 0 });
+    },
+    prompt: () => acceptedSubmission()
+  } });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  const shown = await h.session.resume({
+    conversationId: 'saved',
+    historyMessages: { ...historyBox(['Change with file']), dataset: { pausedStream: 'old' } }
+  });
+  assert.equal(shown.kind, 'continued');
+  assert.equal(h.lastRun().phase, 'asking');
+
+  const detail = { sessionId: 'saved', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'size', question: 'How large?' }],
+    responseBody: { action: 'message', message: 'Use the small size' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  const result = await detail.response;
+  assert.equal(result.ok, false);
+  assert.equal(result.retired, true);
+  assert.match(result.message, /reselect/);
+  assert.equal(h.api.prompts().length, 0, 'a restored file-bearing question never resends as text alone');
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.restoreHidden(), false);
+  assert.equal(h.queueRow.sendHidden(), true);
+  assert.match(h.queueRow.prompt(), /Change with file/);
+  assert.match(h.queueRow.prompt(), /Use the small size/);
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.deepEqual([...h.lastRun().pending], []);
+  assert.equal(creates, 2, 'the paused process is resumed before review');
+
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.match(h.restored[0].text, /Change with file/);
+  assert.match(h.restored[0].text, /Use the small size/);
+  const reselected = { ...h.restored[0],
+    attachments: [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }],
+    attachmentRevision: 0 };
+  const sent = await h.session.submit(reselected);
+  assert.equal(sent.kind, 'accepted');
+  const multipart = multipartOf(h.api.prompts()[0]);
+  assert.ok(multipart, 'the reselected draft sends as multipart');
+  assert.match(multipart.request.message, /Use the small size/);
+  assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
+  h.dispose();
+});

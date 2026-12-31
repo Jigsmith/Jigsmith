@@ -1069,6 +1069,14 @@
     "message": "Return to the current conversation before sending a change.",
     "description": "Modify mode, a notice or refusal in the conversation. When trying to send while reading History."
   },
+  "modify.session.reviewAndReselectFilesBeforeSending": {
+    "message": "Review this message and reselect its files, then send it again.",
+    "description": "Modify mode, a notice when a paused question was restored from History without its files. The original message and answer are held for review so the person can reselect the files before sending again."
+  },
+  "modify.session.reviewFilesBeforeSending": {
+    "message": "Review this message and its files, then send it again.",
+    "description": "Modify mode, a notice when a paused question belonged to a message with attached files. The message and its files are held for review instead of being resent as text alone."
+  },
   "modify.session.sendsWhenThisChangeSettles": {
     "message": "Sends if the current change succeeds.",
     "description": "Modify mode, a notice or refusal in the conversation. Status of a waiting message."
