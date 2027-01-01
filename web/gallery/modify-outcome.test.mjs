@@ -258,6 +258,19 @@ test("a running turn is one status line with the stage it is on", async () => {
   assert.equal(byId("modify-dismiss").hidden, true, "a running turn is stopped in the conversation");
 });
 
+test("plain working is left to the bar's brush; anything more is shown", async () => {
+  const { outcome, byId } = await mount();
+  const quiet = () => byId("modify-notice").dataset.quiet === "true";
+
+  outcome.setRun({ phase: "working" });
+  assert.equal(quiet(), true);
+  assert.equal(byId("modify-notice").hidden, false, "still there to be announced");
+  outcome.setRun({ phase: "working", stageLabel: "Permission review" });
+  assert.equal(quiet(), false);
+  outcome.setRun({ phase: "asking" });
+  assert.equal(quiet(), false);
+});
+
 test("a save in Use offers the update instead of taking the person's unsaved work", async () => {
   const { outcome, byId, requests } = await mount({ intent: "use" });
 

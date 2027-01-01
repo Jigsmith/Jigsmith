@@ -3011,6 +3011,10 @@
     "message": "Cancel",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button that cancels voice input."
   },
+  "templates.modify.closeConversation": {
+    "message": "Close conversation",
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Accessible label of the button at the top of the conversation panel on a phone, which puts the panel away and returns to the artifact."
+  },
   "templates.modify.connectionAttached": {
     "message": "{app} is attached to this message.",
     "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub."
@@ -3051,6 +3055,10 @@
     "message": "Earlier artifact version",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of the earlier version preview dialog."
   },
+  "templates.modify.emptyConversation": {
+    "message": "Describe a change below to start.",
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Shown on a phone in the middle of a conversation panel with no messages yet; the message field is under it."
+  },
   "templates.modify.floatHint": {
     "message": "Drag or use the arrow keys to move it. Move it to an edge to collapse it.",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Hint for moving the floating conversation panel."
@@ -3078,10 +3086,6 @@
   "templates.modify.modifyControls": {
     "message": "Modify controls",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the Modify toolbar."
-  },
-  "templates.modify.openConversation": {
-    "message": "Open conversation",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the handle that opens the conversation panel."
   },
   "templates.modify.pen": {
     "message": "Pen",
@@ -3206,6 +3210,10 @@
   "templates.modify.replyLabel": {
     "message": "Reply to Jigsmith",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Label of the field for replying to the agent. 'Jigsmith' is the product name, here the agent."
+  },
+  "templates.modify.resizeConversation": {
+    "message": "Resize conversation",
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Accessible label of the handle on a phone that is dragged up to open the conversation panel and make it taller, and down to close it."
   },
   "templates.modify.restore": {
     "message": "Restore",

@@ -46,7 +46,7 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 
 	elevation := func() []string {
 		t.Helper()
-		values, err := chromedp.Run(b.ctx, chromedp.Evaluate[[]string](`['shadow-header','shadow-card','shadow-card-hover','shadow-panel','shadow-modal','shadow-raised','overlay'].map(name => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim())`))
+		values, err := chromedp.Run(b.ctx, chromedp.Evaluate[[]string](`['shadow-header','shadow-card','shadow-card-hover','shadow-panel','shadow-modal','shadow-sheet','shadow-raised','overlay'].map(name => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim())`))
 		require.NoError(t, err)
 		return values
 	}
