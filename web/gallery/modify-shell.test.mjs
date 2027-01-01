@@ -474,12 +474,32 @@ test('a mark growing the bar moves the artifact neither then nor as the sheet op
   assert.notEqual(stage.style.transform, placed);
 });
 
+test('a linked app leaving the bar for the reply does not move the artifact', async () => {
+  const page = await loadShell();
+  page.harness.document.body = { classList: { contains: (name) => name === 'pip-inset' } };
+  page.byId('modify-request').value = '';
+  page.services.marks.getState = () => ({ marks: [] });
+  seatBar(page);
+  const bar = (top) => { page.byId('pip').rect = { left: 0, top, width: 390, height: 700 - top, right: 390, bottom: 700 }; };
+  bar(560);                                        // the app's name has a line of its own
+  const stage = page.byId('modify-stage');
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const placed = stage.style.transform;
+  await page.byId('modify-grabber').fire('click');
+  bar(640);
+  for (const fn of page.windowListeners.resize) fn();
+  assert.equal(stage.style.transform, placed);
+});
+
 test('a page opened at a conversation has its sheet up already', async () => {
   for (const [source, moves] of [['live', false], ['history', false], ['build', false], ['manual', true]]) {
     const page = await loadShell();
     seatBar(page);
     page.shell.openConversation({ source });
     assert.equal(page.root.classList.contains('modify-sheet-moving'), moves, source);
+    page.byId('modify-conversation-close').fire('click');
+    page.shell.openConversation({ source });
+    assert.equal(page.root.classList.contains('modify-sheet-moving'), true, `${source}, opened again`);
     page.shell.dispose();
   }
 });

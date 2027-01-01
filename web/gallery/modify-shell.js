@@ -69,8 +69,8 @@ const FLOAT_STORAGE_KEY = 'exhibit:modify-float';
 const ABOVE_GAP_PX = 8;
 
 const CLICK_SUPPRESSION_MS = 400;
-// What the page's own address opens the conversation for: it is simply open, and
-// nothing in it moves from under a first tap.
+// What the page's own address opens the conversation for, the first time: it is
+// simply open, and nothing in it moves from under a first tap.
 const OPENED_BY_THE_PAGE = new Set(['live', 'history', 'build']);
 
 // The entrance (design §1): light rises from the bottom edge, meets at the top
@@ -211,6 +211,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // nothing.
   let sheetSize;
   let sheetStill = false;
+  let hasOpened = false;
   const sheet = createSheet({
     root, listen,
     handle: elements.grabber,
@@ -324,11 +325,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // How much of the stage's foot Modify's bar takes at rest: measured while the
   // field holds one line and no marks, so a longer message or a mark growing the
-  // bar does not resize the artifact under the person's hands.
+  // bar does not resize the artifact under the person's hands. Nor does opening
+  // the conversation, which takes what the field holds with it.
   let restingBar = null;
   function measureRestingBar() {
     if (state.intent !== 'modify') return;
-    if (elements.request?.value || (restingBar !== null && marksDrawn() > 0)) return;
+    if (elements.request?.value) return;
+    if (restingBar !== null && (state.surface === 'conversation' || marksDrawn() > 0)) return;
     const bar = elements.bar?.getBoundingClientRect?.();
     if (!bar || !bar.height) return;
     restingBar = Math.round(stageFrame().top + stageSize().height - bar.top + BAR_CLEARANCE_GAP_PX);
@@ -1176,7 +1179,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // One with nothing in it yet needs no more than half.
     const empty = !elements.messages?.children?.length;
     sheetSize = source === 'question' || anchor ? 'full' : empty ? 'half' : undefined;
-    sheetStill = OPENED_BY_THE_PAGE.has(source);
+    sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
+    hasOpened = true;
     // The expanded state and the reply row's own lines first, so the layout
     // measures the reply row at the height it opens with.
     copyDraftToReply();
