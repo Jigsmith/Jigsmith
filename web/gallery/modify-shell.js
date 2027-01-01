@@ -253,10 +253,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (forcedByAgent) root.dataset.forced = 'true';
     else delete root.dataset.forced;
     lockBar(state.intent === 'modify' || state.surface === 'conversation');
+    // What the bar lends the conversation is back before the bar is measured,
+    // and leaves only once it has been.
+    const inBar = state.surface !== 'conversation';
+    if (inBar) applyServices();
     syncSheet();
     layout();
     applyKeyboardInset();
-    applyServices();
+    if (!inBar) applyServices();
   }
 
   // Only a phone has the sheet, and a window can become one.
@@ -340,14 +344,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // An overlay artifact keeps the bar's height in var(--jigsmith-bar) to keep
   // its own controls clear. In Modify the bar is taller and the artifact is set
   // back, so it is told how much of it the bar covers now, in its own pixels.
+  // Under the conversation the bar is what it was when that opened.
+  let coveringBar = null;
   let reportedCover = null;
   function reportBarCover(box, size) {
     let cover = null;
     if (state.intent === 'modify' && !isThumbnail() && !inBand()) {
       const bar = elements.bar?.getBoundingClientRect?.();
       const scale = size.width > 0 ? box.width / size.width : 1;
-      if (bar && bar.height && scale > 0) {
-        const barTop = bar.top - stageFrame().top;
+      if (bar?.height && (state.surface !== 'conversation' || coveringBar === null)) {
+        coveringBar = stageFrame().top + size.height - bar.top;
+      }
+      if (coveringBar !== null && scale > 0) {
+        const barTop = size.height - coveringBar;
         cover = Math.max(0, Math.round((box.y + box.height - barTop + BAR_CLEARANCE_GAP_PX) / scale));
       }
     }

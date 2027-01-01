@@ -474,21 +474,39 @@ test('a mark growing the bar moves the artifact neither then nor as the sheet op
   assert.notEqual(stage.style.transform, placed);
 });
 
-test('a linked app leaving the bar for the reply does not move the artifact', async () => {
-  const page = await loadShell();
-  page.harness.document.body = { classList: { contains: (name) => name === 'pip-inset' } };
-  page.byId('modify-request').value = '';
-  page.services.marks.getState = () => ({ marks: [] });
-  seatBar(page);
-  const bar = (top) => { page.byId('pip').rect = { left: 0, top, width: 390, height: 700 - top, right: 390, bottom: 700 }; };
-  bar(560);                                        // the app's name has a line of its own
-  const stage = page.byId('modify-stage');
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  const placed = stage.style.transform;
-  await page.byId('modify-grabber').fire('click');
-  bar(640);
-  for (const fn of page.windowListeners.resize) fn();
-  assert.equal(stage.style.transform, placed);
+test('a linked app going to the reply and back does not move the artifact or what it keeps clear', async () => {
+  for (const inBand of [true, false]) {
+    for (const reduced of [true, false]) {
+      const page = await loadShell({ motion: { matches: reduced } });
+      page.harness.document.body = { classList: { contains: (name) => inBand && name === 'pip-inset' } };
+      page.byId('modify-request').value = '';
+      page.services.marks.getState = () => ({ marks: [] });
+      seatBar(page);
+      // The app's name has a line of its own in the bar, and goes with the draft.
+      page.services.composer.setLayout = ({ surface }) => {
+        const top = surface === 'artifact' ? 560 : 640;
+        page.byId('pip').rect = { left: 0, top, width: 390, height: 700 - top, right: 390, bottom: 700 };
+      };
+      const covers = [];
+      page.documentListeners['jigsmith:modify-bar-cover'] = [(event) => covers.push(event.detail.height)];
+      const stage = page.byId('modify-stage');
+      const places = new Set();
+      const look = () => places.add(stage.style.transform);
+      const resize = () => { for (const fn of page.windowListeners.resize) fn(); look(); };
+      await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+      look();
+      await page.byId('modify-grabber').fire('click');
+      look();
+      resize();
+      await page.byId('modify-conversation-close').fire('click');
+      look();
+      resize();
+      assert.equal(page.root.dataset.surface, 'artifact');
+      assert.equal(places.size, 1, [...places].join(' then '));
+      assert.equal(covers.length, inBand ? 0 : 1, covers.join(' then '));
+      page.shell.dispose();
+    }
+  }
 });
 
 test('a page opened at a conversation has its sheet up already', async () => {
