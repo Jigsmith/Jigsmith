@@ -1188,10 +1188,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     forcedByAgent = source === 'question';
     state.surface = 'conversation';
-    // A question, or a turn to read from its start, gets all the room there is.
+    // A question, a connection to decide on, or a turn to read from its start
+    // gets all the room there is, and can be scrolled to before the sheet lands.
     // One with nothing in it yet needs no more than half.
     const empty = !elements.messages?.children?.length;
-    sheetSize = source === 'question' || anchor ? 'full' : empty ? 'half' : undefined;
+    const shown = anchor || source === 'question' || source === 'connection';
+    sheetSize = shown ? 'full' : empty ? 'half' : undefined;
     sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
     hasOpened = true;
     // The expanded state and the reply row's own lines first, so the layout

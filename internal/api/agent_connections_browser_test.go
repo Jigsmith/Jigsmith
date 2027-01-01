@@ -85,7 +85,8 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 			t.Fatalf("waiting for %s: %v; tools %v, state %s", expression, err, h.llm.toolCallNames(), state)
 		}
 	}
-	run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	// A short phone, where half a sheet would leave the suggestion behind its header.
+	run(chromedp.EmulateViewport(360, 568), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
 	run(chromedp.Evaluate[chromedp.Void](`(() => {
 		window.suggestions = 0;
@@ -110,6 +111,10 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		return href.pathname === '/connections' && href.searchParams.get('artifact') === '` + id + `' &&
 			href.searchParams.get('request') === row.dataset.connectionRequest &&
 			href.searchParams.get('provider') === 'vendor:team-calendar' && href.hash === '#connection-setup';
+	})()`)
+	wait(`!document.querySelector('.modify-sheet-moving') && (() => {
+		const heading = document.querySelector('[data-connection-request] h3'), box = heading.getBoundingClientRect();
+		return heading.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
 	})()`)
 	for _, width := range []int64{390, 1280, 320} {
 		run(chromedp.EmulateViewport(width, 844))

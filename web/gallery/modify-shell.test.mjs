@@ -509,6 +509,16 @@ test('a linked app going to the reply and back does not move the artifact or wha
   }
 });
 
+test('what the conversation opens to show gets the whole sheet', async () => {
+  for (const [options, size] of [[{ source: 'connection' }, 'full'], [{ anchor: 'turn-1' }, 'full'], [{ source: 'manual' }, 'half']]) {
+    const page = await loadShell();
+    seatBar(page);
+    page.shell.openConversation(options);
+    assert.equal(page.root.dataset.sheet, size, JSON.stringify(options));
+    page.shell.dispose();
+  }
+});
+
 test('the page is told once the sheet is at rest', async () => {
   const page = await loadShell({ motion: { matches: true } });
   seatBar(page);
