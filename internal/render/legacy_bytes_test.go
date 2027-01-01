@@ -71,6 +71,10 @@ import (
 // when it began preferring its new meta name.
 //
 // Only artifact and version carry the bar script that ignores typing (Exh-tmsl).
+//
+// The hash covers the headers too. All but the version moved when connect-src
+// began naming the WebSocket form of each approved site (Exh-w5sk). The version
+// fixture approves no site, and no document's body changed.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -86,10 +90,10 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "5c742d70b5627df21b24276c73321d31c19a50cbe9a1ac8780ea82dc80c98b6b",
-		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
-		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
-		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
+		"artifact-and-direct-open": "81a74fa1461966b4936ce3699410163c3db3479c4e842dde1cb10787c927a664",
+		"widget":                   "225b0a464f9e138f88ecfa3629006c674cbf3a478a378ecd321187f6f2819028",
+		"share-widget":             "f9c08d726d49a9ccb94ef3c3bfa6fea404355fc0f5626fd8fb1cc9ababe48019",
+		"share":                    "cd10481a9336c8b6979dca6ff0fbda89747d156d251eb55d286f7fca4432f6bb",
 		"version":                  "9a47275690abff7eb793efaa97f1d6d7492fb8da9120e609652250893c1a3ff6",
 	}
 	for name, response := range cases {
