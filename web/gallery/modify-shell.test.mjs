@@ -19,7 +19,7 @@ const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mod
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null, mutations = null, colours = null, motion = { matches: false } } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null, mutations = null, colours = null, motion = { matches: false }, missing = [] } = {}) {
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
@@ -55,7 +55,10 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
       removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter((other) => other !== fn); },
       fire(type, event = {}) {
-        for (const fn of listeners[type] || []) fn({ type, preventDefault() {}, stopPropagation() {}, ...event });
+        const fired = { type, preventDefault() {}, stopPropagation() {}, ...event };
+        for (const fn of listeners[type] || []) fn(fired);
+        // As pointer events bubble.
+        if (type.startsWith('pointer')) for (const fn of windowListeners[type] || []) fn(fired);
       },
       dispatchEvent(event) { el.fire(event.type, event); },
       listenerCount(type) { return (listeners[type] || []).length; },
@@ -117,7 +120,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       setProperty(key, value) { this.values[key] = value; },
       removeProperty(key) { delete this.values[key]; }
     },
-    querySelector: (selector) => page.byId(selector.slice(1)),
+    querySelector: (selector) => (missing.includes(selector) ? null : page.byId(selector.slice(1))),
     querySelectorAll: (selector) => selector === '[data-modify-enter]'
       ? [page.byId('modify-enter'), page.byId('modify-enter-menu')]
       : []
@@ -235,6 +238,14 @@ async function loadShell(options = {}, { attachLater = false } = {}) {
   if (attachLater) shell.attachServices(page.services);
   page.shell = shell;
   return page;
+}
+
+// The bar at the foot of the window, where it leaves a phone's sheet a half.
+function seatBar(page, height = 700) {
+  const rect = { left: 0, top: height - 60, width: 390, height: 60, right: 390, bottom: height };
+  page.byId('pip').rect = rect;
+  page.byId('modify-compose').rect = rect;
+  page.byId('modify-grabber').rect = { ...rect, height: 44, bottom: height - 16 };
 }
 
 // A pointer gesture on the grabber, in the order a finger delivers it.
@@ -422,6 +433,47 @@ test('a drag is not also a click: the synthetic click after a pull is swallowed'
   assert.equal(page.root.dataset.surface, 'artifact', 'under threshold');
   grabber.fire('click', { preventDefault() { prevented = true; } });
   assert.equal(prevented, true, 'the click that follows a drag does nothing');
+});
+
+test('a page with only History leaves Modify as its sheet is put away', async () => {
+  const page = await loadShell({ missing: ['#modify-done'] });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(page.root.dataset.surface, 'conversation');
+  await page.byId('modify-conversation-close').fire('click');
+  assert.equal(page.root.dataset.surface, 'artifact');
+  assert.equal(page.root.dataset.intent, 'use', 'there is no pill to leave by');
+});
+
+test('marks made above a half sheet are counted in it', async () => {
+  const page = await loadShell();
+  let marks = [];
+  page.services.marks.getState = () => ({ marks });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(page.byId('modify-draft-carry').hidden, true);
+  marks = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
+  page.shell.setMarks({ marks });
+  assert.equal(page.byId('modify-draft-carry').hidden, false);
+  assert.match(page.byId('modify-draft-carry-text').textContent, /^3 marks/);
+  marks = [];
+  page.shell.setMarks({ marks });
+  assert.equal(page.byId('modify-draft-carry').hidden, true);
+});
+
+test('a question takes the whole sheet once, and the person can lower it', async () => {
+  const page = await loadShell();
+  seatBar(page);
+  const size = () => page.root.dataset.sheet;
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(size(), 'half');
+  page.shell.setRun({ phase: 'asking', pending: ['q1'] });
+  assert.equal(size(), 'full');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(size(), 'half');
+  page.shell.setRun({ phase: 'asking', pending: ['q1'] });
+  assert.equal(size(), 'half', 'the same question does not raise it again');
 });
 
 test('a pending question forces the conversation, and the agent\'s surface closes itself', async () => {
@@ -1526,7 +1578,8 @@ function recordUndo(page, answer = true) {
 }
 
 test('Ctrl or Cmd+Z takes back a mark while modifying, and leaves text fields their own undo', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ motion: { matches: true } });
+  seatBar(page);
   const calls = recordUndo(page);
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const key = (extra, name = 'z') => {
@@ -1547,7 +1600,19 @@ test('Ctrl or Cmd+Z takes back a mark while modifying, and leaves text fields th
   assert.equal(calls.length, 4, 'a checkbox has no text to undo');
   await page.byId('modify-grabber').fire('click');
   key({ ctrlKey: true });
-  assert.equal(calls.length, 4, 'not over the conversation');
+  assert.equal(calls.length, 5, 'the artifact above a half sheet is still marked');
+  await page.byId('modify-grabber').fire('click');
+  key({ ctrlKey: true });
+  assert.equal(calls.length, 5, 'not under a full one');
+});
+
+test('Ctrl+Z is not the pen\u2019s while the artifact is a picture', async () => {
+  const page = await loadShell({ width: WIDE });
+  const calls = recordUndo(page);
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  page.press('z', { ctrlKey: true });
+  assert.equal(calls.length, 0);
 });
 
 test('Ctrl+Z is not the pen\u2019s while a dialog is open', async () => {

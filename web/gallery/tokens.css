@@ -153,8 +153,10 @@
 	--shadow-card-hover:0 3px 10px rgba(60,45,10,.14),0 0 0 1px rgba(60,45,10,.09);
 	--shadow-panel:0 8px 24px rgba(60,45,10,.14),0 1px 3px rgba(60,45,10,.10);
 	--shadow-modal:0 4px 24px rgba(40,30,5,.25);
+	--shadow-sheet:0 -6px 24px rgba(40,30,5,.14);
 	--shadow-raised:0 1px 2px rgba(40,30,5,.14);
 	--overlay:rgba(31,42,28,.45);
+	--overlay-behind:rgba(0,0,0,.28);
 
 	/* Typefaces (Exh-wjqh), self-hosted (web/fonts) and loaded by the fontsHead partial.
 	 * The fallbacks keep text readable when the fonts are blocked or slow. Code
@@ -318,6 +320,7 @@
 		--shadow-card-hover:0 3px 10px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1);
 		--shadow-panel:0 10px 30px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.35);
 		--shadow-modal:0 6px 28px rgba(0,0,0,.6);
+		--shadow-sheet:0 -6px 24px rgba(0,0,0,.4);
 		--shadow-raised:0 1px 2px rgba(0,0,0,.5);
 		--overlay:rgba(8,10,24,.65);
 	}

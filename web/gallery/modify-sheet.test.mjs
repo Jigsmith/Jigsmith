@@ -17,18 +17,23 @@ function part() {
       let stopped = false;
       const fired = { preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...event };
       for (const handler of handlers[type] ?? []) if (!stopped) handler(fired);
+      if (type.startsWith('pointer') && this !== globalThis.window) globalThis.window.fire(type, event);   // it bubbles
     },
-    on(type, handler) { (handlers[type] ||= []).push(handler); }
+    on(type, handler) { (handlers[type] ||= []).push(handler); },
+    closest: () => null
   };
 }
 
 // Reduced motion: a move is over as soon as it begins, so tests see where it ends.
 function build({ height = HEIGHT, still = true, words = 0, hangs = false } = {}) {
-  globalThis.window = { innerHeight: height };
+  const page = part();
+  globalThis.window = Object.assign(page, { innerHeight: height });
   const classes = new Set();
   const vars = {};
   const asked = [];
   const handle = part();
+  const header = part();
+  const at = { bar: CLOSED, used: true };
   const root = {
     dataset: {},
     classList: { add: (...names) => names.forEach((name) => classes.add(name)), remove: (...names) => names.forEach((name) => classes.delete(name)) },
@@ -45,10 +50,10 @@ function build({ height = HEIGHT, still = true, words = 0, hangs = false } = {})
     set scrollTop(to) { scrolled = Math.max(0, Math.min(to, this.scrollHeight - this.clientHeight)); }
   };
   const sheet = createSheet({
-    root, handle, header: part(), scroller, hangs: () => hangs,
+    root, handle, header, scroller, inUse: () => at.used, hangs: () => hangs,
     ground: { getBoundingClientRect: () => ({ top: edge() }) },
     listen: (target, type, handler) => target.on(type, handler),
-    barTop: () => CLOSED, reducedMotion: () => still,
+    barTop: () => at.bar, reducedMotion: () => still,
     onOpen: () => { asked.push('open'); sheet.show(true); },
     onClose: () => { asked.push('close'); sheet.show(false); }
   });
@@ -64,7 +69,7 @@ function build({ height = HEIGHT, still = true, words = 0, hangs = false } = {})
   }
   // Where the first word is drawn.
   const firstWord = () => edge() + parseFloat(vars['--sheet-shift']) - scroller.scrollTop;
-  return { sheet, scroller, firstWord, handle, root, pull, asked, edge, size: () => root.dataset.sheet ?? 'closed' };
+  return { sheet, header, page, at, vars, scroller, firstWord, handle, root, pull, asked, edge, size: () => root.dataset.sheet ?? 'closed' };
 }
 
 test('a slow pull lands on the nearest size', () => {
@@ -206,4 +211,111 @@ test('the arrow keys step through the sizes', () => {
   handle.fire('keydown', { key: 'ArrowDown' });
   handle.fire('keydown', { key: 'ArrowDown' });
   assert.equal(size(), 'closed');
+});
+
+const press = (clientY, timeStamp) => ({ pointerId: 1, button: 0, clientY, timeStamp });
+
+test('closed from elsewhere mid-drag, it stays closed whatever the finger does next', () => {
+  const { sheet, handle, size } = build();
+  sheet.show(true);
+  handle.fire('pointerdown', press(300, 0));
+  handle.fire('pointermove', press(150, 50));
+  sheet.show(false);
+  handle.fire('pointermove', press(60, 100));
+  handle.fire('pointerup', press(60, 400));
+  assert.equal(size(), 'closed');
+  assert.equal(sheet.coversArtifact(), false);
+  assert.equal(sheet.isMoving(), false);
+});
+
+test('a question mid-drag takes the sheet from the finger', () => {
+  const { sheet, handle, size, asked } = build();
+  sheet.show(true);
+  handle.fire('pointerdown', press(300, 0));
+  handle.fire('pointermove', press(450, 50));
+  sheet.raise();
+  handle.fire('pointermove', press(560, 100));
+  handle.fire('pointerup', press(560, 120));
+  assert.equal(size(), 'full');
+  assert.deepEqual(asked, [], 'and it is not put away');
+});
+
+test('a window that stops having a sheet drops the drag', () => {
+  const { sheet, handle, at, size } = build();
+  sheet.show(true);
+  handle.fire('pointerdown', press(300, 0));
+  handle.fire('pointermove', press(150, 50));
+  at.used = false;
+  sheet.show(false);
+  handle.fire('pointerup', press(60, 400));
+  assert.equal(size(), 'closed');
+});
+
+test('a tall message leaves no half, and never an open sheet with nothing on it', () => {
+  const { sheet, at, edge, vars } = build();
+  at.bar = HALF + 30;
+  sheet.show(true);
+  assert.equal(edge(), FULL);
+  assert.equal(vars['--sheet-words'], '1');
+  assert.equal(vars['--sheet-bar'], '0');
+});
+
+test('words left part way are where they were after a pull that comes back', () => {
+  for (const hangs of [false, true]) {
+    for (const cancelled of [false, true]) {
+      const { sheet, scroller, handle, size, firstWord } = build({ words: 1000, hangs });
+      sheet.show(true);
+      scroller.scrollTop = 200;
+      const before = firstWord();
+      handle.fire('pointerdown', press(1000, 0));
+      handle.fire('pointermove', press(900, 400));
+      handle.fire('pointermove', press(960, 800));
+      handle.fire(cancelled ? 'pointercancel' : 'pointerup', press(960, 1200));
+      assert.equal(size(), 'half');
+      assert.equal(firstWord(), before, `hangs ${hangs}, cancelled ${cancelled}`);
+      // And all the way up, and back.
+      handle.fire('click');
+      handle.fire('click');
+      handle.fire('click');
+      assert.equal(size(), 'half');
+      assert.equal(firstWord(), before);
+    }
+  }
+});
+
+test('a press on the header that ends outside it is over', () => {
+  const { sheet, header, page, root } = build();
+  const held = [];
+  root.classList.remove = ((remove) => (...names) => { if (names.includes('modify-sheet-held')) held.push('dropped'); remove(...names); })(root.classList.remove);
+  sheet.show(true);
+  header.fire('pointerdown', press(360, 0));
+  page.fire('pointermove', press(364, 20));
+  page.fire('pointerup', press(364, 40));
+  assert.deepEqual(held, ['dropped']);
+  assert.equal(sheet.isMoving(), false);
+});
+
+test('a tap on the header around its controls resizes too', () => {
+  const { sheet, header, size } = build();
+  sheet.show(true);
+  header.fire('click', { target: { closest: () => null } });
+  assert.equal(size(), 'full');
+  header.fire('click', { target: { closest: (selector) => (selector === 'button' ? {} : null) } });
+  assert.equal(size(), 'full', 'a control keeps its own click');
+});
+
+test('the arrow keys take every size there is, and only those', () => {
+  const short = build({ height: 375 });
+  short.at.bar = 300;
+  short.handle.fire('keydown', { key: 'ArrowUp' });
+  assert.equal(short.edge(), FULL);
+  short.handle.fire('keydown', { key: 'ArrowDown' });
+  assert.equal(short.size(), 'closed', 'one step: there is no half to stop at');
+
+  const tall = build();
+  tall.handle.fire('click');
+  tall.handle.fire('click');
+  tall.sheet.show(false);
+  tall.handle.fire('keydown', { key: 'ArrowUp' });
+  assert.equal(tall.size(), 'half', 'though it was last left full');
 });

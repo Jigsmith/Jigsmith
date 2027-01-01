@@ -70,6 +70,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		// (Exh-xj41): the shell and its entry contract, the pen, the composer,
 		// the session and the outcome, History and the build handoff from /new.
 		"modify-shell.test.mjs",
+		"modify-sheet.test.mjs",
 		"modify-marks.test.mjs",
 		"modify-gestures.test.mjs",
 		// Runs the frame's half of the pen, lifted out of snippet.go.

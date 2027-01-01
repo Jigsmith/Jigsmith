@@ -259,10 +259,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     sheet.show(state.surface === 'conversation' && !isWide(), sheetSize);
   }
 
+  // Marks go on the artifact itself, never on a picture of it.
+  function marksInPlace() {
+    return state.intent === 'modify' && !isThumbnail();
+  }
+
   function applyServices() {
     // Capture is armed only for Modify, on the artifact, with the pen down: a
-    // tap in a tool has to stay a tap. A floating picture is not the artifact.
-    const inPlace = state.intent === 'modify' && !isThumbnail();
+    // tap in a tool has to stay a tap.
+    const inPlace = marksInPlace();
     services.marks?.setEnabled?.(inPlace && state.pen === 'on');
     services.marks?.setVisible?.(inPlace);
     services.composer?.setLayout?.({ intent: state.intent, surface: state.surface, pen: state.pen });
@@ -1205,6 +1210,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function closeConversation({ restoreFocus = true } = {}) {
     if (state.surface !== 'conversation') return;
+    // A page with no agent has only History: with no pill, there is no Modify to
+    // go back to.
+    if (!elements.done) { exitModify(); return; }
     leaveHistory();
     state.surface = 'artifact';
     forcedByAgent = false;
@@ -1283,8 +1291,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // Shown only while answering (modify-shell.css): an answer keeps its name
     // once its placeholder has gone, and says whose question it answers.
     if (elements.replyLabel) elements.replyLabel.textContent = asking ? msg("modify.shell.yourAnswerToJigsmith") : msg("modify.shell.replyToJigsmith");
+    syncDraftCarry();
+  }
+
+  // How many marks go with the reply, over a conversation that can be marked beside.
+  function syncDraftCarry() {
     const marks = services.marks?.getState?.()?.marks?.length ?? 0;
-    const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
+    const carry = state.surface === 'conversation' && state.run !== 'asking' && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
     if (carry && elements.draftCarryText) {
       elements.draftCarryText.textContent = msg('modify.shell.draftCarry', { count: marks });
@@ -1505,6 +1518,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   let runQueued = false;
   function setRun(next = {}) {
     const phase = next.phase || 'idle';
+    const justAsked = phase === 'asking' && state.run !== 'asking';
     runQueued = Boolean(next.queued);
     state.run = phase;
     root.dataset.run = phase;
@@ -1512,8 +1526,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     services.composer?.setRun?.({ phase, queued: next.queued, pending: next.pending });
     services.outcome?.setRun?.(next);
     if (elements.conversationStatus) elements.conversationStatus.textContent = conversationStatusFor(phase, next.stageLabel);
-    if (phase === 'asking') { forceConversationForQuestion(); sheet.raise(); }
-    else if (forcedByAgent) releaseForcedConversation();
+    if (phase === 'asking') {
+      forceConversationForQuestion();
+      if (justAsked) sheet.raise();
+    } else if (forcedByAgent) releaseForcedConversation();
     syncReplyPrompt();
     // The picture keeps clear of a question while there is one (shownPlacement).
     if (state.surface === 'conversation' && !floatDrag) {
@@ -1599,8 +1615,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function setMarks(snapshot) {
     if (Number.isFinite(snapshot?.drawnStrokes)) strokesSeen = snapshot.drawnStrokes;
     services.composer?.setMarks?.(snapshot);
+    syncDraftCarry();
   }
-
 
 
   // -------------------------------------------------------------- wire up
@@ -1763,7 +1779,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!(event.ctrlKey || event.metaKey) || !isUndoKey(event)) return;
     // An input method mid-composition owns its keys.
     if (event.isComposing || event.keyCode === 229) return;
-    if (state.intent !== 'modify' || state.surface !== 'artifact' || openDialog()) return;
+    if (!marksInPlace() || sheet.coversArtifact() || openDialog()) return;
     const inRequest = event.target === elements.request;
     if (!inRequest && isTextField(event.target)) return;
     // In the message field, only drawing newer than the last typing; with no

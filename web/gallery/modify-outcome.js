@@ -207,7 +207,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // only way to load the pending update.
     if (notice && (notice.hidden || notice.dataset?.tone === 'working')) {
       notice.hidden = false;
-      if (notice.dataset) notice.dataset.tone = 'success';
+      if (notice.dataset) {
+        notice.dataset.tone = 'success';
+        notice.dataset.quiet = 'false';
+      }
       if (statusText) statusText.textContent = status;
       showWhen(dismissButton, true);
     }

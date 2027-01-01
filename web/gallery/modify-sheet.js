@@ -18,6 +18,7 @@ import { PROJECTION_MS, pointerVelocity } from './modify-float.js';
 const STRIP_PX = 44;              // of the artifact, over a full sheet
 const HALF_SHARE = 0.44;          // of the window, over a half one
 const SHORT_WINDOW_PX = 480;      // has no half worth reading in
+const FADED_IN_PX = 96;           // off the bar, by when the words are all there
 const DRAG_SLOP_PX = 6;
 const MOVING_VELOCITY = 0.12;     // px per ms: let go faster than this, it goes that way
 const TRAVEL_MS = 340;
@@ -30,9 +31,9 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 /* `handle` and `header` are what can be dragged; `ground` is the sheet's paper,
  * whose top is the edge; `scroller` holds the words. `barTop()` is where the bar
  * begins and `safeTop()` the window's unusable top; `hangs()` says the words are
- * read from their start, and `inUse()` that this window has a sheet at all. `onOpen` and `onClose` ask
- * the shell to change surface, which answers through `show`; `onRest` follows
- * every move. */
+ * read from their start, and `inUse()` that this window has a sheet at all.
+ * `onOpen` and `onClose` ask the shell to change surface, which answers through
+ * `show`; `onRest` follows every move. */
 export function createSheet({
   root, handle, header, ground, scroller, listen,
   barTop, safeTop = () => 0, hangs = () => false, reducedMotion = () => false, inUse = () => true,
@@ -45,42 +46,52 @@ export function createSheet({
   let travel = 0;                 // the timer of a move under way
   let drag = null;
   let dragsClick = false;         // the click a drag ends in is still to come
+  let pulledOpen = false;         // the shell is opening it because of a drag
 
   const windowHeight = () => window.innerHeight || 0;
 
   // The edge's place at each size. Typing needs the room: the keyboard takes
-  // the half the artifact was showing in.
+  // the half the artifact was showing in, and so does a message as tall.
   function tops() {
     const full = safeTop() + STRIP_PX;
-    const roomy = windowHeight() >= SHORT_WINDOW_PX && keyboard === 0;
-    return { closed: barTop(), half: roomy ? Math.round(windowHeight() * HALF_SHARE) : full, full };
+    const closed = barTop();
+    const half = Math.round(windowHeight() * HALF_SHARE);
+    const roomy = windowHeight() >= SHORT_WINDOW_PX && keyboard === 0 && closed - half >= FADED_IN_PX;
+    return { closed, half: roomy ? half : full, full };
   }
 
   const set = (name, value) => root.style?.setProperty?.(name, value);
 
   // Lays the conversation out below `top`. The words keep their distance from the
   // foot, through a change of size and through being put away. Hanging ones keep
-  // it from the edge, as far as there are words enough to fill the sheet.
-  let wordsBelow = 0;
-  let wanting = 0;                // what the layout could not keep of wordsBelow
-  let wordsAbove = 0;
-  let scrolledTo = 0;             // what the layout allowed of wordsAbove
+  // it from the edge, as far as there are words enough to fill the sheet. What
+  // they keep is where the person left them: a layout too tall to allow it is
+  // remembered only as such, and gives it back.
+  let keptBelow = 0;              // scrolled past the foot
+  let keptAbove = 0;              // scrolled past the edge
+  let allowed = { above: 0, below: 0 }; // as much of them as the layout had room for
   let laidOutTop = 0;
-  let mostAbove = 0;              // and would allow with the edge at 0
+  let scrollableAtZero = 0;       // how far they would scroll with the edge at 0
   let putAway = true;             // and the browser has forgotten the scroll
-  const belowTheFold = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  const scrolled = () => ({
+    above: scroller.scrollTop,
+    below: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+  });
   function layOut(top) {
     const visible = Boolean(scroller?.clientHeight);
-    if (visible && !putAway) wordsBelow = belowTheFold();
-    if (visible && (putAway || scroller.scrollTop !== scrolledTo)) wordsAbove = scroller.scrollTop;
-    if (visible) mostAbove = scroller.scrollHeight - scroller.clientHeight - laidOutTop;
+    if (visible) {
+      const now = scrolled();
+      const movedSince = now.above !== allowed.above || now.below !== allowed.below;
+      if (movedSince && !putAway) keptBelow = now.below;
+      if (movedSince || putAway) keptAbove = now.above;
+      scrollableAtZero = now.above + now.below - laidOutTop;
+    }
     set('--sheet-top', `${top}px`);
     laidOutTop = top;
     if (visible) {
-      if (hangs()) scroller.scrollTop = wordsAbove;
-      else scroller.scrollTop += belowTheFold() - wordsBelow;
-      wanting = Math.max(0, wordsBelow - belowTheFold());
-      scrolledTo = scroller.scrollTop;
+      if (hangs()) scroller.scrollTop = keptAbove;
+      else scroller.scrollTop += scrolled().below - keptBelow;
+      allowed = scrolled();
     }
     putAway = !visible;
   }
@@ -89,21 +100,21 @@ export function createSheet({
   function wordsShift(top) {
     const lowered = top - tops().full;
     // They stand still, until there are none above left to uncover.
-    if (!hangs()) return Math.min(wanting, lowered) - lowered;
-    return scrolledTo - Math.min(wordsAbove, Math.max(0, mostAbove + top));
+    if (!hangs()) return Math.min(Math.max(0, keptBelow - allowed.below), lowered) - lowered;
+    return allowed.above - Math.min(keptAbove, Math.max(0, scrollableAtZero + top));
   }
 
   // Draws the edge at `top`. Just off the bar, the bar is gone before the words
   // come: two message fields are never read at once.
-  function draw(top) {
-    const { closed, full } = tops();
-    const risen = closed - top;
-    set('--sheet-offset', `${Math.round((top - full) * 10) / 10}px`);
+  function draw(top, risen = tops().closed - top) {
+    set('--sheet-offset', `${Math.round((top - tops().full) * 10) / 10}px`);
     set('--sheet-shift', `${Math.round(wordsShift(top) * 10) / 10}px`);
     set('--sheet-ground', String(clamp(risen / 24, 0, 1)));
     set('--sheet-bar', String(1 - clamp(risen / 36, 0, 1)));
-    set('--sheet-words', String(clamp((risen - 36) / 60, 0, 1)));
+    set('--sheet-words', String(clamp((risen - 36) / (FADED_IN_PX - 36), 0, 1)));
   }
+  // At a size, or on its way to one, it is all there however far that is.
+  const drawAtStop = () => draw(tops()[stop], stop === 'closed' ? 0 : Infinity);
 
   const isMoving = () => Boolean(travel || drag?.moving || drag?.caught);
   // Full, or as good as: the keyboard can leave a half sheet no less.
@@ -125,7 +136,7 @@ export function createSheet({
     travel = 0;
     root.classList?.remove('modify-sheet-travelling', 'modify-sheet-moving', 'modify-sheet-covers');
     restingTop = tops()[stop];
-    draw(restingTop);
+    drawAtStop();
     set('--sheet-offset', '0px');
     set('--sheet-shift', '0px');
     layOut(restingTop);
@@ -146,7 +157,7 @@ export function createSheet({
     const ms = toward > 0 ? clamp((EASE_START * Math.abs(to - from)) / toward, TRAVEL_LEAST_MS, TRAVEL_MS) : TRAVEL_MS;
     set('--sheet-ms', `${Math.round(ms)}ms`);
     root.classList?.add('modify-sheet-travelling');
-    draw(to);
+    drawAtStop();
     travel = setTimeout(rest, ms + 30);
   }
 
@@ -195,7 +206,11 @@ export function createSheet({
     drag.top0 = edge();
     drag.moving = true;
     capture();
-    if (stop === 'closed') onOpen();
+    if (stop === 'closed') {
+      pulledOpen = true;
+      onOpen();
+      pulledOpen = false;
+    }
     loosen(drag.top0);
   }
 
@@ -211,18 +226,25 @@ export function createSheet({
     draw(clamp(drag.top0 + event.clientY - drag.y0, full, closed));
   }
 
+  // Lets go of the sheet, and says where it was.
+  function dropDrag() {
+    const from = edge();
+    if (!drag) return from;
+    root.classList?.remove('modify-sheet-held');
+    dragsClick = drag.moving;
+    try { drag.by?.releasePointerCapture?.(drag.id); } catch { /* never captured */ }
+    drag = null;
+    return from;
+  }
+
   function endDrag(event, { cancelled = false } = {}) {
     if (!drag || (!cancelled && event.pointerId !== drag.id)) return;
     const ended = drag;
-    root.classList?.remove('modify-sheet-held');
-    const from = edge();
-    drag = null;
+    const from = dropDrag();
     if (!ended.moving) {                         // a tap: the click decides
       if (ended.caught) travelTo(stop, { from }); // from where it was going
       return;
     }
-    dragsClick = true;
-    try { ended.by?.releasePointerCapture?.(ended.id); } catch { /* never captured */ }
     const velocity = cancelled ? 0 : pointerVelocity(ended.samples, event.timeStamp).y;
     const next = cancelled ? ended.from : landing(from, velocity);
     if (next === 'closed') {
@@ -252,42 +274,51 @@ export function createSheet({
 
   for (const grip of [handle, header]) {
     listen(grip, 'pointerdown', startDrag);
-    listen(grip, 'pointermove', moveDrag);
-    listen(grip, 'pointerup', endDrag);
-    for (const type of ['pointercancel', 'lostpointercapture']) {
-      listen(grip, type, (event) => { if (event.pointerId === drag?.id) endDrag(event, { cancelled: true }); });
-    }
-    // A drag that ends on a control has not pressed it.
+    // A drag that ends on a control has not pressed it. A key's click is its own.
     listen(grip, 'click', (event) => {
-      if (!dragsClick) return;
+      if (!dragsClick || event.detail === 0) return;
       dragsClick = false;
       event.preventDefault?.();
       event.stopImmediatePropagation?.();
     }, true);
   }
+  // A press on the header can leave it before it is a drag, so the window follows it.
+  listen(window, 'pointermove', moveDrag);
+  listen(window, 'pointerup', endDrag);
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    listen(window, type, (event) => { if (event.pointerId === drag?.id) endDrag(event, { cancelled: true }); });
+  }
   listen(handle, 'click', tap);
+  // Around its controls the header is the handle too, which has little room there.
+  listen(header, 'click', (event) => { if (inUse() && !event.target?.closest?.('button')) tap(); });
   listen(handle, 'keydown', (event) => {
     dragsClick = false;
     const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
     if (!step) return;
     event.preventDefault?.();
-    const order = ['closed', 'half', 'full'];
-    const next = order[clamp(order.indexOf(stop) + step, 0, 2)];
-    if (next === stop) return;
-    if (next === 'closed') onClose();
-    else if (stop === 'closed') onOpen();
-    else choose(next);
+    const { half, full } = tops();
+    const sizes = half === full ? ['closed', 'full'] : ['closed', 'half', 'full'];
+    const at = sizes.includes(stop) ? sizes.indexOf(stop) : sizes.indexOf('full');
+    const next = sizes[at + step];
+    if (!next) return;
+    if (next === 'closed') { onClose(); return; }
+    preferred = next;
+    if (stop === 'closed') onOpen();
+    else travelTo(next);
   });
 
   return {
     // The conversation is open, or not. `size` asks for one; else the last used.
+    // Whoever says so takes the sheet from a finger that has it, unless the
+    // finger is what opened it.
     show(open, size = preferred) {
+      if (!inUse()) dropDrag();
       if (open === (stop !== 'closed')) return;
-      if (drag?.moving) { stop = open ? preferred : 'closed'; return; } // the finger has it
-      travelTo(open ? size : 'closed');
+      if (pulledOpen) stop = preferred;
+      else travelTo(open ? size : 'closed', { from: dropDrag() });
     },
     // Gives what is in it all the room there is.
-    raise() { if (stop === 'half' && !drag?.moving) travelTo('full'); },
+    raise() { if (stop !== 'closed') travelTo('full', { from: dropDrag() }); },
     // The window, the bar or the keyboard changed.
     layout({ keyboardInset = keyboard } = {}) {
       keyboard = keyboardInset;
