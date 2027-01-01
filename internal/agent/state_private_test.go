@@ -57,8 +57,8 @@ func TestAPromptRefusedForItsPrivacyChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 	grant.SetPrompt("the running turn's prompt")
 	input := &questionStdin{}
-	workDir := t.TempDir()
-	s := &Session{grant: grant, stdin: input, workDir: workDir, mgr: &Manager{},
+	process := newScratchProcess(t)
+	s := &Session{grant: grant, stdin: input, process: process, mgr: &Manager{},
 		subs: map[*eventSubscriber]struct{}{}, pending: map[string]chan rpcResponse{}, streaming: true}
 
 	err = s.PromptHeldTo(context.Background(), false, func() (bool, error) { return true, nil },
@@ -66,7 +66,7 @@ func TestAPromptRefusedForItsPrivacyChangesNothing(t *testing.T) {
 	require.ErrorIs(t, err, ErrPrivacyChanged)
 	assert.Empty(t, input.Bytes(), "nothing reached the agent")
 	assert.Equal(t, "the running turn's prompt", grant.Prompt())
-	entries, err := os.ReadDir(workDir)
+	entries, err := os.ReadDir(process.Dir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "no selection or time zone was written")
 

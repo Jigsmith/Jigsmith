@@ -1,6 +1,7 @@
 services:
   app:
     build: .
+    networks: [default, agents]
     ports:
       - "8080:8080"
       - "8081:8081"
@@ -36,6 +37,12 @@ services:
       - AGENT_SPEND_CAP_SESSION_CENTS=${AGENT_SPEND_CAP_SESSION_CENTS:-}
       - AGENT_SPEND_CAP_INSTANCE_CENTS=${AGENT_SPEND_CAP_INSTANCE_CENTS:-}
       - AGENT_SPEND_CAP_TURN_SECONDS=${AGENT_SPEND_CAP_TURN_SECONDS:-}
+      # Run agent sessions on the workers below instead of in this container
+      # (docs/deployment.md §4.4). Empty runs them here.
+      - AGENT_WORKER_URL=${AGENT_WORKER_URL:-}
+      - AGENT_WORKER_TOKEN=${AGENT_WORKER_TOKEN:-}
+      - AGENT_API_URL=${AGENT_API_URL:-}
+      - AGENT_MAX_SESSIONS=${AGENT_MAX_SESSIONS:-}
       # Usage-policy guardrail, all three or none (§4.2):
       - GUARDRAIL_PROVIDER=${GUARDRAIL_PROVIDER:-}
       - GUARDRAIL_MODEL=${GUARDRAIL_MODEL:-}
@@ -88,6 +95,19 @@ services:
     depends_on:
       - app
 
+  # Agent sessions, on as many containers as --scale agent-worker=N asks for.
+  # Publishes no port, and shares a network with the app alone.
+  agent-worker:
+    build:
+      context: .
+      target: agent-worker
+    profiles: ["workers"]
+    networks: [agents]
+    environment:
+      - AGENT_WORKER_TOKEN=${AGENT_WORKER_TOKEN:-}
+      - AGENT_WORKER_SESSIONS=${AGENT_WORKER_SESSIONS:-}
+    stop_grace_period: 5m
+
   litestream:
     image: litestream/litestream
     profiles: ["replication"]
@@ -122,6 +142,9 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
     command: server /data --console-address ":9001"
+
+networks:
+  agents: {}
 
 volumes:
   data: {}

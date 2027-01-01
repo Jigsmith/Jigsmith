@@ -168,6 +168,14 @@
     "message": "Wait for the current change to finish.",
     "description": "The person must wait before starting another change in this conversation."
   },
+  "server.agent.connectionLost": {
+    "message": "The agent lost its connection. Start again, or continue from History if this conversation is there.",
+    "description": "A request to the agent failed because the machine running it is gone. History lists the person's earlier conversations. This one may be missing if nothing had finished yet, or if the request was a single job such as making a glance."
+  },
+  "server.agent.messageTooLarge": {
+    "message": "This message is too large to send. Select fewer elements or attach less, then try again.",
+    "description": "The agent refused a message before reading it because of its size. Messages can carry images and page elements the person selected in the preview."
+  },
   "server.api.actionmenu.actionsFor": {
     "message": "Actions for {title}",
     "description": "Accessible label of the '…' actions menu button on a gallery card. {title} is the tool's title."
@@ -426,6 +434,10 @@
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."
+  },
+  "server.api.agentquestions.answerTooLarge": {
+    "message": "Your answer is too large to send. Shorten it or attach less, then try again.",
+    "description": "Error in the agent conversation when the person's answer to the agent's questions, with any images, is over the size limit."
   },
   "server.api.agentquestions.couldNotSendResponsePleaseTry": {
     "message": "Couldn’t send your response. Try again.",

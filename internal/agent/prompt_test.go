@@ -268,8 +268,8 @@ func TestSelectionNoticeIsFixedText(t *testing.T) {
 // there is none — so get_selection cannot hand back an earlier prompt's
 // elements.
 func TestWriteSelectionReplacesAndClears(t *testing.T) {
-	s := &Session{workDir: t.TempDir()}
-	path := filepath.Join(s.workDir, selectionFile)
+	s := &Session{process: newScratchProcess(t)}
+	path := filepath.Join(scratchDir(s), selectionFile)
 
 	require.NoError(t, s.writeSelection([]string{"<b>one</b>", "<i>two</i>"}))
 	b, err := os.ReadFile(path)
@@ -286,7 +286,7 @@ func TestWriteSelectionReplacesAndClears(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "no selection this prompt, no file")
 	assert.NoError(t, s.writeSelection(nil), "clearing what is not there is not an error")
 
-	entries, err := os.ReadDir(s.workDir)
+	entries, err := os.ReadDir(scratchDir(s))
 	require.NoError(t, err)
 	assert.Empty(t, entries, "no temporary file is left behind")
 }
@@ -356,8 +356,8 @@ func TestSystemPromptDescribesOnlyOfferedInferenceKinds(t *testing.T) {
 // next zone, kept by a prompt that sends none, and refused when it is not
 // shaped like an IANA name, since get_current_time repeats it to the model.
 func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
-	s := &Session{workDir: t.TempDir()}
-	path := filepath.Join(s.workDir, timeZoneFile)
+	s := &Session{process: newScratchProcess(t)}
+	path := filepath.Join(scratchDir(s), timeZoneFile)
 
 	require.NoError(t, s.writeTimeZone(""))
 	_, err := os.Stat(path)
@@ -381,7 +381,7 @@ func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
 	for _, good := range []string{"UTC", "Etc/GMT+5", "Europe/Oslo", "America/Port-au-Prince"} {
 		assert.True(t, ValidTimeZone(good), good)
 	}
-	entries, err := os.ReadDir(s.workDir)
+	entries, err := os.ReadDir(scratchDir(s))
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 }

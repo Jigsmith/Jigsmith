@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentrun"
 	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
@@ -227,6 +228,18 @@ func writeAgentCreateError(w http.ResponseWriter, r *http.Request, op string, er
 		return
 	}
 	serverError(w, r, op, err)
+}
+
+// writeAgentGatewayError reports a message Pi did not take.
+func writeAgentGatewayError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, agentrun.ErrLost):
+		writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.agent.connectionLost"))
+	case errors.Is(err, agentrun.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, messages.Text(requestLocale(r), "server.agent.messageTooLarge"))
+	default:
+		writeError(w, http.StatusBadGateway, err.Error())
+	}
 }
 
 func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
@@ -570,7 +583,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusTooManyRequests, refusal.Message())
 			return
 		}
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeAgentGatewayError(w, r, err)
 		return
 	}
 	if original != nil {
@@ -661,7 +674,7 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Abort(r.Context()); err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeAgentGatewayError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

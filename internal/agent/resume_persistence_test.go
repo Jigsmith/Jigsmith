@@ -21,10 +21,10 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			m := newLimitedManager(t)
 			s := resumableConversation(t, m, "conversation")
 			final := "{\"turn\":1}\n{\"turn\":2}\n"
-			require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
+			require.NoError(t, os.WriteFile(historyPath(s), []byte(final), 0o600))
 			release := make(chan struct{})
 			s.persisting.Add(1)
-			go func() { defer s.persisting.Done(); <-release; s.persistTranscript("artifact", 0, 0) }()
+			go func() { defer s.persisting.Done(); <-release; persistNow(s, "artifact") }()
 			released := false
 			defer func() {
 				if !released {
@@ -44,7 +44,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 				m.ReapIdleBefore(time.Now().Add(time.Second))
 			case "natural exit":
 				// Exit the disposable subprocess without calling a manager close path.
-				require.NoError(t, s.cmd.Process.Kill())
+				s.process.Kill()
 			}
 			select {
 			case <-s.Done():
@@ -61,10 +61,10 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 			waitForConversationRelease(t, m, s.ID)
 			resumed, err := m.Create(context.Background(), resumeOptions(s.ID))
 			require.NoError(t, err)
-			b, err := os.ReadFile(resumed.sessionFile)
+			b, err := os.ReadFile(historyPath(resumed))
 			require.NoError(t, err)
 			assert.Equal(t, final, string(b), "the final settled turn survives continuation")
-			resumed.persistTranscript("artifact", 0, 0)
+			persistNow(resumed, "artifact")
 			kept, err := m.st.GetTranscript(context.Background(), 7, "artifact", s.ID)
 			require.NoError(t, err)
 			assert.Equal(t, final, kept.SessionFile)
@@ -80,15 +80,15 @@ func TestResumeLoadsHistoryAfterReservingConversation(t *testing.T) {
 	earlier, err := m.st.GetTranscript(context.Background(), 7, "artifact", s.ID)
 	require.NoError(t, err)
 	final := earlier.SessionFile + "{\"turn\":2}\n"
-	require.NoError(t, os.WriteFile(s.sessionFile, []byte(final), 0o600))
+	require.NoError(t, os.WriteFile(historyPath(s), []byte(final), 0o600))
 	s.persisting.Add(1)
-	go func() { defer s.persisting.Done(); s.persistTranscript("artifact", 0, 0) }()
+	go func() { defer s.persisting.Done(); persistNow(s, "artifact") }()
 	m.Close(7, s.ID)
 	waitForConversationRelease(t, m, s.ID)
 
 	resumed, err := m.Create(context.Background(), resumeOptions(earlier.SessionID))
 	require.NoError(t, err)
-	b, err := os.ReadFile(resumed.sessionFile)
+	b, err := os.ReadFile(historyPath(resumed))
 	require.NoError(t, err)
 	assert.Equal(t, final, string(b), "a caller's earlier read must never seed the process")
 }
@@ -150,7 +150,7 @@ func TestImmediateProcessExitReleasesConversation(t *testing.T) {
 				}
 				waitForConversationRelease(t, m, s.ID)
 				require.Eventually(t, func() bool {
-					_, err := os.Stat(s.workDir)
+					_, err := os.Stat(scratchDir(s))
 					return os.IsNotExist(err)
 				}, 3*time.Second, time.Millisecond)
 				assert.Nil(t, m.Get(7, s.ID))

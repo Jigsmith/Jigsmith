@@ -1259,7 +1259,7 @@ saves is the date the tool shows.
   Invalid prompts return 400 with an explanation. The service-wide request
   body limit still applies independently.
 - An owner holds at most **10 agent processes**, and the instance at most
-  **32**, including processes starting or stopping. Capacity is reserved
+  **32** (`AGENT_MAX_SESSIONS`), including processes starting or stopping. Capacity is reserved
   atomically before startup and returned after the process is reaped; failed
   startup also returns its reservation. At capacity the caller's oldest idle
   process is evicted and reaped before its slot is reused. Busy processes and
@@ -1348,8 +1348,9 @@ session from a stored conversation instead of a blank one.
 
 - The manager writes the stored session file into the new session's scratch
   directory and spawns Pi with the same `--session` flag, so Pi has the
-  conversation exactly as it was at its last settled turn (a turn that was still
-  running when the last session ended never finished, and is not continued).
+  conversation exactly as it was at its last saved turn. A turn is saved just
+  after it settles. One still running when the last session ended never
+  finished, and is not continued.
 - The session **keeps the conversation's identity**: same id, so the same
   `agent_transcripts` row keeps growing and the versions it writes carry the same
   `session_id`; the title is kept rather than rederived.
@@ -1602,6 +1603,8 @@ so the whole pipeline is testable without real provider credentials.
 hand; Go tests mount `mockllm.Handler()` on an httptest server and spawn a
 real pi sidecar against it (`internal/api/agent_pipeline_test.go` and
 `agent_platform_pipeline_test.go`; see [which Pi they use](#pi-runtime-compatibility)).
+Set `JIGSMITH_TEST_AGENT_WORKER=1` to run the same tests through an
+[agent worker](deployment.md#44-agent-workers) connection.
 `jigsmith-mock` is a valid `AGENT_PROVIDER`, so platform mode is exercised end
 to end with no real credential. The jigsmith extension registers the provider only
 when `MOCK_LLM_URL` is set.

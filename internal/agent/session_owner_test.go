@@ -2,7 +2,6 @@ package agent
 
 import (
 	"os"
-	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,7 +47,7 @@ func TestManagerCloseIgnoresAnotherOwnersSession(t *testing.T) {
 	defer w.Close()
 
 	m := &Manager{cfg: Config{Credentials: agentscope.NewRegistry()}}
-	m.sessions = map[string]*Session{"s1": {ID: "s1", OwnerID: 1, mgr: m, cmd: &exec.Cmd{}, stdin: w}}
+	m.sessions = map[string]*Session{"s1": {ID: "s1", OwnerID: 1, mgr: m, stdin: w}}
 
 	m.Close(2, "s1")
 	assert.NotNil(t, m.Get(1, "s1"), "owner 2 closed owner 1's session")

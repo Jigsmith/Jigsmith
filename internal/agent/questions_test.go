@@ -139,7 +139,7 @@ func TestQuestionLimitsCountUnicodeCharacters(t *testing.T) {
 
 func TestQuestionReplyPreservesAttachmentsAndSelectionFile(t *testing.T) {
 	s, input := newQuestionSession(t)
-	s.workDir = t.TempDir()
+	s.process = newScratchProcess(t)
 	reply := QuestionResponse{Message: "Make this larger", Images: []ImageContent{{Type: "image", Data: "base64", MimeType: "image/png"}}, Snippets: []string{"<button>Selected</button>"}}
 	require.NoError(t, s.AnswerQuestions("request-1", reply))
 	var wire struct{ Value string }
@@ -147,7 +147,7 @@ func TestQuestionReplyPreservesAttachmentsAndSelectionFile(t *testing.T) {
 	var delivered QuestionResponse
 	require.NoError(t, json.Unmarshal([]byte(wire.Value), &delivered))
 	assert.Equal(t, reply, delivered)
-	selection, err := os.ReadFile(filepath.Join(s.workDir, selectionFile))
+	selection, err := os.ReadFile(filepath.Join(scratchDir(s), selectionFile))
 	require.NoError(t, err)
 	assert.JSONEq(t, `["<button>Selected</button>"]`, string(selection))
 }
@@ -307,7 +307,7 @@ func TestIdleQuestionRestart(t *testing.T) {
 			require.NotEqual(t, s.StreamID, resumed.StreamID)
 			require.Equal(t, true, *resumed.grant.StateChoice())
 			if history {
-				file, err := os.ReadFile(resumed.sessionFile)
+				file, err := os.ReadFile(historyPath(resumed))
 				require.NoError(t, err)
 				require.Equal(t, "{\"turn\":1}\n", string(file))
 			}

@@ -69,6 +69,10 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
 | `JIGSMITH_SECRET` | auto without connectors | Stable server secret for agent keys, connector keys, OAuth client IDs and Home Screen references. With connectors enabled, supply at least 16 random bytes or use the file setting below. |
 | `JIGSMITH_SECRET_FILE` | unset | Alternative to `JIGSMITH_SECRET`. Path to a separate, existing 32-byte binary key file outside `DATA_DIR`. |
+| `AGENT_WORKER_URL` | *(unset)* | Runs agent sessions on [separate workers](#44-agent-workers) at this address, for example `http://agent-worker:8092`. Unset runs them on this machine |
+| `AGENT_WORKER_TOKEN` | *(unset)* | The secret shared with the workers. Required with `AGENT_WORKER_URL`, and refused without it |
+| `AGENT_API_URL` | `APP_ORIGIN` | Where the agent's tools reach this server. Set it when workers have a private route |
+| `AGENT_MAX_SESSIONS` | `32` | Most agent sessions open at once across all accounts. See [sizing](#sizing) |
 | `AGENT_API_KEY` | *(unset)* | The instance's **own** provider key for the AI agent. Unset = bring-your-own-key, the default and what every existing instance does. Set = platform mode; read [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) before you set it |
 | `AGENT_PROVIDER` | *(unset)* | Which provider `AGENT_API_KEY` belongs to — `anthropic`, `openai`, `google`, `openrouter`, `opencode-go`. **Required** when the key is set; missing or unrecognized is a startup failure, not a surprise at the first session |
 | `AGENT_MODEL` | *(unset)* | Model for platform-mode sessions. Optional — empty lets Pi select its authenticated default using the configured credential. Your choice, and never shown to users |
@@ -821,6 +825,106 @@ with `503`. The pages still offer the agent, so users meet a disabled banner
 and refused requests. Treat that log line as a broken install and fix the
 image or `PI_BIN`. Running without the agent is not a supported configuration.
 
+### 4.4 Agent workers
+
+Each open agent chat is one Pi process. By default they run beside the server
+and share its memory. To hold more chats than one machine can, run them on
+workers: the same image, started as a worker (`--target agent-worker`). The server still owns
+logins, saved conversations, budgets and every artifact write. A worker stores
+nothing and has no access to the database, artifact files or `JIGSMITH_SECRET`.
+
+Workers scale the agent only. The app and its SQLite database stay on
+[one machine](#one-machine-and-only-one). AI calls made *by artifacts*
+([inference](inference.md)) still run there and still need Pi in that image.
+
+#### Sizing
+
+Measured with Pi Bolt 1.6.0 on arm64: an idle session uses 84 MB, of which
+about 43 MB is not shared with other sessions on the machine. It starts in
+0.75 seconds. A working session holds the artifact and its conversation too, so
+plan for about 85 MB each: 12 on a 1 GB worker, which is the default.
+Resuming a chat or finishing a turn also moves its whole conversation through
+memory, copied more than once. Most are small, but one can reach 64 MB. A worker
+sends back two at a time; resumes have no such limit, so leave room if your
+chats run long.
+
+By the same figures, the default limit of 32 sessions needs about 1.4 GB beside
+the server. On a smaller machine without workers, lower `AGENT_MAX_SESSIONS`.
+With workers, set it to the number of workers times their sessions.
+
+| Worker variable | Default | Meaning |
+|---|---|---|
+| `AGENT_WORKER_TOKEN` | *(required)* | The secret shared with the server |
+| `AGENT_WORKER_SESSIONS` | `12` | Sessions this worker accepts before refusing |
+| `AGENT_WORKER_ADDR` | `:8092` | Listen address |
+| `PI_BIN` | `pi` | Path to Pi |
+
+#### Docker Compose
+
+Put these in `.env`, then start as many workers as you need:
+
+```bash
+AGENT_WORKER_URL=http://agent-worker:8092
+AGENT_WORKER_TOKEN=<output of: openssl rand -hex 32>
+AGENT_API_URL=http://app:8080
+AGENT_MAX_SESSIONS=36
+```
+
+```bash
+docker compose --profile workers up -d --scale agent-worker=3
+```
+
+The name `agent-worker` resolves to every worker. The server tries them in
+random order until one has room.
+
+#### Fly.io
+
+Workers are a second Fly app with no volume and no public address.
+`fly.agent-worker.toml` starts them when chats need them and stops them after.
+The private address below (Flycast) spreads sessions over the machines. This
+configuration has not yet been exercised on Fly, so try it on a staging app.
+
+```bash
+WORKERS=my-jigsmith-workers
+fly apps create "$WORKERS"
+fly ips allocate-v6 --private -a "$WORKERS"
+TOKEN=$(openssl rand -hex 32)
+fly secrets set --stage AGENT_WORKER_TOKEN="$TOKEN" -a "$WORKERS"
+fly deploy -c fly.agent-worker.toml -a "$WORKERS" --no-public-ips
+fly scale count 3 -a "$WORKERS"
+
+fly secrets set -a "$APP" \
+  AGENT_WORKER_URL="http://$WORKERS.flycast:8092" \
+  AGENT_WORKER_TOKEN="$TOKEN" AGENT_MAX_SESSIONS=36
+```
+
+#### Keep the connection private
+
+The connection carries provider keys, conversations and session credentials,
+and whoever holds the token can run code on a worker. Use a private network,
+as both setups above do, or put TLS in front of the workers and use an
+`https://` address. Never publish a worker's port.
+
+#### Deploys, failures and rollback
+
+- **Stopping a worker** (SIGTERM) refuses new sessions, lets running turns
+  finish for up to 280 seconds, and closes idle chats. A closed chat continues
+  from History on another worker. Allow at least 300 seconds before a forced
+  stop; both configurations do.
+- **Losing a worker, the server or the connection** ends the affected chats,
+  as restarting the server always has. Artifact saves are kept, and the
+  conversation continues from its last saved turn. Saving starts as a turn
+  finishes and is usually done at once, but a turn that finished just before the
+  loss can be missing. An unfinished turn is never replayed. A connection that
+  goes silent counts as lost after 45 seconds.
+  A worker that crashes leaves its running chats' files on its disk until it
+  starts again and deletes them, or its container is removed.
+- **Updating** works in either order. The server sends its own agent extensions
+  with each session, so only Pi's version comes from the worker's image. Update
+  both apps when that version changes.
+- **Rolling back** means unsetting `AGENT_WORKER_URL` and `AGENT_WORKER_TOKEN`.
+  Sessions then run on the server again, so lower `AGENT_MAX_SESSIONS` too.
+
 ## 5. Reverse proxy / TLS
 
 Bring your own (Caddy, nginx, Traefik, a cloud LB). Jigsmith speaks plain HTTP;
@@ -968,7 +1072,8 @@ SQLite in WAL mode is a single writer against a local volume, and a Fly volume
 attaches to one machine. A second machine would get its own volume and its own
 database, so you would have two galleries that never converge, and each would
 serve half your requests. Keep `fly scale count 1` and do not add a second
-volume.
+volume. When agent chats are what fills the machine, move them to
+[agent workers](#44-agent-workers).
 
 `fly.toml` keeps the machine running while idle (`auto_stop_machines = "off"`).
 This avoids cold starts for shared links and keeps in-memory agent sessions

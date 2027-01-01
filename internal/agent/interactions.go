@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/momja/Jigsmith/internal/agentrun"
 )
 
 // Interaction is a server-owned live waiter. Kind adapters own its domain data
@@ -415,7 +418,13 @@ func (s *Session) writePi(ctx context.Context, line []byte, admit func() error) 
 	if err != nil || n != len(line) {
 		if n != 0 {
 			s.kill()
+			if errors.Is(err, agentrun.ErrLost) {
+				return fmt.Errorf("%w: %w", ErrInteractionClosed, err)
+			}
 			return ErrInteractionClosed
+		}
+		if errors.Is(err, agentrun.ErrTooLarge) {
+			return err
 		}
 		return errInteractionDeliveryFailed
 	}

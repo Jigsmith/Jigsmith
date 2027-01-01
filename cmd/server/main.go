@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 
 	"strconv"
@@ -243,13 +242,23 @@ func main() {
 	if inferenceWorker != nil {
 		defer inferenceWorker.Close()
 	}
-	if path, err := exec.LookPath(piBin); err != nil {
+	agentRunner, err := agentRunnerFromEnv(piBin, dataDir+"/agent")
+	if err != nil {
+		fatal("configure agent workers", err)
+	}
+	if agentRunner == nil {
 		slog.Warn("pi binary not found; agent support disabled", slog.String("pi_bin", piBin))
 	} else {
+		maxSessions, err := positiveIntFromEnv("AGENT_MAX_SESSIONS", agent.DefaultMaxSessions)
+		if err != nil {
+			fatal("configure the agent session limit", err)
+		}
 		agentMgr, err = agent.New(agent.Config{
-			PiBin:         path,
-			WorkRoot:      dataDir + "/agent",
-			APIBaseURL:    appOrigin,
+			Runner:      agentRunner,
+			MaxSessions: maxSessions,
+			// Where Pi's tools call back. Workers may need another route here
+			// than people do.
+			APIBaseURL:    getenv("AGENT_API_URL", appOrigin),
 			Credentials:   agentCreds,
 			MockLLMURL:    mockLLMURL,
 			ThinkingLevel: thinkingLevel,
@@ -269,7 +278,7 @@ func main() {
 		if err != nil {
 			fatal("init agent manager", err)
 		}
-		slog.Info("agent support enabled", slog.String("pi_bin", path), slog.Bool("mock_llm", mockLLMURL != ""),
+		slog.Info("agent support enabled", slog.Bool("remote_workers", os.Getenv("AGENT_WORKER_URL") != ""), slog.Int("max_sessions", maxSessions), slog.Bool("mock_llm", mockLLMURL != ""),
 			slog.Bool("guardrail", guardrail != nil))
 	}
 

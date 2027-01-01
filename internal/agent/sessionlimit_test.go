@@ -163,7 +163,7 @@ func TestBusyOwnerRefusalsNeverSpawn(t *testing.T) {
 func TestInstanceLimitIncludesPendingStartsAndReturnsExitedSlots(t *testing.T) {
 	m := newLimitedManager(t)
 	var releases []func()
-	for i := 0; i < MaxInstanceSessions-1; i++ {
+	for i := 0; i < DefaultMaxSessions-1; i++ {
 		release, err := m.reserveProcess(context.Background(), int64(i+100))
 		require.NoError(t, err)
 		releases = append(releases, release)
@@ -189,7 +189,7 @@ func TestInstanceLimitIncludesPendingStartsAndReturnsExitedSlots(t *testing.T) {
 	require.NotNil(t, replacement)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	assert.Equal(t, MaxInstanceSessions, m.processCount)
+	assert.Equal(t, DefaultMaxSessions, m.processCount)
 }
 
 func TestFailedStartupReturnsReservation(t *testing.T) {
@@ -227,7 +227,7 @@ func TestConcurrentInstanceReservationsNeverExceedCeiling(t *testing.T) {
 	close(start)
 	workers.Wait()
 	close(releases)
-	assert.Equal(t, MaxInstanceSessions, len(releases))
+	assert.Equal(t, DefaultMaxSessions, len(releases))
 	for release := range releases {
 		release()
 	}

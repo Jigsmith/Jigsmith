@@ -110,7 +110,8 @@ Only the single-user setup without login embeds the static token.
 ## 11. Agent runtime
 
 [Pi](agent.md#how-pi-fits-the-architecture) runs as a native RPC subprocess
-per session with runtime-loaded TypeScript extensions. Update its version
+per session with runtime-loaded TypeScript extensions, on the server or on
+[agent workers](deployment.md#44-agent-workers). Update its version
 and archive checksums together in the [Dockerfile](../Dockerfile) after
 running the real-Pi compatibility suites.
 
