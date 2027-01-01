@@ -155,11 +155,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     clearDismiss();
     if (!notice) return;
     notice.hidden = false;
-    if (notice.dataset) notice.dataset.tone = view.tone;
     if (statusText) statusText.textContent = view.text;
     showWhen(viewChangesButton, view.seeChanges === true);
     showWhen(undoButton, view.undo === true);
     const needsUpdate = view.loadUpdate === true || frameStale;
+    if (notice.dataset) {
+      notice.dataset.tone = view.tone;
+      // Announced but not drawn (modify-shell.css): the bar's brush shows it.
+      notice.dataset.quiet = String(view.quiet === true && !needsUpdate);
+    }
     showWhen(loadUpdateButton, needsUpdate);
     if (loadUpdateButton && needsUpdate) {
       loadUpdateButton.textContent = updateLabel();
@@ -179,6 +183,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     presentNotice({
       text: label ? WORKING + ' ' + label : WORKING,
       tone: 'working',
+      quiet: !label,
       dismiss: false
     });
   }

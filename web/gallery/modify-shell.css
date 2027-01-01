@@ -122,14 +122,14 @@
 /* --- private mode (Exh-uf6a) ----------------------------------------------
  * While the agent is kept from the saved data, everything Modify owns is
  * violet: the bar, the edge light (its canvas palette is in modify-shell.js),
- * the grabber and the conversation. The word and the note say it as well, so
+ * and the conversation. The word and the note say it as well, so
  * colour is never the only sign. modify-privacy.js writes data-private from what
  * the server reported, so the look claims nothing unconfirmed.
  *
  * The bar's controls are drawn from tokens, so giving it other tokens recolours
  * every one of them, in both colour schemes.
  */
-#modify-mode[data-private="true"][data-intent="modify"] :is(#pip, .modify-grabber) {
+#modify-mode[data-private="true"][data-intent="modify"] #pip {
   --color-panel: var(--color-private);
   --color-field: var(--color-private-raised);
   --color-hover-fill: var(--color-private-raised);
@@ -218,12 +218,9 @@
   --help-tip-points: var(--color-private-tint);
   --help-tip-points-ink: var(--color-private-tint-ink);
 }
-/* The conversation has a word on a wide window and nothing to say on a phone:
-   the grabber below is the thumb's way in, and the pill has to fit 320px. */
+/* The conversation has a word on a wide window; a phone's pill has to fit
+   320px, so there it is its glyph. */
 .modify-pill-label-wide {
-  display: none;
-}
-#modify-mode[data-intent="modify"] #modify-pill .modify-conversation-btn {
   display: none;
 }
 @media (min-width: 760px) {
@@ -274,10 +271,6 @@
 #modify-stage {
   transition: transform var(--modify-surface-motion) var(--modify-ease);
   will-change: transform;
-}
-#modify-mode.modify-pulling #modify-stage {
-  transition: none;
-  will-change: auto;
 }
 /* A thumbnail is a picture of the artifact: the handle laid over it is the way
    back, and nothing inside it can be tabbed to or clicked. */
@@ -334,75 +327,13 @@
   display: none;
 }
 
-/* --- the grabber ----------------------------------------------------------
- * Host chrome at the bottom left, aligned with the bar and clear of the home
- * indicator. touch-action:none is set here and nowhere else: the outer screen
- * edge keeps its system gestures, and no other part of the page listens for
- * touch moves.
- */
-.modify-grabber {
-  position: fixed;
-  left: max(16px, calc(env(safe-area-inset-left) + 8px));
-  bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom));
-  z-index: 31;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--color-hairline-strong);
-  border-radius: var(--radius-pill);
-  background: var(--color-panel);
-  color: var(--color-ink-soft);
-  box-shadow: var(--shadow-raised);
-  cursor: pointer;
-  touch-action: none;
-  transition: background-color 160ms ease, transform var(--modify-motion) var(--modify-ease);
-}
-.modify-grabber .ph {
-  font-size: 1rem;
-}
-/* A small caret over the conversation glyph says it pulls up. */
-.modify-grabber-open {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1;
-}
-.modify-grabber .modify-grabber-cue {
-  margin-bottom: -2px;
-  font-size: .625rem;
-  opacity: .7;
-}
-/* Modify shows it, and so does Use while the agent is working or waiting on
-   an answer: the conversation is then worth a pull from wherever you are. */
-#modify-mode[data-intent="modify"][data-surface="artifact"] .modify-grabber,
-#modify-mode[data-intent="use"][data-surface="artifact"]:not([data-run="idle"]) .modify-grabber {
-  display: flex;
-}
-/* Open, the conversation has its way back already (the floating picture), so
-   the grabber leaves and the reply row takes its room. */
-#modify-mode[data-surface="conversation"] .modify-grabber {
-  display: none;
-}
 /* The conversation owns the screen: the bar's pill would sit over the reply
    control, and the sheet already carries the mode's own way out. The band it
    reserved stays reserved (pip.js holds it while Modify owns the bar), so
    nothing behind the sheet moves. */
-#modify-mode[data-surface="conversation"] .pip {
-  display: none;
-}
-.modify-grabber:hover,
-.modify-grabber:focus-visible {
-  background: var(--color-hover-fill);
-}
-@media (max-width: 759px) {
-  /* The bar spans the window on a phone, so the grabber's corner is reserved
-     out of it: neither the artifact's bottom edge nor a bar action sits under
-     the handle. */
-  #modify-mode[data-intent="modify"] .pip {
-    left: calc(max(16px, env(safe-area-inset-left) + 8px) + 56px);
+@media (min-width: 760px) {
+  #modify-mode[data-surface="conversation"] .pip {
+    display: none;
   }
 }
 
@@ -423,14 +354,6 @@
 }
 #modify-mode[data-surface="conversation"] .modify-conversation {
   display: flex;
-}
-/* One measurement of the header and reply row, taken while a pull is deciding
-   where the picture lands: it has to lay out to be measured, and must not be
-   seen or touched. */
-#modify-mode.modify-measuring .modify-conversation {
-  display: flex;
-  visibility: hidden;
-  pointer-events: none;
 }
 
 /* No bar: the header is a layer over the top of the transcript, and only its
@@ -527,23 +450,26 @@
   color: var(--color-warning, var(--color-accent));
 }
 /* The agent's working indicator boils (Exh-s8yu): the shared filmstrip base
- * and keyframes live in components.css. It boils in the conversation's status
- * and in the notice that says the same thing in Use. Not boiling (idle, waiting
+ * and keyframes live in components.css. It boils in the conversation's status,
+ * in the message field, on the bar's Modify button in Use, and in a notice that
+ * has more to say. Not boiling (idle, waiting
  * on an answer, or an outcome in the notice), each place shows the ordinary
  * Phosphor glyph (.boil-rest) instead: the hand-drawn brush means "working", and
  * only then. The notice sits outside #modify-mode, hence body:has. */
-body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil {
+body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, .modify-working, .pip-modify, #modify-notice) .boil {
   display: inline-block;
 }
-body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil-rest {
+body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, .modify-working, .pip-modify, #modify-notice) .boil-rest {
   display: none;
 }
-body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, #modify-notice) .boil-strip {
+body:has(#modify-mode:is([data-run="sending"], [data-run="working"])) :is(.modify-conversation-sub, .modify-working, .pip-modify, #modify-notice) .boil-strip {
   animation: boil 375ms steps(3, end) infinite;
 }
 /* The conversation covers the page's notices, so its header shows the status
-   instead. Visually gone but still rendered, so it keeps announcing: the
-   notice is the page's one live region. */
+   instead; and a notice with only "Working" to say leaves that to the brush in
+   the bar, off the artifact. Visually gone but still rendered, so it keeps
+   announcing: the notice is the page's one live region. */
+#modify-notice[data-tone="working"][data-quiet="true"],
 body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   position: fixed;
   width: 1px;
@@ -789,11 +715,13 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
  * glow follows it; the handle (#modify-float) is laid exactly over it and is
  * the only thing there to press, because the picture itself is inert.
  */
-#modify-mode[data-surface="conversation"] #modify-stage {
-  z-index: 22;
-}
-#modify-mode[data-surface="conversation"] #modify-glow {
-  z-index: 21;
+@media (min-width: 760px) {
+  #modify-mode[data-surface="conversation"] #modify-stage {
+    z-index: 22;
+  }
+  #modify-mode[data-surface="conversation"] #modify-glow {
+    z-index: 21;
+  }
 }
 /* Stepping aside for the words is quick: it is getting out of the way, not a
    change of surface (the conversation's own 440ms is kept for that). */
@@ -806,7 +734,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   transition: none;
 }
 #modify-glow.modify-glow-tucked,
-#modify-mode.modify-pulling #modify-glow,
 #modify-mode.modify-float-dragging #modify-glow {
   opacity: 0;
 }
@@ -1084,10 +1011,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode[data-private="true"][data-intent="modify"] :is(#modify-send:not([disabled]), #modify-mic[aria-pressed="true"]):focus-visible {
   outline-color: var(--color-private);
 }
-/* The private grabber's ring is light, so it is drawn on the violet. */
-#modify-mode[data-private="true"][data-intent="modify"] .modify-grabber:focus-visible {
-  outline-offset: -5px;
-}
 /* Forced colors drops box-shadow, and the surface's ring is one: give the
    composer back a real outline there rather than leaving a keyboard user with
    no focus indicator. */
@@ -1117,7 +1040,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   #modify-stage,
   #modify-glow,
   .modify-float,
-  .modify-grabber,
   .modify-pill-btn {
     transition: none;
     animation: none;
@@ -1141,10 +1063,265 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   outline: none !important;
 }
 
-/* The pull-up handle is a phone's way into the conversation; a wide window
-   has the labelled Conversation button in the bar. */
-@media (min-width: 760px) {
-  #modify-mode .modify-grabber {
-    display: none !important;
+/* --- the sheet ------------------------------------------------------------
+ * A phone's conversation (modify-sheet.js): a sheet that rises over the artifact
+ * from the bar, sized by the handle on its edge. The script sets where it is:
+ *   --sheet-top     where the conversation is laid out from
+ *   --sheet-offset  how far below that its edge is drawn, while it is moving
+ *   --sheet-shift   how far the words are moved back, against that
+ *   --sheet-ground, --sheet-bar, --sheet-words   how far each has faded in
+ * The paper, the header and the handle follow the edge; the words and the reply
+ * are anchored to the foot of the window, and are only uncovered by it.
+ */
+.modify-transcript-window {
+  display: contents;
+}
+.modify-empty,
+.modify-grabber,
+.modify-conversation-ground,
+.modify-conversation-close .ph-caret-down {
+  display: none;
+}
+@media (max-width: 759px) {
+  #modify-mode {
+    --sheet-ms: 340ms;
+    --sheet-ease: cubic-bezier(.22, .68, 0, 1);
+    --sheet-radius: 22px;
   }
+  #modify-mode.modify-sheet-moving .modify-conversation {
+    display: flex;
+  }
+  .modify-conversation {
+    top: var(--sheet-top);
+    background: none;
+  }
+  .modify-conversation-ground {
+    position: absolute;
+    inset: 0;
+    display: block;
+    border-top: 1px solid var(--color-hairline-strong);
+    border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+    background: var(--color-panel);
+    box-shadow: 0 -6px 24px rgba(40, 30, 5, .14);
+    opacity: var(--sheet-ground);
+    transform: translateY(var(--sheet-offset));
+  }
+  .modify-conversation-head {
+    padding: 16px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+    background: linear-gradient(var(--color-panel) 90%, color-mix(in srgb, var(--color-panel) 0%, transparent));
+    /* Under its border, so the sheet's edge is one line. */
+    margin-top: 1px;
+    opacity: var(--sheet-ground);
+    transform: translateY(var(--sheet-offset));
+    pointer-events: auto;
+    touch-action: none;
+  }
+  /* The sheet says what it is, until a run has its status to say there. History
+     names itself, and its way back takes the room. */
+  #modify-mode:is([data-run="idle"], :not([data-run])):not([data-modify-reading-history]) #modify-conversation-heading {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    width: auto;
+    height: var(--modify-hit);
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    font-size: var(--text-body, 1rem);
+    font-weight: 600;
+    line-height: var(--modify-hit);
+    translate: -50% 0;
+    pointer-events: none;
+  }
+  .modify-conversation-head > * {
+    opacity: var(--sheet-words);
+  }
+  /* The window over the words moves with the edge and the words move back by as
+     much, so they stand still. Clipping them to the edge instead animates a
+     frame apart; the clip here only keeps them off the paper's border. */
+  .modify-transcript-window {
+    clip-path: inset(1px 0 0);
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+    transform: translateY(var(--sheet-offset));
+  }
+  .modify-transcript {
+    padding-top: calc(var(--modify-hit) + 32px);
+    scroll-padding-top: calc(var(--modify-hit) + 32px);
+    opacity: var(--sheet-words);
+    transform: translateY(var(--sheet-shift));
+  }
+  .modify-conversation-foot {
+    position: relative;
+    opacity: var(--sheet-words);
+  }
+  /* The bar stays laid out under the sheet, which closes down to its top. */
+  #modify-mode:is([data-surface="conversation"], .modify-sheet-moving) .pip {
+    opacity: var(--sheet-bar);
+  }
+  #modify-mode[data-surface="conversation"] .pip {
+    pointer-events: none;
+  }
+  #modify-mode[data-surface="conversation"]:not(.modify-sheet-moving) .pip {
+    visibility: hidden;
+  }
+  #modify-mode:is(.modify-sheet-held, .modify-sheet-moving) #modify-stage {
+    pointer-events: none;
+  }
+  /* Only while it travels by itself: a finger is followed exactly. Its paper is
+     solid for all of the way up, and until it is nearly down again. */
+  #modify-mode.modify-sheet-travelling {
+    --sheet-moves: transform var(--sheet-ms) var(--sheet-ease);
+  }
+  #modify-mode.modify-sheet-travelling :is(.modify-conversation-ground, .modify-conversation-head, .modify-transcript-window, .modify-grabber) {
+    transition: var(--sheet-moves);
+  }
+  /* One message field goes before the other comes. */
+  #modify-mode.modify-sheet-travelling {
+    --sheet-bar-fades: opacity 70ms ease;
+    --sheet-words-fade: opacity 110ms ease 70ms;
+  }
+  #modify-mode.modify-sheet-travelling[data-sheet="closed"] {
+    --sheet-bar-fades: opacity calc(.3 * var(--sheet-ms)) ease calc(.4 * var(--sheet-ms));
+    --sheet-words-fade: opacity calc(.25 * var(--sheet-ms)) ease calc(.15 * var(--sheet-ms));
+  }
+  #modify-mode.modify-sheet-travelling #pip {
+    transition: var(--sheet-bar-fades);
+  }
+  #modify-mode.modify-sheet-travelling .modify-transcript {
+    transition: var(--sheet-moves), var(--sheet-words-fade);
+  }
+  #modify-mode.modify-sheet-travelling :is(.modify-conversation-head > *, .modify-conversation-foot) {
+    transition: var(--sheet-words-fade);
+  }
+  #modify-mode.modify-sheet-travelling[data-sheet="closed"] :is(.modify-conversation-ground, .modify-conversation-head) {
+    transition: var(--sheet-moves), opacity calc(.3 * var(--sheet-ms)) ease calc(.65 * var(--sheet-ms));
+  }
+
+  /* The reply is the bar's field, a little lower. */
+  .modify-reply textarea {
+    padding-inline: 14px;
+    border-radius: 16px;
+  }
+  .modify-conversation-close .ph-x {
+    display: none;
+  }
+  .modify-conversation-close .ph-caret-down {
+    display: inline;
+  }
+
+  /* The handle: a short bar to see, and a target a thumb can find around it. */
+  .modify-grabber {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom) + var(--modify-keyboard-lift, 0px)
+      + var(--modify-bar-height, 54px) - 20px);
+    z-index: 31;
+    width: 152px;
+    height: 44px;
+    margin-left: -76px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: none;
+    cursor: ns-resize;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .modify-grabber::before {
+    content: '';
+    position: absolute;
+    top: 29px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    margin-left: -20px;
+    border-radius: 3px;
+    background: var(--color-ink-soft);
+    opacity: .5;
+    transition: opacity 160ms ease;
+  }
+  .modify-grabber:is(:hover, :active, :focus-visible)::before {
+    opacity: .9;
+  }
+  #modify-mode[data-private="true"][data-intent="modify"][data-surface="artifact"] .modify-grabber::before {
+    background: var(--color-on-private);
+  }
+  /* Modify shows it, and so does Use while the agent is working or waiting on
+     an answer: the conversation is then worth a pull from wherever you are. */
+  #modify-mode[data-intent="modify"] .modify-grabber,
+  #modify-mode[data-intent="use"]:not([data-run="idle"]) .modify-grabber,
+  #modify-mode:is([data-surface="conversation"], .modify-sheet-moving) .modify-grabber {
+    display: block;
+  }
+  #modify-mode:is([data-surface="conversation"], .modify-sheet-moving) .modify-grabber {
+    top: calc(var(--sheet-top) - 23px);
+    bottom: auto;
+    transform: translateY(var(--sheet-offset));
+  }
+  /* The bar in Use has no room in it for the handle, which stands just over it
+     on a ground of its own. */
+  #modify-mode[data-intent="use"][data-surface="artifact"]:not(.modify-sheet-moving) .modify-grabber {
+    bottom: calc(var(--pip-gap, 12px) + env(safe-area-inset-bottom) + var(--modify-bar-height, 54px) - 6px);
+  }
+  #modify-mode[data-intent="use"][data-surface="artifact"]:not(.modify-sheet-moving) .modify-grabber::before {
+    background: var(--color-ink-soft);
+    box-shadow: 0 0 0 4px var(--color-panel), 0 0 0 5px var(--color-hairline-strong);
+    opacity: 1;
+  }
+
+  /* Over a full sheet, the strip of the artifact still showing is the way back
+     to it, dimmed because it is behind. It goes on under the sheet, so the
+     corners are cut out of the same dimmed artifact. */
+  .modify-float {
+    right: 0;
+    z-index: 19;
+    height: calc(var(--sheet-top) + var(--sheet-radius));
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0;
+    background: rgba(0, 0, 0, .28);
+    cursor: pointer;
+    animation: modify-strip-dims 160ms ease;
+  }
+  .modify-float > * {
+    display: none;
+  }
+  #modify-mode:not(.modify-sheet-covers) .modify-float {
+    display: none;
+  }
+  /* All of the strip goes back, so the handle's target stays on the sheet. */
+  #modify-mode.modify-sheet-covers .modify-grabber {
+    translate: 0 23px;
+  }
+  #modify-mode.modify-sheet-covers .modify-grabber::before {
+    top: 6px;
+  }
+  /* Stop, and the way back from History, reach under the handle: it ends above
+     them. The header around it drags just the same. */
+  #modify-mode[data-surface="conversation"]:is(:not([data-run="idle"]), [data-modify-reading-history="true"]) .modify-grabber {
+    height: 38px;
+  }
+  #modify-mode.modify-sheet-covers:is(:not([data-run="idle"]), [data-modify-reading-history="true"]) .modify-grabber {
+    height: 16px;
+  }
+
+  .modify-empty {
+    display: none;
+    margin: auto;
+    color: var(--color-ink-mid);
+    font-size: var(--text-secondary);
+    text-align: center;
+  }
+  #messages:empty ~ .modify-empty {
+    display: block;
+  }
+}
+@keyframes modify-strip-dims {
+  from { opacity: 0; }
 }

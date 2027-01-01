@@ -1,9 +1,9 @@
 /* Drives Modify's shipped shell (Exh-64uv) through the states design §1 names:
- * intent, surface, run, the phone pull and the pen. The four feature modules are
- * fakes recording what they were handed, because this package owns the shell and
- * nothing inside them; the frame is a stub whose identity the tests assert, since
- * "the iframe is never moved, re-parented or reloaded" is the one promise every
- * transition has to keep.
+ * intent, surface, run, the phone's sheet, a wide window's picture and the pen.
+ * The four feature modules are fakes recording what they were handed, because this
+ * package owns the shell and nothing inside them; the frame is a stub whose
+ * identity the tests assert, since "the iframe is never moved, re-parented or
+ * reloaded" is the one promise every transition has to keep.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
 
 const SHELL_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modify-shell.js');
+// Wide enough for the floating picture, and too narrow to seat it beside the words.
+const WIDE = 800;
 const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modify-services.js');
 
 // The page's elements, built on demand. Only the ids and the four methods the
@@ -354,33 +356,39 @@ test('the pen is a toggle that starts off and arms capture only in Modify', asyn
   assert.equal(page.recorded.enabled.at(-1), false);
 });
 
-test('a tap on the grabber opens the conversation, and the picture returns to the artifact', async () => {
+test('a tap on the handle opens the sheet, and the strip above it returns to the artifact', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-grabber').fire('click');
   assert.equal(page.root.dataset.surface, 'conversation');
   assert.equal(page.byId('modify-grabber').getAttribute('aria-expanded'), 'true');
-  assert.equal(page.recorded.visible.at(-1), false, 'marks are not visible over the transcript');
+  assert.equal(page.recorded.visible.at(-1), true, 'the artifact is still there, and its marks with it');
 
   await page.byId('modify-float').fire('click');
   assert.equal(page.root.dataset.surface, 'artifact');
   assert.equal(page.byId('modify-grabber').getAttribute('aria-expanded'), 'false');
-  assert.equal(page.active(), page.byId('modify-grabber'), 'focus comes back to the handle');
+  assert.equal(page.active(), page.byId('modify-conversation-open'), 'focus comes back to what opens it');
 });
 
-test("the conversation's X leaves Modify altogether, like Done", async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-grabber').fire('click');
-  assert.equal(page.root.dataset.surface, 'conversation');
-  await page.byId('modify-conversation-close').fire('click');
-  assert.equal(page.root.dataset.surface, 'artifact');
-  assert.equal(page.root.dataset.intent, 'use');
+test("the conversation's corner button leaves Modify, or puts a phone's sheet away", async () => {
+  for (const [width, intent, label] of [[WIDE, 'use', 'Done'], [390, 'modify', 'Close']]) {
+    const page = await loadShell({ width });
+    const close = page.byId('modify-conversation-close');
+    close.dataset = { labelDone: 'Done', labelBack: 'Close' };
+    await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+    await page.byId('modify-conversation-open').fire('click');
+    assert.equal(page.root.dataset.surface, 'conversation');
+    assert.equal(close.getAttribute('aria-label'), label);
+    await close.fire('click');
+    assert.equal(page.root.dataset.surface, 'artifact');
+    assert.equal(page.root.dataset.intent, intent);
+  }
 });
 
-test('a pull past 96px opens the conversation, with the frame never moved', async () => {
+test('a pull on the handle opens the sheet, with the frame never moved', async () => {
   const page = await loadShell();
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  page.byId('pip').rect = { left: 0, top: 600, width: 390, height: 88, right: 390, bottom: 688 };
   const grabber = page.byId('modify-grabber');
   const stage = page.byId('modify-stage');
   const children = stage.children;
@@ -403,40 +411,6 @@ test('an under-threshold pull springs back and leaves the artifact', async () =>
   pull(grabber, { down: { y: 700, t: 1000 }, moves: [{ x: 20, y: 660, t: 1100 }], up: { y: 660, t: 1600 } });
   assert.equal(page.root.dataset.surface, 'artifact', 'a slow 40px pull is not enough');
   assert.equal(page.byId('modify-stage').style.transform, modifying, 'the stage springs back to where it was');
-});
-
-test('a fast flick of 36px is enough', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  const grabber = page.byId('modify-grabber');
-  pull(grabber, {
-    down: { y: 700, t: 1000 },
-    moves: [{ x: 20, y: 680, t: 1005 }, { x: 20, y: 660, t: 1010 }],
-    up: { y: 660, t: 1015 }
-  });
-  assert.equal(page.root.dataset.surface, 'conversation');
-});
-
-test('a sideways press is not a pull and does not take the artifact', async () => {
-  const page = await loadShell();
-  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  const grabber = page.byId('modify-grabber');
-  const modifying = page.byId('modify-stage').style.transform;
-  pull(grabber, {
-    down: { y: 700, t: 1000 },
-    moves: [{ x: 90, y: 690, t: 1010 }, { x: 90, y: 520, t: 1060 }],
-    up: { y: 520, t: 1100 }
-  });
-  assert.equal(page.root.dataset.surface, 'artifact', 'lateral travel cancels the gesture');
-  assert.equal(page.byId('modify-stage').style.transform, modifying, 'and the stage never left its place');
-
-  // A downward drag is scrolling, not the conversation.
-  pull(grabber, {
-    down: { y: 500, t: 2000 },
-    moves: [{ x: 20, y: 540, t: 2010 }, { x: 20, y: 700, t: 2060 }],
-    up: { y: 700, t: 2100 }
-  });
-  assert.equal(page.root.dataset.surface, 'artifact');
 });
 
 test('a drag is not also a click: the synthetic click after a pull is swallowed', async () => {
@@ -560,18 +534,20 @@ test('the frame keeps its node, parent and src through every surface', async () 
   assert.equal(frame.src, 'https://render.example/a/one?t=abc');
 });
 
-test('a phone draws the conversation as PiP and makes the thumbnail inert', async () => {
-  const page = await loadShell({ width: 390, height: 700 });
+test('a phone raises the conversation over the artifact, which stays where it is', async () => {
+  const page = await loadShell({ width: 390, height: 700, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'bl' }) } });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  await page.byId('modify-conversation-open').fire('click');
   const stage = page.byId('modify-stage');
-  assert.match(stage.style.transform, /^translate\([\d.]+px, [\d.]+px\) scale\(0\.\d+\)$/);
-  assert.equal(stage.getAttribute('inert'), '', 'a picture of the artifact is not interactive');
-  assert.equal(stage.classList.contains('modify-thumbnail'), true);
-
-  await page.shell.closeConversation();
-  assert.equal(stage.getAttribute('inert'), null);
+  const modifying = stage.style.transform;
+  await page.byId('modify-conversation-open').fire('click');
+  assert.equal(page.root.dataset.surface, 'conversation');
+  assert.equal(stage.style.transform, modifying, 'never shrunk into a picture');
   assert.equal(stage.classList.contains('modify-thumbnail'), false);
+
+  // The strip has no corners to walk, and no side to tuck against.
+  page.byId('modify-float').fire('keydown', { key: 'ArrowRight' });
+  assert.equal(page.byId('modify-float').dataset.tucked, undefined);
+  assert.equal(stage.style.transform, modifying);
 });
 
 // The scale and position a stage transform draws: {x, y, scale}.
@@ -609,7 +585,7 @@ test('a wide window floats the artifact beside the reading column, never over it
 });
 
 test('the handle is laid exactly over the picture and is the way back', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
@@ -617,22 +593,22 @@ test('the handle is laid exactly over the picture and is the way back', async ()
   assert.equal(handle.style.transform, `translate(${box.x}px, ${box.y}px)`);
   assert.equal(handle.getAttribute('aria-label'), 'Back to Tea timer');
   // Default corner: top right, below the header, inside the margin.
-  assert.ok(box.y >= 56 + 12 - 0.5 && box.y <= 56 + 12 + 0.5, 'top corner, got ' + box.y);
+  assert.ok(Math.abs(box.y - (56 + 16)) < 0.5, 'top corner, got ' + box.y);
   handle.fire('click');
   assert.equal(page.root.dataset.surface, 'artifact');
   assert.equal(handle.style.transform, '', 'the handle leaves with the picture');
 });
 
 test('a throw docks the picture in the corner it is carried toward, and is remembered', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const before = drawn(page.byId('modify-stage'));
-  drag(handle, { from: { x: 320, y: 150 }, to: { x: 120, y: 560 } });
+  drag(handle, { from: { x: 730, y: 150 }, to: { x: 120, y: 560 } });
   const after = drawn(page.byId('modify-stage'));
   assert.ok(after.x < before.x && after.y > before.y, 'bottom left, from top right');
-  assert.ok(Math.abs(after.x - 12) < 0.5, 'docked at the left margin, got ' + after.x);
+  assert.ok(Math.abs(after.x - 16) < 0.5, 'docked at the left margin, got ' + after.x);
   assert.equal(page.root.dataset.surface, 'conversation', 'a drag never returns to the artifact');
   let prevented = false;
   handle.fire('click', { preventDefault() { prevented = true; } });
@@ -641,21 +617,21 @@ test('a throw docks the picture in the corner it is carried toward, and is remem
   assert.deepEqual(JSON.parse(page.stored.get('exhibit:modify-float')), { mode: 'corner', corner: 'bl' });
 
   // The next visit opens the picture where it was left.
-  const again = await loadShell({ storage: Object.fromEntries(page.stored) });
+  const again = await loadShell({ width: WIDE, storage: Object.fromEntries(page.stored) });
   await again.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await again.byId('modify-conversation-open').fire('click');
   assert.deepEqual(drawn(again.byId('modify-stage')), after);
 });
 
 test('a release against a side tucks the picture away, and a tap brings it back', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const stage = page.byId('modify-stage');
-  drag(handle, { from: { x: 320, y: 150 }, to: { x: 385, y: 300 } });
+  drag(handle, { from: { x: 730, y: 150 }, to: { x: 795, y: 300 } });
   const tucked = drawn(stage);
-  assert.equal(tucked.x, 390 - 32, 'a sliver stays on screen');
+  assert.equal(tucked.x, WIDE - 32, 'a sliver stays on screen');
   assert.equal(handle.dataset.tucked, 'right');
   assert.equal(handle.getAttribute('aria-label'), 'Show Tea timer');
   assert.equal(page.byId('modify-glow').classList.contains('modify-glow-tucked'), true);
@@ -668,7 +644,7 @@ test('a release against a side tucks the picture away, and a tap brings it back'
 });
 
 test('the arrow keys move the picture between corners and tuck it away', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
@@ -885,7 +861,7 @@ test('Modify sets the artifact back slightly, phone and desktop alike', async ()
 
 test('the light runs while it can be seen, and stops while the picture is tucked away', async () => {
   const frames = [];
-  const page = await loadShell({ frames });
+  const page = await loadShell({ width: WIDE, frames });
   const pending = () => frames.filter((entry) => !entry.cancelled && !entry.ran);
   const runFrame = (at) => { const entry = pending().at(-1); entry.ran = true; entry.callback(at); };
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
@@ -911,7 +887,7 @@ test('a wide window gives focus back to the Conversation button it was opened fr
 });
 
 test('a question lifts a bottom-corner picture clear of it, and it goes back after', async () => {
-  const page = await loadShell({ storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'bl' }) } });
+  const page = await loadShell({ width: WIDE, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'bl' }) } });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const stage = page.byId('modify-stage');
@@ -926,28 +902,28 @@ test('a question lifts a bottom-corner picture clear of it, and it goes back aft
 });
 
 test('a mouse that leaves the picture before the slop still ends the press there', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
-  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 150, timeStamp: 1000 });
+  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 710, clientY: 150, timeStamp: 1000 });
   assert.equal(handle.captured, 1, 'captured from the press, so the release comes back here');
   // Had the release gone elsewhere, the next press must replace the stale one.
-  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 150, timeStamp: 2000 });
-  handle.fire('pointerup', { pointerId: 1, clientX: 300, clientY: 150, timeStamp: 2050 });
+  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 710, clientY: 150, timeStamp: 2000 });
+  handle.fire('pointerup', { pointerId: 1, clientX: 710, clientY: 150, timeStamp: 2050 });
   handle.fire('keydown', { key: 'ArrowRight' });
   assert.equal(handle.dataset.tucked, 'right', 'nothing is left stuck mid-drag');
 });
 
 test('a pointercancel mid-drag puts the picture back and swallows the click after it', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const stage = page.byId('modify-stage');
   const resting = drawn(stage);
-  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 150, timeStamp: 1000 });
-  handle.fire('pointermove', { pointerId: 1, clientX: 200, clientY: 300, timeStamp: 1050 });
+  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 710, clientY: 150, timeStamp: 1000 });
+  handle.fire('pointermove', { pointerId: 1, clientX: 600, clientY: 300, timeStamp: 1050 });
   assert.notDeepEqual(drawn(stage), resting, 'following the finger');
   handle.fire('pointercancel', { pointerId: 1 });
   assert.deepEqual(drawn(stage), resting, 'back where it was');
@@ -957,18 +933,18 @@ test('a pointercancel mid-drag puts the picture back and swallows the click afte
 });
 
 test('a browser that refuses storage still floats the picture, top right', async () => {
-  const page = await loadShell({ storage: null });
+  const page = await loadShell({ width: WIDE, storage: null });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const top = drawn(page.byId('modify-stage'));
-  assert.ok(top.x > 200 && Math.abs(top.y - 68) < 0.5);
+  assert.ok(top.x > WIDE / 2 && Math.abs(top.y - (56 + 16)) < 0.5);
   handle.fire('keydown', { key: 'ArrowDown' });
   assert.ok(drawn(page.byId('modify-stage')).y > top.y, 'and it still moves');
 });
 
 test('the arrow keys move the picture from where a question has lifted it', async () => {
-  const page = await loadShell({ storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'br' }) } });
+  const page = await loadShell({ width: WIDE, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'br' }) } });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   page.shell.setRun({ phase: 'asking', pending: true });
@@ -1030,7 +1006,7 @@ test('a growing conversation follows the end until the reader scrolls away', asy
 
 test('the picture follows the reply row when it grows', async () => {
   const observers = [];
-  const page = await loadShell({ observers, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'br' }) } });
+  const page = await loadShell({ width: WIDE, observers, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'br' }) } });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const stage = page.byId('modify-stage');
@@ -1038,7 +1014,7 @@ test('the picture follows the reply row when it grows', async () => {
   const foot = page.byId('modify-conversation-foot');
   const bounds = observers.find((observer) => observer.targets.includes(foot));
   assert.ok(bounds, 'the reply row is watched');
-  foot.rect = { left: 0, top: 700 - 140, width: 390, height: 140, right: 390, bottom: 700 };
+  foot.rect = { left: 0, top: 700 - 140, width: WIDE, height: 140, right: WIDE, bottom: 700 };
   bounds.callback([]);
   assert.equal(drawn(stage).y, before.y - 60, 'up by exactly what the row grew');
 });
@@ -1078,7 +1054,7 @@ test('under reduced motion the still light is drawn again when private mode chan
 });
 
 test('the light steps aside when a question lifts the picture', async () => {
-  const page = await loadShell({ storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'bl' }) } });
+  const page = await loadShell({ width: WIDE, storage: { 'exhibit:modify-float': JSON.stringify({ mode: 'corner', corner: 'bl' }) } });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const glow = page.byId('modify-glow');
@@ -1091,18 +1067,18 @@ test('the light steps aside when a question lifts the picture', async () => {
 });
 
 test('Escape mid-drag cancels the drag and keeps the conversation', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
   const stage = page.byId('modify-stage');
   const resting = drawn(stage);
-  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 150, timeStamp: 1000 });
-  handle.fire('pointermove', { pointerId: 1, clientX: 200, clientY: 300, timeStamp: 1050 });
+  handle.fire('pointerdown', { pointerId: 1, button: 0, clientX: 710, clientY: 150, timeStamp: 1000 });
+  handle.fire('pointermove', { pointerId: 1, clientX: 600, clientY: 300, timeStamp: 1050 });
   page.press('Escape', { target: handle });
   assert.equal(page.root.dataset.surface, 'conversation');
   assert.deepEqual(drawn(stage), resting);
-  handle.fire('pointermove', { pointerId: 1, clientX: 100, clientY: 400, timeStamp: 1100 });
+  handle.fire('pointermove', { pointerId: 1, clientX: 500, clientY: 400, timeStamp: 1100 });
   assert.deepEqual(drawn(stage), resting, 'later moves of that press draw nothing');
 });
 
@@ -1224,7 +1200,7 @@ test('a question answered in the reply goes to the session, not the composer', a
 // browser would draw it.
 function transcriptWith(page, rect) {
   const transcript = page.byId('modify-transcript');
-  transcript.rect = { left: 0, top: 56, width: 390, height: 564, right: 390, bottom: 620 };
+  transcript.rect = { left: 0, top: 56, width: WIDE, height: 564, right: WIDE, bottom: 620 };
   transcript.scrollTop = 0;
   const content = { nodeType: 1, matches: () => true, getBoundingClientRect: () => content.rect, rect };
   // A walker over the one node, asking the filter as a browser's would.
@@ -1242,9 +1218,9 @@ function transcriptWith(page, rect) {
 
 test('the picture steps aside for words under it, and comes back when its corner is clear', async () => {
   const timers = [];
-  const page = await loadShell({ timers });
+  const page = await loadShell({ width: WIDE, timers });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
-  const { transcript, content } = transcriptWith(page, { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 });
+  const { transcript, content } = transcriptWith(page, { left: 710, top: 100, width: 80, height: 40, right: 790, bottom: 140 });
   page.harness.window.requestAnimationFrame = (callback) => { callback(0); return 7; };
   await page.byId('modify-conversation-open').fire('click');
   const handle = page.byId('modify-float');
@@ -1259,7 +1235,7 @@ test('the picture steps aside for words under it, and comes back when its corner
   runTimers(timers);
   assert.equal(handle.dataset.tucked, undefined, 'the corner is clear and the reading has settled: back it comes');
 
-  content.rect = { left: 300, top: 100, width: 80, height: 40, right: 380, bottom: 140 };
+  content.rect = { left: 710, top: 100, width: 80, height: 40, right: 790, bottom: 140 };
   transcript.fire('scroll');
   assert.equal(handle.dataset.tucked, 'right');
   handle.fire('click');
@@ -1312,14 +1288,14 @@ test('a reply the composer skips while a change is queued says why', async () =>
 });
 
 test('a wrapper shorter than what it holds is never a reason to skip what is under the picture', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const transcript = page.byId('modify-transcript');
-  transcript.rect = { left: 0, top: 56, width: 390, height: 564, right: 390, bottom: 620 };
+  transcript.rect = { left: 0, top: 56, width: WIDE, height: 564, right: WIDE, bottom: 620 };
   // A History wrapper drawn above the picture whose view spills down past it,
   // and a line of that view under the picture's corner.
-  const wrapper = { nodeType: 1, matches: () => false, scrollHeight: 2000, getBoundingClientRect: () => ({ left: 0, top: -700, width: 390, height: 640, right: 390, bottom: -60 }) };
-  const line = { nodeType: 1, matches: () => true, scrollHeight: 0, getBoundingClientRect: () => ({ left: 300, top: 100, width: 80, height: 20, right: 380, bottom: 120 }) };
+  const wrapper = { nodeType: 1, matches: () => false, scrollHeight: 2000, getBoundingClientRect: () => ({ left: 0, top: -700, width: WIDE, height: 640, right: WIDE, bottom: -60 }) };
+  const line = { nodeType: 1, matches: () => true, scrollHeight: 0, getBoundingClientRect: () => ({ left: 710, top: 100, width: 80, height: 20, right: 790, bottom: 120 }) };
   page.harness.document.createTreeWalker = (_root, _show, filter) => {
     const queue = [wrapper];
     return { nextNode() {
@@ -1340,7 +1316,7 @@ test('a wrapper shorter than what it holds is never a reason to skip what is und
 
 test('the picture steps aside as soon as reading resumes, and keeps the column\'s width while it does', async () => {
   const timers = [];
-  const page = await loadShell({ timers });
+  const page = await loadShell({ width: WIDE, timers });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const { transcript } = transcriptWith(page, { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 });
   transcript.scrollHeight = 3000;
@@ -1393,7 +1369,7 @@ test('a question or approval shown as its card is answered there alone', async (
 });
 
 test('Page Down on the picture reads on in the transcript', async () => {
-  const page = await loadShell();
+  const page = await loadShell({ width: WIDE });
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   const { transcript } = transcriptWith(page, { left: 20, top: 500, width: 80, height: 40, right: 100, bottom: 540 });
   transcript.scrollHeight = 3000;
