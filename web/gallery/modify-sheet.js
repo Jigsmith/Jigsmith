@@ -131,10 +131,14 @@ export function createSheet({
     draw(from);
   }
 
-  function rest() {
+  function stopMoving() {
     clearTimeout(travel);
     travel = 0;
     root.classList?.remove('modify-sheet-travelling', 'modify-sheet-moving', 'modify-sheet-covers');
+  }
+
+  function rest() {
+    stopMoving();
     restingTop = tops()[stop];
     drawAtStop();
     set('--sheet-offset', '0px');
@@ -285,9 +289,10 @@ export function createSheet({
   // A press on the header can leave it before it is a drag, so the window follows it.
   listen(window, 'pointermove', moveDrag);
   listen(window, 'pointerup', endDrag);
-  for (const type of ['pointercancel', 'lostpointercapture']) {
-    listen(window, type, (event) => { if (event.pointerId === drag?.id) endDrag(event, { cancelled: true }); });
-  }
+  const cancelDrag = (event) => { if (event.pointerId === drag?.id) endDrag(event, { cancelled: true }); };
+  listen(window, 'pointercancel', cancelDrag);
+  // A finger is captured by what it lands on, which loses it as the header takes over.
+  listen(window, 'lostpointercapture', (event) => { if (event.target === drag?.by) cancelDrag(event); });
   listen(handle, 'click', tap);
   // Around its controls the header is the handle too, which has little room there.
   listen(header, 'click', (event) => { if (inUse() && !event.target?.closest?.('button')) tap(); });
@@ -307,12 +312,20 @@ export function createSheet({
     else travelTo(next);
   });
 
+  // The window has no sheet now: whatever it was doing is over.
+  function leave() {
+    const settled = stop === 'closed' && !drag && !travel;
+    dropDrag();
+    stop = 'closed';
+    if (!settled) rest();
+  }
+
   return {
     // The conversation is open, or not. `size` asks for one; else the last used.
     // Whoever says so takes the sheet from a finger that has it, unless the
     // finger is what opened it.
     show(open, size = preferred) {
-      if (!inUse()) dropDrag();
+      if (!inUse()) { leave(); return; }
       if (open === (stop !== 'closed')) return;
       if (pulledOpen) stop = preferred;
       else travelTo(open ? size : 'closed', { from: dropDrag() });
@@ -327,6 +340,6 @@ export function createSheet({
     },
     coversArtifact,
     isMoving,
-    dispose() { clearTimeout(travel); }
+    dispose() { dropDrag(); stopMoving(); }
   };
 }

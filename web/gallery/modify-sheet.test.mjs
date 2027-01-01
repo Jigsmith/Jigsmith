@@ -15,9 +15,9 @@ function part() {
     clientHeight: 0, scrollHeight: 0, scrollTop: 0,
     fire(type, event = {}) {
       let stopped = false;
-      const fired = { preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...event };
+      const fired = { target: this, currentTarget: this, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...event };
       for (const handler of handlers[type] ?? []) if (!stopped) handler(fired);
-      if (type.startsWith('pointer') && this !== globalThis.window) globalThis.window.fire(type, event);   // it bubbles
+      if (type.includes('pointer') && this !== globalThis.window) globalThis.window.fire(type, { target: this, ...event });   // it bubbles
     },
     on(type, handler) { (handlers[type] ||= []).push(handler); },
     closest: () => null
@@ -69,7 +69,7 @@ function build({ height = HEIGHT, still = true, words = 0, hangs = false } = {})
   }
   // Where the first word is drawn.
   const firstWord = () => edge() + parseFloat(vars['--sheet-shift']) - scroller.scrollTop;
-  return { sheet, header, page, at, vars, scroller, firstWord, handle, root, pull, asked, edge, size: () => root.dataset.sheet ?? 'closed' };
+  return { sheet, header, page, at, vars, classes, scroller, firstWord, handle, root, pull, asked, edge, size: () => root.dataset.sheet ?? 'closed' };
 }
 
 test('a slow pull lands on the nearest size', () => {
@@ -318,4 +318,50 @@ test('the arrow keys take every size there is, and only those', () => {
   tall.sheet.show(false);
   tall.handle.fire('keydown', { key: 'ArrowUp' });
   assert.equal(tall.size(), 'half', 'though it was last left full');
+});
+
+test('a finger that lands on something in the header drags all the same', () => {
+  const { sheet, header, size } = build();
+  const status = part();
+  sheet.show(true);
+  header.fire('pointerdown', { ...press(330, 0), target: status });
+  header.fire('pointermove', { ...press(300, 50), target: status });
+  header.fire('lostpointercapture', { pointerId: 1, target: status }); // the header has it now
+  header.fire('pointermove', press(150, 200));
+  header.fire('pointermove', press(80, 400));
+  header.fire('pointerup', press(80, 700));
+  assert.equal(size(), 'full');
+});
+
+test('losing the finger for good puts the sheet back', () => {
+  const { sheet, header, size, edge } = build();
+  sheet.show(true);
+  header.fire('pointerdown', press(330, 0));
+  header.fire('pointermove', press(80, 50));
+  header.fire('lostpointercapture', { pointerId: 1 });
+  assert.equal(size(), 'half');
+  assert.equal(edge(), HALF);
+});
+
+test('caught as it closes, then left without a sheet, nothing is still moving', () => {
+  const { sheet, handle, at, classes, size } = build({ still: false });
+  sheet.show(true);
+  sheet.show(false);
+  handle.fire('pointerdown', press(400, 0));
+  at.used = false;
+  sheet.show(false);
+  assert.deepEqual([...classes], []);
+  assert.equal(sheet.isMoving(), false);
+  handle.fire('pointerup', press(400, 100));
+  assert.equal(size(), 'closed');
+  assert.deepEqual([...classes], []);
+});
+
+test('taken apart mid-drag, it leaves nothing on the page', () => {
+  const { sheet, handle, classes } = build({ still: false });
+  sheet.show(true);
+  handle.fire('pointerdown', press(300, 0));
+  handle.fire('pointermove', press(200, 50));
+  sheet.dispose();
+  assert.deepEqual([...classes], []);
 });
