@@ -25,6 +25,11 @@ func TestWorkerFailuresAreExplainedToThePerson(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Select fewer elements")
 
 	w = httptest.NewRecorder()
+	assert.True(t, writeInteractionResult(w, r, agentrun.ErrTooLarge))
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+	assert.Contains(t, w.Body.String(), "Shorten it")
+
+	w = httptest.NewRecorder()
 	writeAgentGatewayError(w, r, errors.New("Pi said no"))
 	assert.Contains(t, w.Body.String(), "Pi said no")
 }

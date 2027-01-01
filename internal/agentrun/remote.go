@@ -79,13 +79,16 @@ func (r *Remote) Start(ctx context.Context, spec Spec) (Process, error) {
 	return nil, fmt.Errorf("reach an agent worker: %w", errors.Join(failures...))
 }
 
+// connect gives each worker only dialLimit to answer, so that one that hangs
+// leaves time to try the others.
 func (r *Remote) connect(ctx context.Context, host string) (*wire, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialLimit)
+	defer cancel()
 	port := r.base.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[r.base.Scheme]
 	}
-	dialer := &net.Dialer{Timeout: dialLimit}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	conn, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +286,6 @@ type remoteProcess struct {
 func (p *remoteProcess) receive() {
 	exit := sync.OnceFunc(func() {
 		p.stopped.Store(true)
-		p.output.close()
 		close(p.exited)
 	})
 	defer func() {
@@ -293,6 +295,7 @@ func (p *remoteProcess) receive() {
 			p.lost = true
 		}
 		exit()
+		p.output.close()
 	}()
 	defer p.link.close()
 	drain := sync.OnceFunc(func() { close(p.draining) })
@@ -320,6 +323,8 @@ func (p *remoteProcess) receive() {
 			drain()
 		case frameExited:
 			exit()
+		case frameOutputEnded:
+			p.output.close()
 		case frameHistoryReply:
 			if len(payload) < 9 {
 				return

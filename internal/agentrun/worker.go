@@ -151,14 +151,14 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 	}
 	slog.Info("agent session started", slog.String("session_id", spec.SessionID))
 
-	exited := make(chan struct{})
+	finished := make(chan struct{})
 	input := make(chan []byte, maxQueuedInput)
 	var replies sync.WaitGroup
 	defer func() {
 		process.Kill()
 		close(input)
 		link.close()
-		<-exited
+		<-finished
 		replies.Wait()
 		if err := process.Release(); err != nil {
 			slog.Warn("remove session directory", slog.String("session_id", spec.SessionID), slog.String("err", err.Error()))
@@ -167,7 +167,7 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 	}()
 
 	started := link.send(frameStarted, nil)
-	go forwardOutput(link, process, exited, freeSlot)
+	go forwardOutput(link, process, finished, freeSlot)
 	if started != nil {
 		return started
 	}
@@ -186,7 +186,7 @@ func (w *Worker) run(link *wire, freeSlot func()) error {
 		select {
 		case <-w.draining:
 			_ = link.send(frameDraining, nil)
-		case <-exited:
+		case <-finished:
 		}
 	}()
 
@@ -245,8 +245,9 @@ func receiveSpec(link *wire) (Spec, error) {
 	}
 }
 
-// forwardOutput sends everything Pi prints, then its exit.
-func forwardOutput(link *wire, process Process, exited chan<- struct{}, freeSlot func()) {
+// forwardOutput sends everything Pi prints, and its exit as soon as it happens:
+// a process Pi started can hold the output open for longer.
+func forwardOutput(link *wire, process Process, finished chan<- struct{}, freeSlot func()) {
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -264,9 +265,10 @@ func forwardOutput(link *wire, process Process, exited chan<- struct{}, freeSlot
 	}()
 	_ = process.Wait()
 	freeSlot()
-	<-copied
 	_ = link.send(frameExited, nil)
-	close(exited)
+	<-copied
+	_ = link.send(frameOutputEnded, nil)
+	close(finished)
 }
 
 func changeFile(process Process, payload []byte) error {

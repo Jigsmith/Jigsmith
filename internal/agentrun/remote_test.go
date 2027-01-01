@@ -161,6 +161,18 @@ func TestRunnersBehaveTheSame(t *testing.T) {
 	}
 }
 
+// A worker that accepts connections and never answers leaves time for others.
+func TestAWorkerThatHangsIsGivenUpOn(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	began := time.Now()
+	_, err = remoteTo(t, "http://"+listener.Addr().String()).connect(t.Context(), "127.0.0.1")
+	require.Error(t, err)
+	assert.Less(t, time.Since(began), startLimit/2)
+}
+
 // Refusing one message must not cost the conversation.
 func TestAMessageTooLargeForAWorkerIsRefusedAlone(t *testing.T) {
 	_, server := serveWorker(t, fakePi(t, echoPi), 1)

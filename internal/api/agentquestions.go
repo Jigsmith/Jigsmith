@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentrun"
 	"github.com/momja/Jigsmith/internal/connectors"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
@@ -107,6 +108,8 @@ func (ro *Router) agentAnswerQuestions(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err.Error())
 		case errors.Is(err, agent.ErrInvalidAnswer):
 			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, agentrun.ErrTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, messages.Text(requestLocale(r), "server.api.agentquestions.answerTooLarge"))
 		default:
 			writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.api.agentquestions.couldNotSendAnswersPleaseTry"))
 		}
@@ -189,6 +192,8 @@ func writeInteractionResult(w http.ResponseWriter, r *http.Request, err error) b
 		status, code, message = http.StatusBadGateway, "interaction_delivery_pending", messages.Text(requestLocale(r), "server.api.agentquestions.interactionDeliveryPending")
 	case errors.Is(err, agent.ErrInvalidInteractionAction), errors.Is(err, agent.ErrInvalidAnswer):
 		status, code, message = http.StatusBadRequest, "invalid_interaction_action", messages.Text(requestLocale(r), "server.api.agentquestions.interactionInvalid")
+	case errors.Is(err, agentrun.ErrTooLarge):
+		status, code, message = http.StatusRequestEntityTooLarge, "interaction_too_large", messages.Text(requestLocale(r), "server.api.agentquestions.answerTooLarge")
 	default:
 		return false
 	}

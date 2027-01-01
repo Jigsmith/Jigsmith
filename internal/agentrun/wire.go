@@ -46,7 +46,8 @@ const (
 	frameStdout       // bytes, unframed
 	frameHistoryReply // request ID, one status byte, then the file or an error
 	frameDraining
-	frameExited
+	frameExited      // more output can follow
+	frameOutputEnded // the last frame of a session
 )
 
 type fileChange struct {
@@ -74,9 +75,9 @@ type wire struct {
 	reader  *bufio.Reader
 	partial map[frameType][]byte
 
-	sending  [frameExited + 1]sync.Mutex // one message of each type at a time
-	writing  sync.Mutex                  // one frame at a time
-	received atomic.Int64                // when the last frame arrived, in Unix nanoseconds
+	sending  [frameOutputEnded + 1]sync.Mutex // one message of each type at a time
+	writing  sync.Mutex                       // one frame at a time
+	received atomic.Int64                     // when the last frame arrived, in Unix nanoseconds
 	closing  sync.Once
 	closed   chan struct{}
 }

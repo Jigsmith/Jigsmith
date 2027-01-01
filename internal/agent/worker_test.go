@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -237,20 +238,44 @@ func TestALaterThemeChoiceStaysBehindTheTurnBeingSaved(t *testing.T) {
 // Output can outlast the process that printed it. The session stays open for
 // whoever is reading, and takes nobody new.
 func TestAnExitedSessionCannotBeJoined(t *testing.T) {
-	m := newLimitedManager(t)
-	path := filepath.Join(t.TempDir(), "pi")
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\nsleep 2 &\n"), 0o700))
-	m.cfg.PiBin = path
-	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
-	require.NoError(t, err)
-	<-s.processExited
-	assert.Nil(t, m.Get(7, s.ID))
-	select {
-	case <-s.Done():
-		t.Fatal("the session closed before its output ended")
-	default:
+	for _, remote := range []bool{false, true} {
+		m := newLimitedManager(t)
+		path := filepath.Join(t.TempDir(), "pi")
+		require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\nsleep 2 &\n"), 0o700))
+		m.cfg.PiBin = path
+		if remote {
+			onWorker(t, m, 1)
+		}
+		s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
+		require.NoError(t, err)
+		<-s.processExited
+		assert.Nil(t, m.Get(7, s.ID))
+		select {
+		case <-s.Done():
+			t.Fatal("the session closed before its output ended")
+		default:
+		}
+		awaitDone(t, s)
 	}
+}
+
+// No idle limit ends a session while its prompt is being written.
+func TestAPromptPiNeverReadsEndsTheSession(t *testing.T) {
+	_, s, _ := scriptedPi(t, "#!/bin/sh\nexec sleep 300\n")
+	s.replyLimit = 200 * time.Millisecond
+	require.Error(t, s.Prompt(context.Background(), strings.Repeat("x", 1<<20), nil, nil, ""))
 	awaitDone(t, s)
+}
+
+// A prompt refused for its size never reached Pi, so nothing Pi saves next
+// was made for it.
+func TestARefusedPromptDoesNotLabelVersions(t *testing.T) {
+	_, s, _ := scriptedPi(t, "#!/bin/sh\nwhile read -r line; do :; done\n")
+	s.grant.SetPrompt("the running prompt")
+	err := s.Prompt(t.Context(), "too much", nil, []string{strings.Repeat("<", 12<<20)}, "")
+	require.ErrorIs(t, err, agentrun.ErrTooLarge)
+	assert.Equal(t, "the running prompt", s.grant.Prompt())
+	assert.NotNil(t, s.mgr.Get(7, s.ID), "the conversation goes on")
 }
 
 // Whoever is waiting on Pi learns that its machine is gone, not just that a

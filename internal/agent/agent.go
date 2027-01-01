@@ -22,6 +22,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -953,6 +954,7 @@ type Session struct {
 	readDone chan struct{}
 	// processExited closes after Wait returns and its admission slot is released.
 	processExited chan struct{}
+	replyLimit    time.Duration // 0 is defaultReplyLimit
 	// exitErr is what Wait returned, set before processExited closes.
 	exitErr error
 	// grant is the session's API credential and the single source of truth
@@ -1443,11 +1445,14 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	// with it (api.versionProvenance reads it off the grant). Published as the
 	// prompt is written, once heldTo has let it through.
 	publish := func() error {
-		s.grant.SetPrompt(withoutHostNotices(message))
 		if err := s.writeSelection(selection); err != nil {
 			return err
 		}
-		return s.writeTimeZone(timeZone)
+		if err := s.writeTimeZone(timeZone); err != nil {
+			return err
+		}
+		s.grant.SetPrompt(withoutHostNotices(message))
+		return nil
 	}
 	text := message
 	if len(selection) > 0 {
@@ -1622,9 +1627,18 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 	return s.callWithAdmission(ctx, cmd, nil)
 }
 
+// defaultReplyLimit bounds one command to Pi, from writing it to its reply.
+const defaultReplyLimit = 2 * time.Minute
+
+var errNoReply = errors.New("timed out waiting for pi response")
+
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
+// The time limit covers the write too: a Pi that has stopped reading would
+// otherwise hold the caller, and the session with it, for ever.
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, cmp.Or(s.replyLimit, defaultReplyLimit), errNoReply)
+	defer cancel()
 	id := uuid.New().String()
 	cmd["id"] = id
 	ch := make(chan rpcResponse, 1)
@@ -1651,8 +1665,6 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
 	}
 
-	timeout := time.NewTimer(2 * time.Minute)
-	defer timeout.Stop()
 	select {
 	case resp := <-ch:
 		return resp, nil
@@ -1661,10 +1673,8 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 			return rpcResponse{}, s.exitErr
 		}
 		return rpcResponse{}, fmt.Errorf("agent process exited")
-	case <-timeout.C:
-		return rpcResponse{}, fmt.Errorf("timed out waiting for pi response")
 	case <-ctx.Done():
-		return rpcResponse{}, ctx.Err()
+		return rpcResponse{}, context.Cause(ctx)
 	}
 }
 

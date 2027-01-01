@@ -435,6 +435,10 @@
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."
   },
+  "server.api.agentquestions.answerTooLarge": {
+    "message": "Your answer is too large to send. Shorten it or attach less, then try again.",
+    "description": "Error in the agent conversation when the person's answer to the agent's questions, with any images, is over the size limit."
+  },
   "server.api.agentquestions.couldNotSendResponsePleaseTry": {
     "message": "Couldn’t send your response. Try again.",
     "description": "Error in the agent conversation when the person's response to an agent request could not be delivered."

@@ -28,7 +28,7 @@ Workers hold no durable state and never see the database, blobs, instance secret
 1. With no new configuration, sessions run locally exactly as before.
 2. With a worker URL configured, the core starts no Pi agent subprocess and needs no Pi binary for agent chat.
 3. Two sessions run concurrently on two workers behind one address; a full worker refuses with a useful message.
-4. Losing the connection, worker or core ends Pi, removes scratch files and revokes the session credential. The conversation resumes from its last settled turn on any worker.
+4. Losing the connection, worker or core ends Pi, removes scratch files and revokes the session credential. The conversation resumes from its last saved turn on any worker. Exception: a worker killed outright (SIGKILL, out of memory) leaves its running chats' files until it starts again or its container is removed.
 5. Existing agent behavior (prompt, abort, selection, time zone, transcripts, usage, guardrail, resume) passes against both runners.
 6. Per-session memory is measured and recorded, with worker sizing derived from it.
 7. Deployment docs cover rollout, scaling, rollback and the remaining single-machine limits.
