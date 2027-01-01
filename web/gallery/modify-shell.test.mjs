@@ -509,6 +509,18 @@ test('a linked app going to the reply and back does not move the artifact or wha
   }
 });
 
+test('the page is told once the sheet is at rest', async () => {
+  const page = await loadShell({ motion: { matches: true } });
+  seatBar(page);
+  const sizes = [];
+  page.documentListeners['jigsmith:modify-sheet-rest'] = [() => sizes.push(page.root.dataset.sheet)];
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(sizes.at(-1), 'half');
+  await page.byId('modify-conversation-close').fire('click');
+  assert.equal(sizes.at(-1), 'closed');
+});
+
 test('a page opened at a conversation has its sheet up already', async () => {
   for (const [source, moves] of [['live', false], ['history', false], ['build', false], ['manual', true]]) {
     const page = await loadShell();

@@ -73,8 +73,9 @@ export function visibleSuggestion(heading) {
 }
 
 // Modify, Connections and Review access all observe the same service
-// heading. A tab switch or an overlapping dialog can change its visibility
-// without moving the heading, so ask the observer to sample again.
+// heading. A tab switch, an overlapping dialog or the phone's conversation
+// sheet coming to rest can change its visibility without the observer seeing
+// it, so ask the observer to sample again.
 export function connectionRequests(artifact, panel, refused) {
   const path = '/api/artifacts/' + encodeURIComponent(artifact) + '/connection-requests/';
   const events = eventScope();
@@ -156,6 +157,7 @@ export function connectionRequests(artifact, panel, refused) {
   }
   onVisibility(events, suspend, recheck);
   events.on(document, 'close', recheck, true);
+  events.on(document, 'jigsmith:modify-sheet-rest', recheck);
 
   return {
     fetch: verifiedViewerFetch(() => visit, refused),

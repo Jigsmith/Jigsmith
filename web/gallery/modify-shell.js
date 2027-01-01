@@ -226,7 +226,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     reducedMotion: () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true,
     onOpen: () => openConversation({ source: 'pull', focusTarget: elements.grabber }),
     onClose: () => closeConversation(),
-    onRest: () => layout()
+    onRest: () => {
+      layout();
+      // What was uncovered on the way is only now where it will be read.
+      document.dispatchEvent(new CustomEvent('jigsmith:modify-sheet-rest'));
+    }
   });
 
   // -------------------------------------------------------------- the state
