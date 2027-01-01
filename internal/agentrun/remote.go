@@ -54,7 +54,9 @@ func NewRemote(address, token string) (*Remote, error) {
 	return &Remote{base: base, token: token, lookup: net.DefaultResolver.LookupHost}, nil
 }
 
-// Start tries the workers in random order until one has room.
+// Start tries the workers in random order until one has room. Each gets
+// dialLimit to answer, so that one that hangs leaves time for the others. The
+// last may use all the time left: it can be a load balancer waking a worker.
 func (r *Remote) Start(ctx context.Context, spec Spec) (Process, error) {
 	ctx, cancel := context.WithTimeout(ctx, startLimit)
 	defer cancel()
@@ -65,8 +67,13 @@ func (r *Remote) Start(ctx context.Context, spec Spec) (Process, error) {
 	rand.Shuffle(len(hosts), func(i, j int) { hosts[i], hosts[j] = hosts[j], hosts[i] })
 	var failures []error
 	busy := false
-	for _, host := range hosts {
-		link, err := r.connect(ctx, host)
+	for i, host := range hosts {
+		attempt, cancel := ctx, context.CancelFunc(func() {})
+		if i < len(hosts)-1 {
+			attempt, cancel = context.WithTimeout(ctx, dialLimit)
+		}
+		link, err := r.connect(attempt, host)
+		cancel()
 		if err == nil {
 			return start(ctx, link, spec)
 		}
@@ -79,16 +86,13 @@ func (r *Remote) Start(ctx context.Context, spec Spec) (Process, error) {
 	return nil, fmt.Errorf("reach an agent worker: %w", errors.Join(failures...))
 }
 
-// connect gives each worker only dialLimit to answer, so that one that hangs
-// leaves time to try the others.
 func (r *Remote) connect(ctx context.Context, host string) (*wire, error) {
-	ctx, cancel := context.WithTimeout(ctx, dialLimit)
-	defer cancel()
 	port := r.base.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[r.base.Scheme]
 	}
-	conn, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	dialer := &net.Dialer{Timeout: dialLimit}
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		return nil, err
 	}

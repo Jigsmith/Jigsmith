@@ -1442,17 +1442,13 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	s.guardBlocked = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
-	// with it (api.versionProvenance reads it off the grant). Published as the
-	// prompt is written, once heldTo has let it through.
-	publish := func() error {
+	// with it (api.versionProvenance reads it off the grant). That label is set
+	// last, once nothing can refuse the prompt.
+	writeFiles := func() error {
 		if err := s.writeSelection(selection); err != nil {
 			return err
 		}
-		if err := s.writeTimeZone(timeZone); err != nil {
-			return err
-		}
-		s.grant.SetPrompt(withoutHostNotices(message))
-		return nil
+		return s.writeTimeZone(timeZone)
 	}
 	text := message
 	if len(selection) > 0 {
@@ -1481,7 +1477,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 				return err
 			}
 		}
-		if err := publish(); err != nil {
+		if err := writeFiles(); err != nil {
 			return err
 		}
 		s.mu.Lock()
@@ -1493,6 +1489,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
+		s.grant.SetPrompt(withoutHostNotices(message))
 		return nil
 	})
 	resp := response.line

@@ -162,15 +162,58 @@ func TestRunnersBehaveTheSame(t *testing.T) {
 }
 
 // A worker that accepts connections and never answers leaves time for others.
-func TestAWorkerThatHangsIsGivenUpOn(t *testing.T) {
+func TestAWorkerThatHangsIsPassedOver(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	_, server := serveWorker(t, fakePi(t, echoPi), 1)
+	hanging, err := net.Listen("tcp", "127.0.0.2:"+server.URL[strings.LastIndex(server.URL, ":")+1:])
 	require.NoError(t, err)
-	defer listener.Close()
-	began := time.Now()
-	_, err = remoteTo(t, "http://"+listener.Addr().String()).connect(t.Context(), "127.0.0.1")
-	require.Error(t, err)
-	assert.Less(t, time.Since(began), startLimit/2)
+	defer hanging.Close()
+	tried := make(chan struct{}, 100)
+	go func() {
+		for {
+			conn, err := hanging.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			tried <- struct{}{}
+		}
+	}()
+	remote := remoteTo(t, server.URL)
+	remote.lookup = func(context.Context, string) ([]string, error) { return []string{"127.0.0.1", "127.0.0.2"}, nil }
+	for len(tried) == 0 { // the order is random
+		process, err := remote.Start(t.Context(), Spec{})
+		require.NoError(t, err)
+		process.Kill()
+		_ = process.Wait()
+		require.NoError(t, process.Release())
+	}
+}
+
+// A load balancer can accept a connection before a sleeping worker is up.
+func TestASleepingWorkerIsWaitedFor(t *testing.T) {
+	t.Parallel()
+	_, server := serveWorker(t, fakePi(t, echoPi), 1)
+	balancer, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer balancer.Close()
+	go func() {
+		front, err := balancer.Accept()
+		if err != nil {
+			return
+		}
+		defer front.Close()
+		time.Sleep(dialLimit + time.Second)
+		back, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			return
+		}
+		defer back.Close()
+		go func() { _, _ = io.Copy(back, front) }()
+		_, _ = io.Copy(front, back)
+	}()
+	c := startConversation(t, remoteTo(t, "http://"+balancer.Addr().String()), Spec{})
+	assert.Equal(t, "echo hello", c.ask("hello"))
 }
 
 // Refusing one message must not cost the conversation.
