@@ -365,3 +365,14 @@ test('taken apart mid-drag, it leaves nothing on the page', () => {
   sheet.dispose();
   assert.deepEqual([...classes], []);
 });
+
+test('a flick goes one size, however fast', () => {
+  const { sheet, pull, size } = build();
+  pull(-120, 60);
+  assert.equal(size(), 'half');
+  sheet.raise();
+  pull(150, 100);
+  assert.equal(size(), 'half');
+  pull(100, 60);
+  assert.equal(size(), 'closed');
+});

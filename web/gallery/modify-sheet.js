@@ -13,7 +13,7 @@
  * size once it rests. The stylesheet draws both from a few custom properties
  * (modify-shell.css, "the sheet"); this module only sets them.
  */
-import { PROJECTION_MS, pointerVelocity } from './modify-float.js';
+import { pointerVelocity } from './modify-float.js';
 
 const STRIP_PX = 44;              // of the artifact, over a full sheet
 const HALF_SHARE = 0.44;          // of the window, over a half one
@@ -259,14 +259,13 @@ export function createSheet({
     }
   }
 
-  // The size nearest to where the edge was heading. Let go while still moving, it
-  // gets to the next size in that direction, however short the pull was.
+  // The nearest size. Let go while still moving, it is the next one that way,
+  // however short or fast the pull was.
   function landing(from, velocity) {
-    const heading = from + velocity * PROJECTION_MS;
     const places = Object.entries(tops());
     const ahead = places.filter(([, top]) => (top - from) * velocity > 0);
     const reachable = Math.abs(velocity) >= MOVING_VELOCITY && ahead.length ? ahead : places;
-    return reachable.reduce((best, place) => (Math.abs(place[1] - heading) < Math.abs(best[1] - heading) ? place : best))[0];
+    return reachable.reduce((best, place) => (Math.abs(place[1] - from) < Math.abs(best[1] - from) ? place : best))[0];
   }
 
   function tap() {

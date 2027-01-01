@@ -3013,7 +3013,7 @@
   },
   "templates.modify.closeConversation": {
     "message": "Close conversation",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button at the top of the conversation panel on a phone, which puts the panel away and returns to the tool."
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Accessible label of the button at the top of the conversation panel on a phone, which puts the panel away and returns to the artifact."
   },
   "templates.modify.connectionAttached": {
     "message": "{app} is attached to this message.",
@@ -3057,7 +3057,7 @@
   },
   "templates.modify.emptyConversation": {
     "message": "Describe a change below to start.",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Shown on a phone in the middle of a conversation panel with no messages yet; the message field is under it."
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Shown on a phone in the middle of a conversation panel with no messages yet; the message field is under it."
   },
   "templates.modify.floatHint": {
     "message": "Drag or use the arrow keys to move it. Move it to an edge to collapse it.",
@@ -3213,7 +3213,7 @@
   },
   "templates.modify.resizeConversation": {
     "message": "Resize conversation",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the handle on a phone that is dragged up to open the conversation panel and make it taller, and down to close it."
+    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Accessible label of the handle on a phone that is dragged up to open the conversation panel and make it taller, and down to close it."
   },
   "templates.modify.restore": {
     "message": "Restore",
