@@ -1,5 +1,6 @@
-// Serves one artifact the way Jigsmith renders it: alone on its origin, with
-// the network blocked by the same Content-Security-Policy.
+// Serves one artifact much as Jigsmith renders it: alone on its origin, under a
+// Content-Security-Policy that blocks the network. It is stricter than
+// Jigsmith's, which also lets a page fetch its own `blob:` and `data:` URLs.
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 

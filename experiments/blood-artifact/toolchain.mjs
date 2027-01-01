@@ -1,12 +1,13 @@
 // Fetches the pinned Blood release once and verifies every file by SHA-256.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 const VERSION = '0.0.29'
-const CACHE = join(homedir(), '.cache/jigsmith/blood', VERSION)
+export const TOOLCHAIN_ROOT = join(homedir(), '.cache/jigsmith/blood')
+const CACHE = join(TOOLCHAIN_ROOT, VERSION)
 
 const COMPILER_SHA256 = {
   arm64: '7d89c373b932ae318c022644e7101fa9a2cd792ff293e76012c19abcc5b51025',
@@ -35,19 +36,24 @@ async function download(url, target, expected) {
   writeFileSync(target, bytes)
 }
 
+// The caller holds the lock in TOOLCHAIN_ROOT.
 export async function installToolchain() {
-  const compiler = join(CACHE, 'compiler', 'blood')
-  if (!existsSync(compiler)) {
+  const installed = join(CACHE, 'compiler')
+  if (!existsSync(installed)) {
     const expected = process.platform === 'linux' && COMPILER_SHA256[process.arch]
     if (!expected) throw Error(`No pinned Blood compiler for ${process.platform}-${process.arch}`)
     const name = `blood-${VERSION}-linux-${process.arch === 'arm64' ? 'arm64' : 'x86_64'}.tar.gz`
     const archive = join(CACHE, name)
     await download(`https://github.com/anomalyco/blood/releases/download/v${VERSION}/${name}`, archive, expected)
-    mkdirSync(dirname(compiler), { recursive: true })
-    execFileSync('tar', ['-xzf', archive, '-C', dirname(compiler)])
+    // Renaming last means `compiler` is always a whole installation.
+    const partial = `${installed}.partial`
+    rmSync(partial, { recursive: true, force: true })
+    mkdirSync(partial)
+    execFileSync('tar', ['-xzf', archive, '-C', partial])
+    renameSync(partial, installed)
   }
   const host = join(CACHE, 'host')
   await Promise.all(Object.entries(HOST_SHA256).map(([path, expected]) =>
     download(`https://raw.githubusercontent.com/anomalyco/blood/v${VERSION}/${path}`, join(host, path), expected)))
-  return { compiler, hostScripts: join(host, 'pkg/ui/web/js'), shaders: join(host, 'pkg/ui/linux/shaders.wgsl.inc') }
+  return { compiler: join(installed, 'blood'), hostScripts: join(host, 'pkg/ui/web/js'), shaders: join(host, 'pkg/ui/linux/shaders.wgsl.inc') }
 }

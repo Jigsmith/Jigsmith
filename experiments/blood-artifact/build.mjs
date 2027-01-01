@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { installToolchain } from './toolchain.mjs'
+import { installToolchain, TOOLCHAIN_ROOT } from './toolchain.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const stage = join(here, '.cache/stage')
@@ -81,11 +81,12 @@ if (check) args.shift()
 if (!args[0]) throw Error('usage: build.mjs [--check] <app directory> [output.html]')
 const app = resolve(args[0])
 
-// The stage and its compiler cache are shared, so take turns.
+// Every checkout shares one toolchain, and a build can use over 1 GB of memory,
+// so builds take turns across the whole machine.
 if (!process.env.BLOOD_ARTIFACT_LOCKED) {
-  mkdirSync(join(here, '.cache'), { recursive: true })
+  mkdirSync(TOOLCHAIN_ROOT, { recursive: true })
   try {
-    execFileSync('flock', [join(here, '.cache/lock'), process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)],
+    execFileSync('flock', [join(TOOLCHAIN_ROOT, 'lock'), process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)],
       { stdio: 'inherit', env: { ...process.env, BLOOD_ARTIFACT_LOCKED: '1' } })
   } catch (error) {
     process.exitCode = error.status ?? 1
@@ -100,8 +101,8 @@ if (!process.env.BLOOD_ARTIFACT_LOCKED) {
       const escaped = title.replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`)
       const script = await bundleRuntime(hostScripts, { 'surface.wasm': wasm, 'ui.wgsl': readFileSync(shaders) })
       const output = resolve(args[1] ?? join(here, 'dist', `${basename(app)}.html`))
-      const html = readFileSync(join(here, 'runtime/page.html'), 'utf8')
-        .replaceAll('{{title}}', () => escaped).replace('{{script}}', () => script)
+      const parts = { title: escaped, script, license: readFileSync(join(here, 'wrapper/LICENSE'), 'utf8').trim() }
+      const html = readFileSync(join(here, 'runtime/page.html'), 'utf8').replace(/{{(\w+)}}/g, (_, part) => parts[part])
       mkdirSync(dirname(output), { recursive: true })
       writeFileSync(output, html)
       console.log(`${output}: ${html.length} bytes (wasm ${wasm.length})`)

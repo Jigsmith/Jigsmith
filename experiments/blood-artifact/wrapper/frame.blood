@@ -1,17 +1,30 @@
 /// Wasm exports that bind an artifact's `app.blood` to `ui.web.Surface`.
-/// Adapted from Blood's MIT-licensed `tools/ui-preview/frame.blood` (v0.0.29); the
-/// `*_state` and `set_dark` exports are Jigsmith's additions.
+/// Adapted from Blood's `tools/ui-preview/frame.blood` (v0.0.29), under the MIT license
+/// in LICENSE. The state, `handled_messages` and `set_dark` exports are Jigsmith's additions.
 namespace artifact
 
+/// The app's model, and how many messages have had the chance to change it.
+struct Counted {
+    app: Model
+    messages: u32 = 0
+}
+
+fn draw_app(s: Counted, mut v: ui.View<Msg>) { draw(s.app, mut v) }
+
+fn on_app(mut s: Counted, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    s.messages = s.messages.wrapping_add(1u32)
+    on(mut s.app, move msg, move cmds)
+}
+
 struct State {
-    model: Model
+    model: Counted
     surface: ui.web.Surface<Msg>
 }
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: Model {}
+        model: Counted { app: Model {} }
         surface: ui.web.Surface.open<Msg>(width, height, reduced)
     })
 }
@@ -27,7 +40,7 @@ pub fn step_surface(
 ) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, draw, on)
+    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, draw_app, on_app)
     ui.web.write_header(h, mut header)
 }
 
@@ -37,7 +50,7 @@ pub fn edit_surface(
 ) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, draw, on)
+    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, draw_app, on_app)
 }
 
 // Reborrow `out` as `out[0u64..len]` so its scope ends before `defer` restores `s`
@@ -138,12 +151,20 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
     s.surface.copy_surfaces(mut out[0u64..len])
 }
 
+/// Changes whenever the app has handled a message, so the host knows when to save.
+@export("handled_messages")
+pub fn handled_messages(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.messages
+}
+
 /// Bytes the saved state needs; the host allocates that much, then calls `read_state`.
 @export("state_len")
 pub fn state_len(handle: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let saved = save(s.model)
+    let saved = save(s.model.app)
     saved.len().to_u32()
 }
 
@@ -151,7 +172,7 @@ pub fn state_len(handle: u64) -> u32 {
 pub fn read_state(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let saved = save(s.model)
+    let saved = save(s.model.app)
     let bytes = std.bytes.of_str(saved)
     if bytes.len() > out.len() { return 0u32 }
     for i in 0..bytes.len() { out[i] = bytes[i] }
@@ -164,7 +185,7 @@ pub fn load_state(handle: u64, data: [u8]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     let text = std.text.from_utf8_slice(data) catch { std.Malformed => return false }
-    restore(mut s.model, text)
+    restore(mut s.model.app, text)
     s.surface.win.invalidate()
     true
 }
@@ -173,7 +194,7 @@ pub fn load_state(handle: u64, data: [u8]) -> bool {
 pub fn set_dark(handle: u64, dark: bool) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    s.model.dark = dark
+    s.model.app.dark = dark
     s.surface.win.invalidate()
     true
 }

@@ -5,7 +5,7 @@ import { openWindow as openBloodWindow } from 'blood-ui-web/window.js'
 import { scrollByTouch } from './touch-scroll.js'
 
 const STATE_KEY = 'state'
-const SETTLE_MS = 100
+const DRAWN_TEXT_MS = 100
 const POINTER_MOVE = 3
 const FIELD_ROLE = 8
 
@@ -14,9 +14,11 @@ export async function openWindow(bytes, width, height, reduced, redraw) {
   const { wasm, handle } = window_
   const darkScheme = matchMedia('(prefers-color-scheme: dark)')
   const drawnText = document.getElementById('drawn-text')
+  const errorNote = document.getElementById('error')
   let savedState = readState()
+  let savedMessages = 0
   let latestFrameText = ''
-  let settleTimer = 0
+  let drawnTextTimer = 0
 
   function withBytes(length, use) {
     if (length === 0) return use(0)
@@ -46,15 +48,34 @@ export async function openWindow(bytes, width, height, reduced, redraw) {
     savedState = readState()
   }
 
-  function settle() {
-    clearTimeout(settleTimer)
-    settleTimer = 0
+  // Saves before control returns to the browser, so an outside change can never
+  // arrive between an edit and its save. A failed save is tried again after the
+  // next message and when the page closes.
+  function saveChanges() {
     if (window_.dead) return
+    const messages = wasm.handled_messages(handle)
+    if (messages === savedMessages) return
     const state = readState()
     if (state !== savedState) {
+      try {
+        localStorage.setItem(STATE_KEY, state)
+      } catch (error) {
+        showSaveError(`Your last change is not saved: ${error.message}`)
+        return
+      }
       savedState = state
-      localStorage.setItem(STATE_KEY, state)
     }
+    savedMessages = messages
+    showSaveError('')
+  }
+
+  function showSaveError(message) {
+    errorNote.textContent = message
+    errorNote.hidden = !message
+  }
+
+  function exposeDrawnText() {
+    drawnTextTimer = 0
     if (drawnText.textContent !== latestFrameText) drawnText.textContent = latestFrameText
   }
 
@@ -77,16 +98,21 @@ export async function openWindow(bytes, width, height, reduced, redraw) {
     loadState(localStorage.getItem(STATE_KEY) ?? '')
     redraw()
   })
-  addEventListener('pagehide', settle, { capture: true })
+  addEventListener('pagehide', saveChanges, { capture: true })
 
   return {
     get dead() { return window_.dead },
-    edit: window_.edit,
+    edit(...change) {
+      const accepted = window_.edit(...change)
+      saveChanges()
+      return accepted
+    },
     close: window_.close,
     step(now, kind, ...event) {
       const frame = window_.step(now, kind, ...event)
+      saveChanges()
       latestFrameText = textOutsideControls(frame)
-      if (kind !== POINTER_MOVE && !settleTimer) settleTimer = setTimeout(settle, SETTLE_MS)
+      if (kind !== POINTER_MOVE && !drawnTextTimer) drawnTextTimer = setTimeout(exposeDrawnText, DRAWN_TEXT_MS)
       return frame
     },
   }

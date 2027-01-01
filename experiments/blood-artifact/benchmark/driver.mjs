@@ -25,10 +25,11 @@ export class ArtifactDriver {
     await this.settle()
   }
 
-  // The mouse alone, with none of the page scripts Playwright's click() runs.
-  async clickMiddle(name) {
+  async clickMiddle(name) { await this.page.mouse.click(...await this.middle(name)) }
+
+  async middle(name) {
     const box = await this.control(name).boundingBox({ timeout: 2000 })
-    await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    return [box.x + box.width / 2, box.y + box.height / 2]
   }
 
   field(name) {

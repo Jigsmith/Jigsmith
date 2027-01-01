@@ -5,6 +5,8 @@ HTML and again in Blood, on 2026-12-31. Each artifact had one agent per version,
 the same [spec](specs) and the same browser tool ([look.mjs](look.mjs)). The Blood
 agents were also given the official Blood skill, the `ui` guide and the `ui` source.
 The results are in [artifacts](artifacts), as the agents left them.
+The shared Blood runtime was fixed afterwards (touch scrolling, immediate saving), and
+every result here is from the final runtime.
 
 **HTML was better on every measure except lines of code.** One run per version and
 one model is a small sample; read the sizes of the gaps, not the decimals.
@@ -60,20 +62,21 @@ machine ([measure.mjs](measure.mjs)). Work is main-thread CPU time.
 
 | | File | Ready | Work per interaction | Memory |
 |---|---|---|---|---|
-| Tip splitter, HTML | 9 KB | 46 ms | 13 ms | 64 MB |
-| Tip splitter, Blood | 663 KB | 303 ms | 29 ms | 133 MB |
-| Task list with 1000 tasks, HTML | 13 KB | 54 ms | 257 ms | 125 MB |
-| Task list with 1000 tasks, Blood | 674 KB | 290 ms | 305 ms | 248 MB |
-| Habit week, HTML | 13 KB | 66 ms | 31 ms | 68 MB |
-| Habit week, Blood | 673 KB | 330 ms | 157 ms | 158 MB |
-| Spending chart, HTML | 16 KB | 59 ms | 39 ms | 83 MB |
-| Spending chart, Blood | 687 KB | 306 ms | 71 ms | 167 MB |
-| Game of Life, HTML | 12 KB | 48 ms | 15 ms | 79 MB |
-| Game of Life, Blood | 655 KB | 294 ms | 96 ms | 152 MB |
+| Tip splitter, HTML | 9 KB | 47 ms | 5 ms | 65 MB |
+| Tip splitter, Blood | 665 KB | 291 ms | 20 ms | 127 MB |
+| Task list with 1000 tasks, HTML | 13 KB | 57 ms | 147 ms | 128 MB |
+| Task list with 1000 tasks, Blood | 675 KB | 287 ms | 223 ms | 247 MB |
+| Habit week, HTML | 13 KB | 62 ms | 20 ms | 69 MB |
+| Habit week, Blood | 675 KB | 320 ms | 132 ms | 154 MB |
+| Spending chart, HTML | 16 KB | 55 ms | 22 ms | 82 MB |
+| Spending chart, Blood | 688 KB | 279 ms | 56 ms | 168 MB |
+| Game of Life, HTML | 12 KB | 51 ms | 8 ms | 80 MB |
+| Game of Life, Blood | 657 KB | 300 ms | 86 ms | 152 MB |
 
 An interaction is one click, or two for the spending chart (remove and undo), with
-everything that follows, such as animation. A running Game of Life took 4.7 ms per
-generation in HTML and 17.1 ms in Blood; both kept about 20 generations a second.
+everything that follows, such as saving and animation. Finding the control and
+checking the result are not counted. A running Game of Life took 4.8 ms per
+generation in HTML and 16.8 ms in Blood; both kept about 20 generations a second.
 
 The machine has no GPU, so Blood drew with its Canvas 2D fallback. With WebGPU its
 drawing may cost less. File size and the text painted on a 2D canvas stay the same.
@@ -95,6 +98,7 @@ Blood builds queue for one compiler and the machine was shared.
 From `experiments/blood-artifact`, after `npm ci`:
 
 ```sh
+npx playwright install chromium
 mkdir -p /tmp/compare/html /tmp/compare/blood
 cp benchmark/artifacts/html/*.html /tmp/compare/html/
 for name in tip tasks habits spending life; do

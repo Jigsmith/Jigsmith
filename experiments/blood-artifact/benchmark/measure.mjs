@@ -15,23 +15,37 @@ import { serveArtifact } from './serve.mjs'
 
 const [root, rounds = '5'] = process.argv.slice(2)
 const TURNS = 10
-const press = async (app, name) => { await app.clickMiddle(name); await app.settle() }
 
-// Each scenario prepares a page, then returns one repeatable interaction.
+// Each scenario prepares a page, then returns the presses of one interaction.
+// A press names its control and says what must be true afterwards.
+const toggle = name => {
+  let on = false
+  return { name, worked: async app => await app.isOn(name) === (on = !on) }
+}
 const scenarios = {
-  tip: async () => (app, turn) => press(app, turn % 2 ? '20%' : '25%'),
+  tip: async () => turn => [{ name: turn % 2 ? '20%' : '25%', worked: app => app.isOn(turn % 2 ? '20%' : '25%') }],
   tasks: async app => {
     await app.click('Add 500 samples'); await app.click('Add 500 samples')
-    return () => press(app, 'Sample 3')
+    const press = toggle('Sample 3')
+    return () => [press]
   },
-  habits: async () => app => press(app, 'Walk Wed'),
+  habits: async () => {
+    const press = toggle('Walk Wed')
+    return () => [press]
+  },
   spending: async app => {
     for (let group = 1; group <= 12; group++) {
       await app.fill('Label', `Group ${group}`); await app.fill('Amount', String(group)); await app.click('Add expense')
     }
-    return async app => { await press(app, 'Remove Group 5'); await press(app, 'Undo') }
+    return () => [
+      { name: 'Remove Group 5', worked: async app => !await app.exists('Remove Group 5') },
+      { name: 'Undo', worked: app => app.exists('Remove Group 5') },
+    ]
   },
-  life: async app => { await app.click('Soup'); return () => press(app, 'Step') },
+  life: async app => {
+    await app.click('Soup')
+    return turn => [{ name: 'Step', worked: app => app.shows(`Generation: ${turn + 1}`) }]
+  },
 }
 
 const median = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
@@ -73,20 +87,33 @@ async function measure(name, path) {
     const app = new ArtifactDriver(page, site.url)
     await app.open()
     const result = { idleBefore: Number(idleBefore), readyMs: await page.evaluate(() => window.readyAt), startWorkMs: await work() }
-    const interact = await scenarios[name](app)
-    await interact(app, 0)
-    const before = await work()
-    for (let turn = 1; turn <= TURNS; turn++) await interact(app, turn)
-    result.interactionWorkMs = (await work() - before) / TURNS
+    const interaction = await scenarios[name](app)
+    // Finding the control and checking the result run scripts in the page, so
+    // both stay outside the measured span.
+    const interact = async turn => {
+      let spent = 0
+      for (const { name, worked } of interaction(turn)) {
+        const point = await app.middle(name), before = await work()
+        await page.mouse.click(...point)
+        await app.settle()
+        spent += await work() - before
+        if (!await worked(app)) throw Error(`Pressing "${name}" did not work`)
+      }
+      return spent
+    }
+    await interact(0)
+    result.interactionWorkMs = 0
+    for (let turn = 1; turn <= TURNS; turn++) result.interactionWorkMs += await interact(turn) / TURNS
     result.memoryMb = await rendererMemory(browser)
     if (name === 'life') {
       const generation = async () => Number((await app.text()).match(/Generation: (\d+)/)[1])
       await app.click('Soup'); await app.click('Run')
       const first = await generation(), started = performance.now(), workBefore = await work()
       await app.settle(3000)
+      const spent = await work() - workBefore, elapsed = performance.now() - started
       const generations = await generation() - first
-      result.generationsPerSecond = generations / (performance.now() - started) * 1000
-      result.generationWorkMs = (await work() - workBefore) / generations
+      result.generationsPerSecond = generations / elapsed * 1000
+      result.generationWorkMs = spent / generations
     }
     return result
   } finally {

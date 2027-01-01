@@ -16,7 +16,7 @@ the runtime.
 Needs Linux, Node 22+, `flock`, and Clang and LLD 19 (`apt install clang-19 lld-19`).
 The first build downloads Blood 0.0.29 to `~/.cache/jigsmith/blood` and checks its
 SHA-256. It takes a minute or two; later builds take seconds to a minute. Builds
-take turns, because each can use over 1 GB of memory.
+take turns across all checkouts, because each can use over 1 GB of memory.
 
 ## Write `my-tool/app.blood`
 
@@ -33,8 +33,9 @@ take turns, because each can use over 1 GB of memory.
 | `restore(mut s: Model, saved: str)` | undoes `save`; empty or damaged text means a fresh start |
 
 The build adds the rest: it keeps `dark` equal to the system color scheme, writes
-`save`'s text to the localStorage key `state` when it changes, and calls `restore`
-at startup and when something else changes that key. There is no `main`, and the app
+`save`'s text to the localStorage key `state` as soon as a message changes it, and
+calls `restore` at startup and when something else changes that key. `save` runs after
+every message, so keep it quick. There is no `main`, and the app
 cannot call JavaScript or the network.
 
 Things to know:
@@ -60,4 +61,5 @@ Things to know:
   a few lines of its browser host; it stops if they no longer match.
 
 `wrapper/frame.blood` is adapted from Blood, and a built artifact contains Blood's
-runtime. Both are MIT licensed, © Anomaly.
+runtime. Both are under the [MIT license](wrapper/LICENSE), © Anomaly; the build copies
+the license into each artifact.

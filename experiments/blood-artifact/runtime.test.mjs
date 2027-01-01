@@ -32,6 +32,44 @@ test('keeps state over a reload and follows outside changes', async t => {
   assert.ok(await app.shows('Remote clicked 41 times'))
 })
 
+const press = page => page.evaluate(() => {
+  // One browser task, so nothing the page scheduled can run in between.
+  const { x, y, width, height } = document.querySelector('[aria-label="Add one"]').getBoundingClientRect()
+  const at = { clientX: x + width / 2, clientY: y + height / 2, pointerId: 1, isPrimary: true, bubbles: true, cancelable: true, view: window }
+  const surface = document.getElementById('surface')
+  surface.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }))
+  surface.dispatchEvent(new PointerEvent('pointerup', at))
+  return localStorage.getItem('state')
+})
+
+test('saves an edit before anything else can happen', async t => {
+  const { page } = await open(t, 'counter')
+  assert.equal(JSON.parse(await press(page)).count, 1)
+  assert.equal(JSON.parse(await press(page)).count, 2)
+})
+
+test('keeps an edit made just before the page closes', async t => {
+  const { app, page } = await open(t, 'counter')
+  await app.clickMiddle('Add one')
+  await page.reload()
+  await app.open()
+  assert.ok(await app.shows('clicked 1 times'))
+})
+
+test('reports a failed save and tries again', async t => {
+  const { app, page } = await open(t, 'counter')
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype
+    Storage.prototype.setItem = () => { throw Error('Storage is full') }
+    window.repairStorage = () => { Storage.prototype.setItem = setItem }
+  })
+  await app.click('Add one')
+  assert.ok(await page.getByRole('alert').getByText('Storage is full').isVisible())
+  await page.evaluate(() => { window.repairStorage(); dispatchEvent(new Event('pagehide')) })
+  assert.ok(await page.locator('#error').isHidden())
+  assert.equal(JSON.parse((await app.storage()).state).count, 1)
+})
+
 test('starts fresh from damaged state', async t => {
   const { app } = await open(t, 'counter')
   await app.changeStorageFromOutside({ state: '{"count":' })
