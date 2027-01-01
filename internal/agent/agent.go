@@ -557,6 +557,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	go m.leaveDrainingWorker(s)
 	go func() {
 		s.exitErr = process.Wait()
+		// Nobody new can join, though the last output may still be on its way.
+		s.mu.Lock()
+		s.stopping = true
+		s.mu.Unlock()
 		releaseProcess()
 		close(s.processExited)
 		m.cfg.Credentials.Revoke(grant)
@@ -794,6 +798,10 @@ func (m *Manager) ReapIdleBefore(cutoff time.Time) {
 // drainPoll is how often a session on a draining worker is checked for a pause.
 const drainPoll = time.Second
 
+// drainQuiet is how long that session must have been idle. Pi accepts a prompt
+// a moment before it reports the turn as started.
+const drainQuiet = 10 * time.Second
+
 // leaveDrainingWorker ends s at its next pause once its worker is shutting
 // down. The conversation then continues on another worker, as after any idle
 // close, instead of being cut off in the middle of a turn.
@@ -806,7 +814,7 @@ func (m *Manager) leaveDrainingWorker(s *Session) {
 	ticker := time.NewTicker(drainPoll)
 	defer ticker.Stop()
 	for {
-		m.reapIdle(time.Now(), s)
+		m.reapIdle(time.Now().Add(-drainQuiet), s)
 		select {
 		case <-ticker.C:
 		case <-s.done:
@@ -891,6 +899,7 @@ func (s *Session) expirePreparation() {
 func (s *Session) finishPromptAdmission() {
 	s.mu.Lock()
 	s.promptInFlight = false
+	s.lastActive = time.Now()
 	expired := s.prepared && s.preparationExpired
 	s.mu.Unlock()
 	if expired {
@@ -1941,6 +1950,7 @@ type settledTurn struct {
 	artifactID string
 	sequence   uint64 // of the event that announced it
 	size       int64  // of the session file, or 0 if Pi did not say
+	themes     int    // how many of committedThemes were made by then
 }
 
 // historyLimit bounds one read of the conversation. A lost connection is
@@ -1951,8 +1961,14 @@ const historyLimit = 2 * time.Minute
 // another machine can take a while. A session reads one at a time, and a newer
 // turn replaces one still waiting: its conversation includes the older one.
 func (s *Session) saveLater(turn settledTurn) {
+	if turn.size > agentrun.MaxHistoryBytes {
+		// The turn before it can still be kept, if that is waiting.
+		slog.Warn("conversation is too large to keep", slog.String("session_id", s.ID), slog.Int64("bytes", turn.size))
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	turn.themes = len(s.committedThemes)
 	s.unsaved = &turn
 	if !s.saving {
 		s.saving = true
@@ -1989,7 +2005,7 @@ func (s *Session) saveTurn(turn *settledTurn) {
 	}
 	releasePersist, _ := s.acquirePersist(context.Background())
 	defer releasePersist()
-	s.persistTranscript(turn.artifactID, turn.sequence, turn.size, file)
+	s.persistTranscript(turn, file)
 }
 
 // persistTranscript stores the conversation with the artifact, tied to the
@@ -1997,7 +2013,7 @@ func (s *Session) saveTurn(turn *settledTurn) {
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
 // The caller holds the persistence gate.
-func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64, file string) {
+func (s *Session) persistTranscript(turn *settledTurn, file string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -2005,6 +2021,8 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
+	shown := projectSessionFile(file, committedThemes[:turn.themes])
+	placeLaterThemes(committedThemes[turn.themes:], len(shown))
 	var statePrivate *bool
 	if s.grant != nil {
 		statePrivate = s.grant.StateChoice()
@@ -2012,28 +2030,29 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// Older sidecars can still save their file, but only a Pi-provided
 	// boundary can be paired with an SSE cursor.
 	var snapshot TranscriptSnapshot
-	if sequence > 0 && size > 0 {
-		snapshot = TranscriptSnapshot{Messages: projectSessionFile(file, committedThemes), Since: sequence}
+	if turn.sequence > 0 && turn.size > 0 {
+		snapshot = TranscriptSnapshot{Messages: shown, Since: turn.sequence}
 	}
 	// The session's owner, not the artifact's: a transcript can only attach to
 	// an artifact this session's owner actually holds, so an artifact id the
 	// model invented (or lifted from another library) fails with ErrNotFound
 	// instead of writing across the tenant boundary.
 	err := s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
-		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
+		ArtifactID: turn.artifactID, SessionID: s.ID, Title: title, SessionFile: file,
 		StatePrivate: statePrivate,
 	})
 	if err == nil && len(committedThemes) > 0 {
-		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, encodeCommittedThemes(committedThemes))
+		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, turn.artifactID, s.ID, title, encodeCommittedThemes(committedThemes))
 	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.committedThemes = committedThemes // only changes under the persistence gate
 	if snapshot.Since > 0 {
-		s.mu.Lock()
 		s.settledTranscript = snapshot
-		s.mu.Unlock()
 	}
 }
 

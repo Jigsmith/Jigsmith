@@ -110,10 +110,14 @@ func (w *wire) heartbeat() {
 	}
 }
 
-// send writes one message, or fails with ErrLost. A failed write may have sent
+// send writes one message, or fails with ErrLost. One over maxMessage fails with
+// ErrTooLarge and leaves the connection as it was. A failed write may have sent
 // part of a frame, so it closes the connection rather than leave the stream
 // unreadable. The cause, which names internal addresses, goes to the log only.
 func (w *wire) send(kind frameType, payload []byte) error {
+	if len(payload) > maxMessage {
+		return ErrTooLarge
+	}
 	w.sending[kind].Lock()
 	defer w.sending[kind].Unlock()
 	for {

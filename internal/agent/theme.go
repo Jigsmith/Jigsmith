@@ -153,6 +153,16 @@ func (s *Session) themeHistoryPosition(ctx context.Context, artifactID string) (
 	return len(Messages(transcript)) + 1, nil
 }
 
+// placeLaterThemes moves choices made after a turn finished behind the rows that
+// turn shows. Their positions were taken from History, which did not have the
+// turn yet if its save was still running.
+func placeLaterThemes(later []committedTheme, rows int) {
+	for i := range later {
+		rows++
+		later[i].Position = max(later[i].Position, rows)
+	}
+}
+
 // prepareThemeCommit is the theme adapter's durable half of a committed
 // choice: it saves the artifact's theme and History record atomically and
 // returns the in-memory update for the shared resolver to apply under mu.

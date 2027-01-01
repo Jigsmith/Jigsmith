@@ -38,21 +38,29 @@ func awaitDone(t *testing.T, s *Session) {
 	}
 }
 
-// A worker that stops takes idle chats down at once and lets a turn finish.
+// A worker that stops takes idle chats down and lets a turn finish, including
+// one whose prompt was accepted but has not started yet.
 func TestDrainingWorkerEndsSessionsWhenTheyPause(t *testing.T) {
 	m := newLimitedManager(t)
 	worker := onWorker(t, m, 2)
 	idle, busy := createSession(t, m, 7), createSession(t, m, 7)
-	busy.mu.Lock()
-	busy.streaming = true
-	busy.mu.Unlock()
+	idle.mu.Lock()
+	idle.lastActive = time.Now().Add(-drainQuiet)
+	idle.mu.Unlock()
+	busy.finishPromptAdmission()
 
 	drained := make(chan struct{})
 	go func() { worker.Drain(context.Background()); close(drained) }()
 	awaitDone(t, idle)
 	time.Sleep(2 * drainPoll)
-	assert.NotNil(t, m.Get(7, busy.ID), "a running turn is not interrupted")
+	assert.NotNil(t, m.Get(7, busy.ID), "an accepted prompt is not cut off")
 
+	busy.mu.Lock()
+	busy.streaming = true
+	busy.lastActive = time.Now().Add(-drainQuiet)
+	busy.mu.Unlock()
+	time.Sleep(2 * drainPoll)
+	assert.NotNil(t, m.Get(7, busy.ID), "a running turn is not interrupted")
 	busy.mu.Lock()
 	busy.streaming = false
 	busy.mu.Unlock()
@@ -133,7 +141,7 @@ type slowHistory struct {
 
 func (p slowHistory) History(_ context.Context, size int64) (string, error) {
 	p.asked <- size
-	return fmt.Sprintf("{\"size\":%d}\n", size), <-p.reply
+	return fmt.Sprintf("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"to %d\"}}\n", size), <-p.reply
 }
 
 func settlingSession(t *testing.T) (*Session, slowHistory, *capturedTranscriptStore) {
@@ -174,7 +182,7 @@ func TestNothingWaitsForAConversationBeingSaved(t *testing.T) {
 	process.reply <- nil
 	s.persisting.Wait()
 	assert.Empty(t, process.asked)
-	assert.JSONEq(t, `{"size":3}`, saved.saved.SessionFile)
+	assert.Contains(t, saved.saved.SessionFile, `"to 3"`)
 }
 
 func TestAConversationThatCannotBeReadIsNotSaved(t *testing.T) {
@@ -187,7 +195,62 @@ func TestAConversationThatCannotBeReadIsNotSaved(t *testing.T) {
 	settleAt(s, 2)
 	process.reply <- nil
 	s.persisting.Wait()
-	assert.JSONEq(t, `{"size":2}`, saved.saved.SessionFile)
+	assert.Contains(t, saved.saved.SessionFile, `"to 2"`)
+}
+
+func TestATurnTooLargeToKeepLeavesTheOneBeforeIt(t *testing.T) {
+	s, process, saved := settlingSession(t)
+	settleAt(s, 1)
+	<-process.asked
+	settleAt(s, 2)
+	settleAt(s, agentrun.MaxHistoryBytes+1)
+	process.reply <- nil
+	process.reply <- nil
+	s.persisting.Wait()
+	assert.Contains(t, saved.saved.SessionFile, `"to 2"`)
+}
+
+// A theme chosen in the next turn is not part of the one still being saved.
+func TestALaterThemeChoiceStaysBehindTheTurnBeingSaved(t *testing.T) {
+	s, process, saved := settlingSession(t)
+	s.committedThemes = []committedTheme{{Token: "earlier", Look: store.LookIris, Position: 1}}
+	settleAt(s, 1)
+	<-process.asked
+	// Placed by what History showed: the earlier choice alone.
+	s.mu.Lock()
+	s.committedThemes = append(s.committedThemes, committedTheme{Token: "later", Look: store.LookGrove, Position: 2})
+	s.mu.Unlock()
+	process.reply <- nil
+	s.persisting.Wait()
+
+	shown := s.settledTranscript.Messages
+	require.Len(t, shown, 2)
+	assert.Equal(t, store.LookIris, shown[0].Theme.Look)
+	assert.Equal(t, "to 1", shown[1].Text)
+
+	history := projectSessionFile(saved.saved.SessionFile, decodeCommittedThemes(saved.choices))
+	require.Len(t, history, 3)
+	assert.Equal(t, "to 1", history[1].Text)
+	assert.Equal(t, store.LookGrove, history[2].Theme.Look)
+}
+
+// Output can outlast the process that printed it. The session stays open for
+// whoever is reading, and takes nobody new.
+func TestAnExitedSessionCannotBeJoined(t *testing.T) {
+	m := newLimitedManager(t)
+	path := filepath.Join(t.TempDir(), "pi")
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\nsleep 2 &\n"), 0o700))
+	m.cfg.PiBin = path
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, Provider: "anthropic", APIKey: "k"})
+	require.NoError(t, err)
+	<-s.processExited
+	assert.Nil(t, m.Get(7, s.ID))
+	select {
+	case <-s.Done():
+		t.Fatal("the session closed before its output ended")
+	default:
+	}
+	awaitDone(t, s)
 }
 
 // Whoever is waiting on Pi learns that its machine is gone, not just that a

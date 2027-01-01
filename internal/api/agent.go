@@ -232,11 +232,14 @@ func writeAgentCreateError(w http.ResponseWriter, r *http.Request, op string, er
 
 // writeAgentGatewayError reports a message Pi did not take.
 func writeAgentGatewayError(w http.ResponseWriter, r *http.Request, err error) {
-	message := err.Error()
-	if errors.Is(err, agentrun.ErrLost) {
-		message = messages.Text(requestLocale(r), "server.agent.connectionLost")
+	switch {
+	case errors.Is(err, agentrun.ErrLost):
+		writeError(w, http.StatusBadGateway, messages.Text(requestLocale(r), "server.agent.connectionLost"))
+	case errors.Is(err, agentrun.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, messages.Text(requestLocale(r), "server.agent.messageTooLarge"))
+	default:
+		writeError(w, http.StatusBadGateway, err.Error())
 	}
-	writeError(w, http.StatusBadGateway, message)
 }
 
 func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {

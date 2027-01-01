@@ -1348,8 +1348,9 @@ session from a stored conversation instead of a blank one.
 
 - The manager writes the stored session file into the new session's scratch
   directory and spawns Pi with the same `--session` flag, so Pi has the
-  conversation exactly as it was at its last settled turn (a turn that was still
-  running when the last session ended never finished, and is not continued).
+  conversation exactly as it was at its last saved turn. A turn is saved just
+  after it settles. One still running when the last session ended never
+  finished, and is not continued.
 - The session **keeps the conversation's identity**: same id, so the same
   `agent_transcripts` row keeps growing and the versions it writes carry the same
   `session_id`; the title is kept rather than rederived.

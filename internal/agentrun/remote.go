@@ -362,6 +362,9 @@ func (i remoteInput) Write(b []byte) (int, error) {
 	result, err := i.process.writes.ask(context.Background(), link, func(id uint64) error {
 		return link.send(frameStdin, append(binary.BigEndian.AppendUint64(make([]byte, 0, 8+len(b)), id), b...))
 	})
+	if errors.Is(err, ErrTooLarge) {
+		return 0, err
+	}
 	if err != nil {
 		return len(b), err
 	}

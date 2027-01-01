@@ -25,6 +25,9 @@ var ErrBusy = errors.New("every agent worker is at capacity")
 // ErrLost means the connection to a worker ended, and Pi and its files with it.
 var ErrLost = errors.New("the connection to the agent worker ended")
 
+// ErrTooLarge means a message was not sent, because a worker would refuse it.
+var ErrTooLarge = errors.New("too large to send to an agent worker")
+
 // Spec describes one Pi process without naming any path, because the machine
 // that runs it chooses where its files live.
 type Spec struct {

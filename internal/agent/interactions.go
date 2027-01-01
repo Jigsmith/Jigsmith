@@ -423,6 +423,9 @@ func (s *Session) writePi(ctx context.Context, line []byte, admit func() error) 
 			}
 			return ErrInteractionClosed
 		}
+		if errors.Is(err, agentrun.ErrTooLarge) {
+			return err
+		}
 		return errInteractionDeliveryFailed
 	}
 	return nil

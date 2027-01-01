@@ -33,6 +33,6 @@ func persistNow(s *Session, artifactID string) {
 	if file, err := s.process.History(context.Background(), 0); err == nil && file != "" {
 		releasePersist, _ := s.acquirePersist(context.Background())
 		defer releasePersist()
-		s.persistTranscript(artifactID, 0, 0, file)
+		s.persistTranscript(&settledTurn{artifactID: artifactID, themes: len(s.committedThemes)}, file)
 	}
 }

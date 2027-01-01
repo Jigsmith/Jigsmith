@@ -161,6 +161,18 @@ func TestRunnersBehaveTheSame(t *testing.T) {
 	}
 }
 
+// Refusing one message must not cost the conversation.
+func TestAMessageTooLargeForAWorkerIsRefusedAlone(t *testing.T) {
+	_, server := serveWorker(t, fakePi(t, echoPi), 1)
+	c := startConversation(t, remoteTo(t, server.URL), Spec{})
+	tooLarge := make([]byte, maxMessage)
+	require.ErrorIs(t, c.WriteFile("selection.json", tooLarge), ErrTooLarge)
+	n, err := c.Stdin().Write(tooLarge)
+	require.ErrorIs(t, err, ErrTooLarge)
+	assert.Zero(t, n)
+	assert.Equal(t, "echo still here", c.ask("still here"))
+}
+
 // The process can be reaped before anyone has read what it printed last.
 func TestFinalOutputOutlivesTheProcess(t *testing.T) {
 	local := fakePi(t, "#!/bin/sh\necho first\necho last\n")
