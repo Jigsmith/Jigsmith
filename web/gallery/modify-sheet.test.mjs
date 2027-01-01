@@ -376,3 +376,14 @@ test('a flick goes one size, however fast', () => {
   pull(100, 60);
   assert.equal(size(), 'closed');
 });
+
+test('opened still, it is there at once; closing it then moves', () => {
+  const { sheet, edge, size } = build({ still: false });
+  sheet.show(true, 'half', { still: true });
+  assert.equal(size(), 'half');
+  assert.equal(edge(), HALF);
+  assert.equal(sheet.isMoving(), false);
+  sheet.show(false, 'half', { still: true });
+  assert.equal(sheet.isMoving(), true);
+  sheet.dispose();
+});

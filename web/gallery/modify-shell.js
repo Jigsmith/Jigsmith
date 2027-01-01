@@ -69,6 +69,9 @@ const FLOAT_STORAGE_KEY = 'exhibit:modify-float';
 const ABOVE_GAP_PX = 8;
 
 const CLICK_SUPPRESSION_MS = 400;
+// What the page's own address opens the conversation for: it is simply open, and
+// nothing in it moves from under a first tap.
+const OPENED_BY_THE_PAGE = new Set(['live', 'history', 'build']);
 
 // The entrance (design §1): light rises from the bottom edge, meets at the top
 // over roughly 450ms, and its swell settles shortly after.
@@ -207,6 +210,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The conversation on a phone. On a wide window it is never shown, and does
   // nothing.
   let sheetSize;
+  let sheetStill = false;
   const sheet = createSheet({
     root, listen,
     handle: elements.grabber,
@@ -256,12 +260,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // Only a phone has the sheet, and a window can become one.
   function syncSheet() {
-    sheet.show(state.surface === 'conversation' && !isWide(), sheetSize);
+    sheet.show(state.surface === 'conversation' && !isWide(), sheetSize, { still: sheetStill });
   }
 
   // Marks go on the artifact itself, never on a picture of it.
   function marksInPlace() {
     return state.intent === 'modify' && !isThumbnail();
+  }
+
+  function marksDrawn() {
+    return services.marks?.getState?.()?.marks?.length ?? 0;
   }
 
   function applyServices() {
@@ -314,15 +322,16 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return document.body?.classList?.contains?.('pip-inset') !== false;
   }
 
-  // Where Modify's bar begins, measured from the stage's top, at rest: taken
-  // while the field holds one line, so a longer message growing the bar does
-  // not resize the artifact under the person's hands.
-  let restingClearance = null;
-  function measureClearance() {
-    if (state.intent !== 'modify' || (elements.request && elements.request.value !== '')) return;
+  // How much of the stage's foot Modify's bar takes at rest: measured while the
+  // field holds one line and no marks, so a longer message or a mark growing the
+  // bar does not resize the artifact under the person's hands.
+  let restingBar = null;
+  function measureRestingBar() {
+    if (state.intent !== 'modify') return;
+    if (elements.request?.value || (restingBar !== null && marksDrawn() > 0)) return;
     const bar = elements.bar?.getBoundingClientRect?.();
     if (!bar || !bar.height) return;
-    restingClearance = Math.round(bar.top - stageFrame().top - BAR_CLEARANCE_GAP_PX);
+    restingBar = Math.round(stageFrame().top + stageSize().height - bar.top + BAR_CLEARANCE_GAP_PX);
   }
 
   // An overlay artifact keeps the bar's height in var(--jigsmith-bar) to keep
@@ -597,8 +606,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // An overlay artifact runs under the bar by design and is told how much
       // of it the bar covers (barCover) rather than being shrunk to clear it.
       let bottom = height - inset;
-      if (inBand() && restingClearance !== null) {
-        bottom = Math.min(bottom, restingClearance);
+      if (inBand() && restingBar !== null) {
+        bottom = Math.min(bottom, height - restingBar);
       }
       return fitInto({
         x: inset,
@@ -737,7 +746,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function layout() {
     if (!elements.stage) return;
     const size = stageSize();
-    measureClearance();
+    measureRestingBar();
     const box = artifactBox(size);
     // The picture can move without a change of surface (a question lifts it,
     // the keyboard or a growing reply row pushes it): its light steps aside
@@ -1167,6 +1176,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // One with nothing in it yet needs no more than half.
     const empty = !elements.messages?.children?.length;
     sheetSize = source === 'question' || anchor ? 'full' : empty ? 'half' : undefined;
+    sheetStill = OPENED_BY_THE_PAGE.has(source);
     // The expanded state and the reply row's own lines first, so the layout
     // measures the reply row at the height it opens with.
     copyDraftToReply();
@@ -1296,7 +1306,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // How many marks go with the reply, over a conversation that can be marked beside.
   function syncDraftCarry() {
-    const marks = services.marks?.getState?.()?.marks?.length ?? 0;
+    const marks = marksDrawn();
     const carry = state.surface === 'conversation' && state.run !== 'asking' && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
     if (carry && elements.draftCarryText) {

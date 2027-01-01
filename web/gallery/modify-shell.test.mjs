@@ -445,6 +445,45 @@ test('a page with only History leaves Modify as its sheet is put away', async ()
   assert.equal(page.root.dataset.intent, 'use', 'there is no pill to leave by');
 });
 
+test('a mark growing the bar moves the artifact neither then nor as the sheet opens', async () => {
+  const page = await loadShell();
+  seatBar(page);
+  page.harness.document.body = { classList: { contains: (name) => name === 'pip-inset' } };   // it ends above the bar
+  page.byId('modify-request').value = '';
+  let marks = [];
+  page.services.marks.getState = () => ({ marks });
+  const stage = page.byId('modify-stage');
+  const resize = () => { for (const fn of page.windowListeners.resize) fn(); };
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  const placed = stage.style.transform;
+  assert.match(placed, /scale/);
+
+  marks = [{ id: 'm1' }];
+  page.byId('pip').rect = { left: 0, top: 590, width: 390, height: 110, right: 390, bottom: 700 };
+  page.shell.setMarks({ marks });
+  resize();
+  assert.equal(stage.style.transform, placed);
+  await page.byId('modify-grabber').fire('click');
+  assert.equal(page.root.dataset.surface, 'conversation');
+  assert.equal(stage.style.transform, placed);
+
+  // And once it is gone, the bar is measured again.
+  await page.byId('modify-float').fire('click');
+  marks = [];
+  resize();
+  assert.notEqual(stage.style.transform, placed);
+});
+
+test('a page opened at a conversation has its sheet up already', async () => {
+  for (const [source, moves] of [['live', false], ['history', false], ['build', false], ['manual', true]]) {
+    const page = await loadShell();
+    seatBar(page);
+    page.shell.openConversation({ source });
+    assert.equal(page.root.classList.contains('modify-sheet-moving'), moves, source);
+    page.shell.dispose();
+  }
+});
+
 test('marks made above a half sheet are counted in it', async () => {
   const page = await loadShell();
   let marks = [];

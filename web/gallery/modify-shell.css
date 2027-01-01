@@ -1318,7 +1318,8 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
     font-size: var(--text-secondary);
     text-align: center;
   }
-  #messages:empty ~ .modify-empty {
+  /* With only History there is no reply to start one in. */
+  #modify-mode:not([data-modify-history="true"]) #messages:empty ~ .modify-empty {
     display: block;
   }
 }

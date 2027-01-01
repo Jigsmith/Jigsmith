@@ -322,12 +322,14 @@ export function createSheet({
   return {
     // The conversation is open, or not. `size` asks for one; else the last used.
     // Whoever says so takes the sheet from a finger that has it, unless the
-    // finger is what opened it.
-    show(open, size = preferred) {
+    // finger is what opened it. `still` opens it with no way up: it is just there.
+    show(open, size = preferred, { still = false } = {}) {
       if (!inUse()) { leave(); return; }
       if (open === (stop !== 'closed')) return;
-      if (pulledOpen) stop = preferred;
-      else travelTo(open ? size : 'closed', { from: dropDrag() });
+      if (pulledOpen) { stop = preferred; return; }
+      const from = dropDrag();
+      const next = open ? size : 'closed';
+      travelTo(next, { from: open && still ? tops()[next] : from });
     },
     // Gives what is in it all the room there is.
     raise() { if (stop !== 'closed') travelTo('full', { from: dropDrag() }); },
