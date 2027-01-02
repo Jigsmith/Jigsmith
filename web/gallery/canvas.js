@@ -154,7 +154,7 @@ function homeHistory() {
 
 // The return destination belongs to the item, never to a grid slot.
 // Reversing a flight retains its exact pose and momentum.
-function change(item, to, fromHistory = false) {
+function change(item, to, { fromHistory = false, keyboard = false } = {}) {
   if (to === 'window' && !item.live && world.items.filter(i => i.live).length >= windowLimit) {
     notice('limit');
     return;
@@ -211,7 +211,7 @@ function change(item, to, fromHistory = false) {
     // Keep a keyboard user's place as the launch control disappears.
     // For pointer users, focusing Back here can eat the first click
     // into an input in a nested Firefox document.
-    if (document.activeElement?.matches(':focus-visible')) {
+    if (keyboard || document.activeElement?.matches(':focus-visible')) {
       focusAfterPaint = () => {
         const button = surface.views.get(item)?.root.querySelector('.window.full .back');
         if (!button) return false;
@@ -232,7 +232,7 @@ function change(item, to, fromHistory = false) {
 }
 
 function back(fromHistory = false) {
-  if (focused()) change(flight.item, flight.item.live ? 'window' : 'glance', fromHistory);
+  if (focused()) change(flight.item, flight.item.live ? 'window' : 'glance', { fromHistory });
 }
 
 function gripHome() {
@@ -347,8 +347,12 @@ stage.addEventListener('click', event => {
   if (!item) return;
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.matches('.launch,.name,.expand,.magnify')) change(item, 'focus');
-  else if (button.matches('.keep,.leave')) change(item, 'window');
+  if (button.matches('.launch,.name,.expand,.magnify')) {
+    // Firefox may omit :focus-visible after touch even on an Enter key.
+    // Keyboard activation has no click count. The touch handler's own
+    // button.click() also has no count, but is a synthetic event.
+    change(item, 'focus', { keyboard: event.isTrusted && event.detail === 0 });
+  } else if (button.matches('.keep,.leave')) change(item, 'window');
   else if (button.matches('.minimize')) change(item, 'glance');
   else if (button.matches('.back,.home')) back();
   else if (button.matches('.handle') && !focused()) { item.z = ++world.front; wake(); }
@@ -424,7 +428,7 @@ window.addEventListener('popstate', event => {
   atHomeEntry = !!event.state?.canvasHome;
   if (leavingHome && !focused()) return history.back();
   const item = world.byID.get(event.state?.canvas);
-  if (item && !item.hidden) change(item, 'focus', true);
+  if (item && !item.hidden) change(item, 'focus', { fromHistory: true });
   else if (flight?.to === 'focus') back(true);
 });
 function resize() {
