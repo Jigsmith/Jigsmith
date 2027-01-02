@@ -8,6 +8,31 @@ import { loadPageScript } from './testdom.mjs';
 
 const script = fileURLToPath(new URL('../../internal/api/assets/gallery/api-module.js', import.meta.url));
 
+test('a page can observe outstanding owner and viewer decisions independently of state and reads', async () => {
+  const owner = Promise.withResolvers();
+  const viewer = Promise.withResolvers();
+  const page = loadPageScript([], {
+    Headers, apiFetch: () => owner.promise, fetch: () => viewer.promise, apiStateFetch: async () => {},
+  });
+  const api = await page.loadModule(script);
+  const path = '/api/artifacts/example';
+  const seen = new Map();
+  api.observePageWrites((url, pending) => seen.set(url, pending));
+  api.apiFetch(path);
+  api.viewerFetch(path + '/inference', { method: 'GET' });
+  api.apiStateFetch(path + '/state', { method: 'PUT' });
+  assert.equal(seen.size, 0);
+  const grant = path + '/relay-grant';
+  const patch = api.apiFetch(path, { method: 'PATCH' });
+  const consent = api.viewerFetch(grant, { method: 'PUT' });
+  assert.equal(seen.get(path), patch);
+  assert.equal(seen.get(grant), consent);
+  owner.resolve(new Response());
+  viewer.reject(new Error('offline'));
+  assert.equal((await patch).ok, true);
+  await assert.rejects(consent, /offline/);
+});
+
 async function loadReader() {
   const page = loadPageScript([], {});
   const { readMutationResponse } = await page.loadModule(script);

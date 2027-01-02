@@ -1,9 +1,21 @@
 // The trusted viewer still owns its own consent dialogs, relay and saved
 // data. Load only the controllers present in this version of the page.
 import { Application } from '../stimulus/stimulus.js';
+import { observePageWrites } from './api-module.js';
 import ModalController from './modal-controller.js';
 import AccessReviewController from './access-review-controller.js';
 import './detail.js';
+
+// Keep each permission or account decision alive even if its prompt closes.
+// Running a relay request or inference also uses POST, but those calls belong
+// to the guest and must not keep a window open indefinitely.
+observePageWrites((path, request) => {
+  if (/^\/api\/artifacts\/[^/]+\/(relay|inference|opened)(\?|$)/.test(path)) return;
+  const hold = event => event.preventDefault();
+  const release = () => document.removeEventListener('jigsmith:canvas-release', hold);
+  document.addEventListener('jigsmith:canvas-release', hold);
+  request.then(release, release);
+});
 
 // Share the enclosing canvas's session renewal, without starting a second
 // SDK or a second set of controllers in each window. The API client still

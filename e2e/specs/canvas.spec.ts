@@ -563,6 +563,38 @@ test('the returning document can be caught in flight or give way to a different 
   await expect(page.locator('.runner iframe')).toHaveCount(1);
 });
 
+test('an outstanding network permission decision keeps its viewer until the choice is saved', async ({ page, api, artifacts }) => {
+  const origin = 'https://weather.example.test';
+  const { id } = await artifacts.create(`<script>fetch("${origin}", {mode:"no-cors"}).catch(() => {})</script>`, 'Weather');
+  const path = '/api/artifacts/' + id + '/origins';
+  let decision!: Route;
+  await page.route('**' + path, route => {
+    if (route.request().method() === 'POST') decision = route;
+    else return route.continue();
+  });
+  await page.goto('/canvas');
+  const item = piece(page, 'Weather');
+  const viewer = item.frameLocator('.runner iframe');
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await viewer.locator('#net-never').tap();
+  try {
+    await expect.poll(() => !!decision).toBeTruthy();
+    await item.locator('.back').tap();
+    await expect(page.locator('#notice')).toContainText('unsaved');
+    await expect(item.locator(full)).toBeVisible();
+  } finally {
+    await decision?.continue();
+  }
+  await expect(viewer.locator('#net-modal')).toBeHidden();
+  expect(await (await api.get(path)).json()).toContainEqual(expect.objectContaining({ origin, decision: 'block' }));
+  await item.locator('.back').tap();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await expect(viewer.locator('#net-modal')).toBeHidden();
+});
+
 const notebook = `<input aria-label="Note" onchange="localStorage.setItem('note', this.value)">
   <script>document.querySelector('input').value = localStorage.getItem('note') || ''</script>`;
 
