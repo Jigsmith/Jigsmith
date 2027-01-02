@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/momja/Jigsmith/internal/chromium"
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,8 +87,8 @@ func TestStorageUsageRingBrowser(t *testing.T) {
 	before := ringRequests.Load()
 	require.NoError(t, chromedp.Do(ctx,
 		chromedp.Evaluate[chromedp.Void](`window.oldRail = document.querySelector('.gallery-rail')`),
-		chromedp.Click(chromedp.CSS(`.gallery-spaces a[href="/search"]`)),
-		chromedp.Poll[chromedp.Void](`location.pathname === "/search" && document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-usage-ring') !== null`, chromedp.WithPollingTimeout(5*time.Second))))
+		chromedp.Click(chromedp.CSS(`.gallery-spaces a[href="/shared"]`)),
+		chromedp.Poll[chromedp.Void](`location.pathname === "/shared" && document.querySelector('.gallery-spaces [aria-current="page"]').getAttribute('href') === "/shared" && document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-usage-ring') !== null`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Greater(t, ringRequests.Load(), before, "the swapped-in desktop rail loads the ring again")
 
 	// Resizing back to phone hides it without a fresh request; the markup is
@@ -95,4 +97,49 @@ func TestStorageUsageRingBrowser(t *testing.T) {
 	setViewport(390, 844, true)
 	check(`getComputedStyle(document.querySelector('.gallery-rail-usage')).display === 'none'`, "the phone layout hides a ring left by a desktop resize")
 	require.Equal(t, before, ringRequests.Load())
+}
+
+func TestStorageUsageRingDoesNotCoverCrowdedFiltersBrowser(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.Entitlements = enforcing(1000)
+	created := doJSON(t, r, "POST", "/api/artifacts", map[string]any{
+		"title": "Ring fixture", "body": "<html>" + strings.Repeat("x", 237) + "</html>", "network_allowlist": []string{},
+	})
+	require.Equal(t, http.StatusCreated, created.Code)
+	for i := 0; i < 24; i++ {
+		require.NoError(t, r.cfg.Store.CreateTag(t.Context(), &store.Tag{
+			ID: fmt.Sprintf("crowded-tag-%02d", i), OwnerID: defaultOwnerID,
+			Name: fmt.Sprintf("Tag %02d", i), Color: "#377a64",
+		}))
+	}
+	app := httptest.NewServer(r)
+	defer app.Close()
+	r.cfg.AppOrigin = app.URL
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, cancel, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1280, Height: 800, DeviceScaleFactor: 1})
+	require.NoError(t, err)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.gallery-usage-ring`))))
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+  const filters = document.querySelector('.gallery-rail-filters');
+  const options = filters.querySelectorAll('.gallery-filter-section a');
+  const last = options[options.length - 1];
+  filters.scrollTop = filters.scrollHeight;
+  const filterRect = filters.getBoundingClientRect();
+  const ringRect = document.querySelector('.gallery-rail-usage').getBoundingClientRect();
+  const optionRect = last.getBoundingClientRect();
+  const hit = document.elementFromPoint(optionRect.left + optionRect.width / 2, optionRect.top + optionRect.height / 2);
+  return filters.scrollHeight > filters.clientHeight &&
+    ringRect.top >= filterRect.bottom - 1 &&
+    optionRect.bottom <= filterRect.bottom + 1 &&
+    hit?.closest('.gallery-filter-section a') === last;
+})()`))
+	require.NoError(t, err)
+	require.True(t, ok, "a crowded filter list scrolls above the ring, leaving its last control clickable and uncovered")
 }
