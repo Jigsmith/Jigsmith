@@ -684,6 +684,34 @@ test('pending saves pin a viewer and a successful save is in the next real glanc
   await expect(tool(item).getByLabel('Startup counter')).toHaveText('1');
 });
 
+test('a timed-out glance replacement releases both documents and retries on the next visit', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(counter, 'Counter');
+  expect((await api.put('/api/artifacts/' + id + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
+  let renders = 0;
+  await page.route('**/w/' + id + '?*', route => ++renders === 2 ? route.abort() : route.continue());
+  await page.goto('/canvas');
+  const item = piece(page, 'Counter');
+  const well = item.locator('.card-widget');
+  const displayed = well.frameLocator('.widget-ready').locator('output');
+  await expect(displayed).toHaveText('0');
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await tool(item).getByRole('button', { name: 'Increment' }).click();
+  await expect(item.frameLocator('.runner iframe').locator('body')).toHaveAttribute('data-canvas-changed', '');
+  await item.locator('.back').tap();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await expect(well.locator('.card-widget-monogram')).toBeVisible({ timeout: 15000 });
+  // Hiding the old iframe would leave the author's scripts running.
+  await expect(well.locator('iframe')).toHaveCount(0);
+  expect(renders).toBe(2);
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await item.locator('.back').tap();
+  await expect(displayed).toHaveText('1');
+  await expect(well.locator('iframe')).toHaveCount(1);
+  expect(renders).toBe(3);
+});
+
 test('returning uses the latest choice of default or custom glance', async ({ page, artifacts, api }) => {
   const { id } = await artifacts.create(counter, 'Changing');
   const path = '/api/artifacts/' + id + '/widget';

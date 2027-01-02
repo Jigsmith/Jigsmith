@@ -50,6 +50,15 @@ async function preview(view, image = true) {
   view.well.classList.remove('widget-failed');
   view.well.classList.toggle('has-frame', !!node);
   if (!node) return retire();
+  node.addEventListener('jigsmith:widget-failed', () => {
+    if (view.preview !== node) return;
+    // Abort retires the previous paint as well. Keep the request slot so
+    // ordinary canvas updates cannot retry in a loop. The missing preview
+    // will compare stale against the next viewer's revision.
+    request.abort();
+    dispose(node);
+    view.preview = null;
+  }, { once: true });
   if (view.previous) {
     node.addEventListener(node.tagName === 'IMG' ? 'load' : '__avresolved', retire, { once: true });
     request.signal.addEventListener('abort', retire, { once: true });

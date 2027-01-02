@@ -115,6 +115,9 @@
       // An expired picture may have revealed the monogram during a slow load.
       if (!failed && !well.classList.contains('has-frame')) well.classList.add('has-frame');
     }
+    // The page may need to release a previous paint even when the new
+    // document never sent a message. Leave late recovery up to the owner.
+    if (failed) preview.dispatchEvent(new CustomEvent('jigsmith:widget-failed'));
   }
 
   function watch(preview) {
