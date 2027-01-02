@@ -31,7 +31,7 @@
   line-height: 1.45;
   resize: none;
 }
-.prompt-box textarea::placeholder, .prompt-title input::placeholder { color: var(--color-placeholder); opacity: 1; }
+.prompt-box textarea::placeholder { color: var(--color-placeholder); opacity: 1; }
 /* The ring belongs to the whole box while writing. */
 :root .prompt-box textarea:focus-visible, #modify-mode .prompt-box textarea:focus-visible, .prompt-box textarea:focus { outline: none; box-shadow: none; }
 .prompt-tools { display: flex; align-items: center; gap: 4px; min-width: 0; }

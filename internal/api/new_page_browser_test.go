@@ -59,9 +59,13 @@ func TestNewPageChooserBrowser(t *testing.T) {
 						const hit = el => { const r = el.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; };
 						if (selected.dataset.mode === 'agent') {
 							const box = document.querySelector('#agent-panel .prompt-box');
+							const title = box.querySelector('#agent-title');
+							const prompt = box.querySelector('#agent-description');
 							const starters = document.querySelector('.starter-picker');
 							return !selected.getClientRects().length && routes.slice(1).every(hit) &&
 								[...box.querySelectorAll('button,input,textarea')].every(hit) &&
+								title.getBoundingClientRect().bottom <= prompt.getBoundingClientRect().top &&
+								title.labels[0].innerText.trim() === 'Optional' && !title.required &&
 								box.getBoundingClientRect().bottom < starters.getBoundingClientRect().top &&
 								starters.getBoundingClientRect().bottom < document.querySelector('.routes').getBoundingClientRect().top &&
 								document.querySelector('.routes').getBoundingClientRect().bottom < innerHeight;
@@ -367,6 +371,12 @@ func TestArtifactStartersBrowser(t *testing.T) {
 			}
 			b.eval(`window.titleField = document.querySelector('#agent-title'); window.brief = document.querySelector('#agent-description')`)
 			b.check(`brief.value.includes('25 minutes') && document.querySelector('[data-starter=timer]').ariaPressed === 'true'`)
+			// The whole title line edits the name. Enter takes the next step
+			// into the prefilled prompt without starting a build.
+			b.run(chromedp.Click(chromedp.CSS(".prompt-title .ph-pencil-simple")))
+			b.check(`document.activeElement === titleField && titleField.getBoundingClientRect().bottom <= brief.getBoundingClientRect().top`)
+			b.run(promptEnter())
+			b.check(`document.activeElement === brief && brief.value.includes('25 minutes') && titleField.value === 'Focus timer'`)
 			b.eval(`titleField.value = 'Writing'; brief.value = 'Give me 40 minutes'`)
 			b.run(chromedp.Click(chromedp.CSS("[data-starter=expenses]")))
 			b.check(`titleField.value === 'Expense log' && brief.value.includes('bar chart') && location.search === '?template=expenses'`)

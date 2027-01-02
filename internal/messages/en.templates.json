@@ -3427,6 +3427,10 @@
     "message": "No matches",
     "description": "Empty result when filtering prompt commands or connections."
   },
+  "templates.prompt.optional": {
+    "message": "Optional",
+    "description": "Hint beside the empty artifact title above the first AI prompt. The person may build without entering a title."
+  },
   "templates.prompt.optionalTitle": {
     "message": "Title (optional)",
     "description": "Accessible name for the optional title in the AI composer."

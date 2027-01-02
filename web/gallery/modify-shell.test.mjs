@@ -510,7 +510,12 @@ test('a linked app going to the reply and back does not move the artifact or wha
 });
 
 test('what the conversation opens to show gets the whole sheet', async () => {
-  for (const [options, size] of [[{ source: 'connection' }, 'full'], [{ anchor: 'turn-1' }, 'full'], [{ source: 'manual' }, 'half']]) {
+  for (const [options, size] of [
+    [{ source: 'connection' }, 'full'],
+    [{ source: 'build' }, 'full'],
+    [{ anchor: 'turn-1' }, 'full'],
+    [{ source: 'manual' }, 'half']
+  ]) {
     const page = await loadShell();
     seatBar(page);
     page.shell.openConversation(options);

@@ -51,6 +51,8 @@ func TestPromptBoxBrowser(t *testing.T) {
 			b.run(chromedp.Navigate(app.URL+"/new"), chromedp.WaitVisible(chromedp.CSS("#agent-description")))
 			b.eval(`window.promptField = document.querySelector('#agent-description'); window.picker = document.querySelector('#prompt-menu')`)
 			b.check(`document.documentElement.scrollWidth <= innerWidth && !document.querySelector('#prompt-tags').offsetHeight`)
+			b.check(`document.querySelector('.prompt-apps').getBoundingClientRect().right <= document.querySelector('.prompt-submit').getBoundingClientRect().left &&
+				(innerWidth < 390 || document.querySelector('.prompt-apps span').offsetWidth > 0)`)
 			journey.capture("create", width)
 			b.run(chromedp.SendKeys(chromedp.CSS("#agent-description"), "/tim"))
 			b.wait(`!picker.hidden && picker.querySelector('[aria-selected=true]').dataset.command === 'timer'`)
@@ -204,13 +206,14 @@ func TestBuildWithPromptAppsBrowser(t *testing.T) {
 		document.querySelector('#prompt-tags').hidden && !document.body.innerText.includes('placeholder page')`)
 	b.check(`!('onpagereveal' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches ||
 		['group', 'new', 'old'].every(part => window.handoff?.includes('::view-transition-' + part + '(artifact-prompt)'))`)
-	// Once the permission card arrives, the thumbnail should make room
-	// for the whole first message, including its last words.
+	// Leave room for both the first request and its connection review
+	// on a phone, even though the conversation opened before the send.
 	b.wait(`(() => {
 		const message = document.querySelector('#messages .modify-message-user').getBoundingClientRect();
-		const preview = document.querySelector('#modify-float');
-		const box = preview.getBoundingClientRect();
-		return !preview.getAnimations().length && (box.left >= message.right || box.top >= message.bottom || box.bottom <= message.top);
+		const header = document.querySelector('.modify-conversation-head').getBoundingClientRect();
+		const review = document.querySelector('#agent-connection-requests [data-connection-request]').getBoundingClientRect();
+		const reply = document.querySelector('#modify-reply').getBoundingClientRect();
+		return message.top >= header.bottom && message.bottom <= review.top && review.bottom <= reply.top;
 	})()`)
 	journey := connectionBrowser{t, b.ctx}
 	journey.capture("review-first-prompt", 390)

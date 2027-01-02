@@ -29,15 +29,17 @@
 <form id="agent-panel" autocomplete="off" novalidate>
   <h2 class="font-headline"><label for="agent-description">{{msg "templates.new.descriptionLabel"}}</label></h2>
   <div class="prompt-box">
-    {{template "promptTags"}}
     {{/* No form names. Even if the module fails to load, a native GET
          must never put the draft into history or request logs. */}}
+    <label class="prompt-title" for="agent-title">
+      <input type="text" id="agent-title" enterkeyhint="next" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
+      <span aria-hidden="true">{{msg "templates.prompt.optional"}}</span>
+      <i class="ph ph-pencil-simple" aria-hidden="true"></i>
+    </label>
+    {{template "promptTags"}}
     <textarea id="agent-description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
     <div class="prompt-tools">
       {{template "promptTools" .PromptApps}}
-      <label class="prompt-title"><i class="ph ph-pencil-simple" aria-hidden="true"></i>
-        <input type="text" id="agent-title" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
-      </label>
       <button class="btn prompt-submit" type="submit" disabled><span>{{msg "templates.new.agentWide"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
     </div>
   </div>
