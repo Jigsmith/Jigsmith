@@ -218,9 +218,13 @@ func (ro *Router) openPausedQuestion(w http.ResponseWriter, r *http.Request, own
 		serverError(w, r, "render paused question", err)
 		return
 	}
+	pausedQuestion := map[string]any{"request_id": turn.Question.ID, "html": card, "prompt": turn.Prompt, "previous": turn.Previous, "head": turn.Head}
+	if turn.Question.SubmissionID != "" {
+		pausedQuestion["submission_id"] = turn.Question.SubmissionID
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": req.ResumeSessionID, "stream_id": turn.Stream, "private_state": *private, "privacy_revision": turn.PrivacyRevision,
-		"paused_question": map[string]any{"request_id": turn.Question.ID, "html": card, "prompt": turn.Prompt, "previous": turn.Previous, "head": turn.Head},
+		"paused_question": pausedQuestion,
 	})
 }

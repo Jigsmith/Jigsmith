@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 )
 
@@ -27,6 +28,10 @@ type Interaction struct {
 	DecisionCommitted bool              `json:"-"`
 	// Decision is the terminal state the committed decision settles to.
 	Decision string `json:"-"`
+	// SubmissionID is the submission that owned the turn when this waiter was
+	// created. Snapshots and live events use it instead of whichever
+	// submission happens to be active when they publish.
+	SubmissionID string `json:"-"`
 }
 
 const (
@@ -137,6 +142,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 		s.mu.Unlock()
 		return false
 	}
+	interaction.SubmissionID = s.activeSubmission
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
 	interaction.Theme = cloneThemeRequest(interaction.Theme)
@@ -443,13 +449,9 @@ func (s *Session) expireInteractions(toolCallID string) {
 	}
 }
 
-func (s *Session) interactionChanged(id string) {
-	interaction, ok := s.Interaction(id)
-	if !ok {
-		return
-	}
+func interactionEventFields(interaction Interaction) map[string]any {
 	fields := map[string]any{
-		"type": "jigsmith_interaction", "requestId": id, "kind": interaction.Kind,
+		"type": "jigsmith_interaction", "requestId": interaction.ID, "kind": interaction.Kind,
 		"state": interaction.State, "revision": interaction.Revision,
 		"blocking": interaction.Blocking, "pending": interaction.Pending(),
 		"deliveryPending": interaction.DeliveryPending,
@@ -460,6 +462,34 @@ func (s *Session) interactionChanged(id string) {
 	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
 		fields["committed"] = true
 	}
-	event, _ := json.Marshal(fields)
-	s.broadcast(event)
+	if interaction.SubmissionID != "" {
+		fields["submission_id"] = interaction.SubmissionID
+	}
+	return fields
+}
+
+// pendingInteractionEventsLocked snapshots the unresolved waiters as the same
+// jigsmith_interaction events the live stream publishes. Caller holds s.mu.
+func (s *Session) pendingInteractionEventsLocked() []map[string]any {
+	events := make([]map[string]any, 0)
+	ids := make([]string, 0, len(s.interactions))
+	for id, interaction := range s.interactions {
+		if interaction.Pending() {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		events = append(events, interactionEventFields(s.interactions[id]))
+	}
+	return events
+}
+
+func (s *Session) interactionChanged(id string) {
+	interaction, ok := s.Interaction(id)
+	if !ok {
+		return
+	}
+	event, _ := json.Marshal(interactionEventFields(interaction))
+	s.publishEvent(event, eventMeta{accept: interaction.SubmissionID != "", submission: interaction.SubmissionID})
 }

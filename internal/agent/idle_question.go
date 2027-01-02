@@ -13,6 +13,7 @@ type idleQuestion struct {
 	turn                      *PausedTurn
 	owner                     int64
 	artifact, stream, request string
+	submission                string
 	private                   *bool
 	until                     time.Time
 }
@@ -28,7 +29,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 	if s.grant == nil || !s.grant.Scope().Modify || s.aborting || s.interactionsStopped {
 		return ""
 	}
-	var id string
+	var id, submission string
 	for _, i := range s.interactions {
 		if !i.Pending() || !i.Blocking {
 			continue
@@ -36,7 +37,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		if i.Kind != InteractionQuestions || id != "" {
 			return ""
 		}
-		id = i.ID
+		id, submission = i.ID, i.SubmissionID
 	}
 	if id != "" {
 		if m.idleQuestions == nil {
@@ -44,7 +45,7 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		}
 		m.idleQuestions[s.ID] = idleQuestion{
 			turn: m.keepTurn(s, id), owner: s.OwnerID, artifact: s.ArtifactID(), stream: s.StreamID, request: id,
-			private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
+			submission: submission, private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
 		}
 	}
 	return id
@@ -52,14 +53,34 @@ func (m *Manager) rememberQuestion(s *Session) string {
 
 // IdleQuestion identifies a lost waiter even if the browser missed the last
 // stream event. Other owners and ordinary session closures still see a 404.
-func (m *Manager) IdleQuestion(owner int64, id string) (stream, request string) {
+// The submission is the waiter's creation-time owner, empty for a plain turn.
+func (m *Manager) IdleQuestion(owner int64, id string) (stream, request, submission string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.idleQuestions[id]
 	if q.owner != owner || !time.Now().Before(q.until) {
-		return "", ""
+		return "", "", ""
 	}
-	return q.stream, q.request
+	return q.stream, q.request, q.submission
+}
+
+// IdleQuestionFor reports the request of the owner's paused waiter only for the
+// named stream, artifact (when supplied) and exact submission. A plain turn has
+// no submission owner, so a submission reconnect never aliases its question.
+func (m *Manager) IdleQuestionFor(owner int64, id, stream, artifact, submission string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	q := m.idleQuestions[id]
+	if q.owner != owner || stream == "" || q.stream != stream || !time.Now().Before(q.until) {
+		return ""
+	}
+	if submission == "" || q.submission != submission {
+		return ""
+	}
+	if artifact != "" && q.artifact != artifact {
+		return ""
+	}
+	return q.request
 }
 
 // PausedTurn is the submitted portion of a Modify turn. The browser still
@@ -81,9 +102,44 @@ type PausedTurn struct {
 func (s *Session) RememberModifyPrompt(prompt json.RawMessage, head int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.closed && !s.stopping && !s.guardBlocked && s.grant.Scope().Modify {
-		s.historyPrompt = prompt
-		s.historyHead = head
+	s.rememberModifyPromptLocked(prompt, head, "")
+}
+
+func (s *Session) rememberModifyPromptLocked(prompt json.RawMessage, head int, submission string) {
+	if len(prompt) == 0 || s.closed || s.stopping || s.guardBlocked || !s.grant.Scope().Modify {
+		return
+	}
+	s.historyPrompt = prompt
+	s.historyHead = head
+	s.historySubmission = submission
+}
+
+// rememberSubmissionHistoryLocked ties a validated Modify prompt to the
+// receipt's authoritative acceptance and releases the receipt's copy. Caller
+// holds s.mu.
+func (s *Session) rememberSubmissionHistoryLocked(r *submissionReceipt) {
+	if r == nil || r.historyRecorded || len(r.historyPrompt) == 0 {
+		return
+	}
+	prompt, head := r.historyPrompt, r.historyHead
+	r.historyRecorded = true
+	r.historyPrompt = nil
+	r.historyHead = 0
+	s.rememberModifyPromptLocked(prompt, head, r.id)
+}
+
+// clearSubmissionHistoryLocked drops a terminal receipt's retained prompt,
+// including the session snapshot it installed. Caller holds s.mu.
+func (s *Session) clearSubmissionHistoryLocked(r *submissionReceipt) {
+	if r == nil {
+		return
+	}
+	r.historyPrompt = nil
+	r.historyHead = 0
+	if s.historySubmission == r.id {
+		s.historyPrompt = nil
+		s.historyHead = 0
+		s.historySubmission = ""
 	}
 }
 
@@ -102,6 +158,41 @@ func (m *Manager) PausedTurns(owner int64, artifact string) map[string]*PausedTu
 		}
 	}
 	return turns
+}
+
+// AttachmentProtectionSessions lists conversation identities that may still
+// hold active, pending, paused or saving attachment references. It includes
+// draining sessions (which finish their final transcript save before leaving
+// m.sessions), reserved starts and unexpired paused-question markers so a
+// runtime staging sweep can skip whole conversations without racing them.
+func (m *Manager) AttachmentProtectionSessions() []string {
+	if m == nil {
+		return nil
+	}
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := make(map[string]bool, len(m.sessions)+len(m.starting)+len(m.idleQuestions))
+	out := make([]string, 0, len(m.sessions)+len(m.starting)+len(m.idleQuestions))
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for id := range m.sessions {
+		add(id)
+	}
+	for id := range m.starting {
+		add(id)
+	}
+	for id, q := range m.idleQuestions {
+		if now.Before(q.until) {
+			add(id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // A Stop from a paused tab must not end a newer process of the conversation.

@@ -22,9 +22,16 @@
 
 import { msg } from './messages.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
+import {
+  MAX_ATTACHMENT_FILES, MAX_IMAGE_BYTES, MAX_IMAGE_TOTAL_BYTES, MAX_TEXT_BYTES,
+  attachmentFileDescriptor, attachmentMimeType, fileArray, formatBytes,
+  isImageAttachment, normalizeSummaries, normalizeSummary, previewURLFor,
+  releasePreview, releaseAttachmentFiles
+} from './modify-attachments.js';
 
 const SEND_LABEL = msg("modify.composer.send");
 const QUEUE_LABEL = msg("modify.composer.queueChange");
+const UNCERTAIN_NOTICE = msg("modify.session.theRequestMayNotHaveReached");
 // The field grows with its text up to about five lines, then scrolls: a phone
 // keyboard leaves room for a message, not for a page.
 const AUTO_GROW_MAX_PX = 132;
@@ -38,23 +45,53 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 // pulseMark points the person's eye at the mark in the artifact (the shell's
 // light); marks.highlight asks the pen to outline it in the frame.
 export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
-  const composer = document.getElementById('modify-compose');
-  const request = document.getElementById('modify-request');
+  const byId = id => document.getElementById?.(id) || root?.querySelector?.('#' + id) || null;
+  const composer = byId('modify-compose');
+  const request = byId('modify-request');
   const requestHint = request?.placeholder;
-  const reply = document.getElementById('modify-reply-text');
-  const replySend = root?.querySelector?.('#modify-reply button[type="submit"]');
-  const connection = document.getElementById('modify-connection');
-  const notesRegion = document.getElementById('modify-notes');
-  const chipTemplate = document.getElementById('modify-mark-chip');
-  const micButton = document.getElementById('modify-mic');
-  const sendButton = document.getElementById('modify-send');
-  const status = document.getElementById('modify-draft-status');
-  const disclosure = document.getElementById('modify-voice-disclosure');
-  const caption = document.getElementById('modify-listening');
-  const listeningLabel = document.getElementById('modify-listening-idle');
-  const captionWords = document.getElementById('modify-listening-text');
-  const stopDictation = document.getElementById('modify-listening-stop');
-  const cancelDictationSend = document.getElementById('modify-listening-cancel');
+  const reply = byId('modify-reply-text');
+  const replyForm = byId('modify-reply');
+  const replySend = root?.querySelector?.('#modify-reply button[type="submit"]')
+    || replyForm?.querySelector?.('button[type="submit"]');
+  const connection = byId('modify-connection');
+  const notesRegion = byId('modify-notes');
+  const chipTemplate = byId('modify-mark-chip');
+  const micButton = byId('modify-mic');
+  const sendButton = byId('modify-send');
+  const status = byId('modify-draft-status');
+  const disclosure = byId('modify-voice-disclosure');
+  const caption = byId('modify-listening');
+  const listeningLabel = byId('modify-listening-idle');
+  const captionWords = byId('modify-listening-text');
+  const stopDictation = byId('modify-listening-stop');
+  const cancelDictationSend = byId('modify-listening-cancel');
+  const attachmentSurfaces = [
+    {
+      reply: false,
+      form: composer,
+      bar: byId('modify-attachments'),
+      list: byId('modify-attachment-list'),
+      empty: byId('modify-attachments-empty'),
+      clear: byId('modify-clear-attachments'),
+      dropHint: byId('modify-drop-hint'),
+      attach: byId('modify-attach'),
+      input: byId('modify-file-input'),
+      dragging: false
+    },
+    {
+      reply: true,
+      form: replyForm,
+      bar: byId('modify-reply-attachments'),
+      list: byId('modify-reply-attachment-list'),
+      empty: byId('modify-reply-attachments-empty'),
+      clear: byId('modify-reply-clear-attachments'),
+      dropHint: byId('modify-reply-drop-hint'),
+      attach: byId('modify-reply-attach'),
+      input: byId('modify-reply-file-input'),
+      dragging: false
+    }
+  ].filter(surface => surface.bar || surface.list || surface.attach || surface.input || surface.clear
+    || surface.form);
 
   const speech = dictationRecognition(window);
   const voice = connectModifyVoice({
@@ -86,6 +123,23 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let captionState = { listening: false, target: null, text: '', level: 0 };
   let chipSignature = '';
   let chipElements = [];
+  // Attachments (Exh-b81t): the server's confirmed active set and revision, plus
+  // one optional explicit ordered selection. null selection inherits the active
+  // set; an explicit selection (including []) is the person's own draft.
+  let activeAttachments = [];
+  let activeRevision = 0;
+  let knownAttachments = new Map();
+  let selection = null;
+  let selectionRevision = 0;
+  let selectionConversationId = null;
+  let inheritOnEmpty = false;
+  // One send freezes the attachment selection it carried, including no
+  // selection, apart from the person's live selection. Server-driven active
+  // changes cannot rewrite the submitted or uncertain draft through it.
+  let pendingSubmission = null;
+  let attachmentSignature = null;
+  let conversationId = null;
+  let draftFileSerial = 0;
 
   // --------------------------------------------------------------- wiring
 
@@ -135,7 +189,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (document.visibilityState !== 'visible') voice.cancel();
   });
   listen(window, 'pagehide', () => voice.cancel());
-
+  listen(document, 'jigsmith:agent-session-changed', onSessionChanged);
+  listen(document, 'jigsmith:attachment-removed', event => {
+    const detail = event?.detail || {};
+    const ids = detail.attachmentIds ?? detail.attachmentId;
+    if (ids) markAttachmentsUnavailable(ids);
+  });
   if (speech.recognition) {
     if (micButton) {
       micButton.hidden = false;
@@ -165,14 +224,84 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     cleanups.push(() => observer.disconnect());
   }
 
+  attachFileSurfaces();
   setMarks(marks.getState?.() ?? null);
   autoGrow();
   paint();
 
   // --------------------------------------------------------------- the draft
 
+  function draftAttachment(entry) {
+    if (entry.file) {
+      return { file: entry.file, name: entry.name, mime_type: entry.mime_type, size: entry.size };
+    }
+    return { id: String(entry.id), name: entry.name, mime_type: entry.mime_type, size: entry.size };
+  }
+
+  function savedEntries(list = activeAttachments) {
+    return (Array.isArray(list) ? list : []).map(summary => {
+      const latest = knownAttachments.get(summary.id) || summary;
+      return {
+        id: String(latest.id ?? summary.id),
+        name: latest.name,
+        mime_type: latest.mime_type,
+        size: latest.size,
+        ...(latest.unavailable ? { unavailable: true } : {})
+      };
+    });
+  }
+
+  function currentEntries() {
+    if (pendingSubmission) return pendingSubmission.attachments || [];
+    if (selection !== null) return selection;
+    return savedEntries(activeAttachments);
+  }
+
+  function attachmentSnapshot() {
+    if (pendingSubmission) {
+      if (pendingSubmission.attachments === null) return null;
+      return {
+        attachments: pendingSubmission.attachments.map(draftAttachment),
+        attachmentRevision: pendingSubmission.revision
+      };
+    }
+    if (selection !== null) {
+      return {
+        attachments: selection.map(draftAttachment),
+        attachmentRevision: selectionRevision
+      };
+    }
+    if (activeAttachments.length > 0) {
+      return {
+        attachments: savedEntries(activeAttachments).map(draftAttachment),
+        attachmentRevision: activeRevision
+      };
+    }
+    return null;
+  }
+
+  // Freeze the attachment selection a send carries (or its absence) without
+  // turning an inherited selection into the person's own replacement choice.
+  // An explicit selection change drops the freeze so the person's edit wins.
+  function capturePendingSelection() {
+    if (pendingSubmission) return;
+    if (selection !== null) {
+      pendingSubmission = {
+        attachments: selection.map(entry => ({ ...entry })),
+        revision: selectionRevision
+      };
+    } else if (activeAttachments.length > 0) {
+      pendingSubmission = {
+        attachments: savedEntries(activeAttachments),
+        revision: activeRevision
+      };
+    } else {
+      pendingSubmission = { attachments: null, revision: null };
+    }
+  }
+
   function draft() {
-    return {
+    const snapshot = {
       id: draftId,
       text: request ? request.value.trim() : '',
       ...(connectionId && { connectionId }),
@@ -182,6 +311,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       frameGeneration: markState.generation,
       frameVersionSeq: markState.versionSeq
     };
+    const attachments = attachmentSnapshot();
+    if (attachments) {
+      snapshot.attachments = attachments.attachments;
+      snapshot.attachmentRevision = attachments.attachmentRevision;
+    }
+    return snapshot;
   }
 
   function currentMarks() {
@@ -189,24 +324,539 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function draftIsEmpty() {
-    return !connectionId && draft().text === '';
+    return !connectionId && selection === null
+      && !(pendingSubmission?.attachments?.length)
+      && (request ? String(request.value ?? '').trim() : '') === '';
   }
 
-  // Words are the request. Marks are optional context, so their presence never
-  // blocks a send and their absence never makes one.
+  function hasUnsentDraft() {
+    return !draftIsEmpty() || currentMarks().length > 0;
+  }
+
+  // An explicit Clear keeps its [] selection on the wire, but an otherwise
+  // empty composer may still accept a specific Restore in its place.
+  function restoreTargetIsEmpty() {
+    if (connectionId) return false;
+    if ((request ? String(request.value ?? '').trim() : '') !== '') return false;
+    if (pendingSubmission?.attachments?.length) return false;
+    if (selection === null) return true;
+    return Array.isArray(selection) && selection.length === 0 && currentMarks().length === 0;
+  }
+
+  // Words are the request. Marks and files are context, so their presence never
+  // blocks a send and their absence never makes one. An unavailable selected file
+  // does block sending until it is removed or replaced.
   function sendable(snapshot = draft()) {
     if (disposed || sending) return false;
     if (snapshot.text === '') return false;
     if (run.phase === 'sending') return false;
     // The session (D) owns one queue slot; a second request waits for it.
     if (run.queued && run.phase !== 'idle') return false;
+    if (attachmentProblem()) return false;
     return true;
   }
 
-  // Only what is worth a line: a mark that points at a document that has gone.
+  function attachmentProblem() {
+    const missing = currentEntries().find(entry => entry.unavailable);
+    return missing ? msg("modify.composer.attachmentUnavailable", { name: missing.name }) : '';
+  }
+
+  // Only what is worth a line: a missing file or a mark that points at a
+  // document that has gone.
   function hint(snapshot) {
+    const unavailable = attachmentProblem();
+    if (unavailable) return unavailable;
     const stale = snapshot.marks.find(mark => mark.detached);
     return stale ? msg("modify.composer.markOutdated", { number: stale.number }) : '';
+  }
+
+  // ----------------------------------------------------------- attachments
+
+  // The feature is an opt-in carried by the page's render (the two forms or the
+  // conversation root). With it off the picker stays hidden and disabled, while
+  // the conversation's already-active files remain visible and removable.
+  function attachmentsEnabled() {
+    const candidates = [root, composer, replyForm, byId('modify-mode'), byId('modify-pill'),
+      byId('modify-conversation'), document.getElementById?.('modify-conversation')];
+    return candidates.some(node => {
+      const value = node?.dataset?.attachmentsEnabled;
+      return value === 'true' || value === true;
+    });
+  }
+
+  function clearChildren(element) {
+    if (!element) return;
+    if (typeof element.replaceChildren === 'function') {
+      element.replaceChildren();
+      return;
+    }
+    for (const child of [...(element.children || [])]) child.remove?.();
+    element.textContent = '';
+  }
+
+  function fileListFromData(data) {
+    if (!data) return [];
+    const direct = fileArray(data.files);
+    if (direct.length) return direct;
+    const items = data.items ? Array.from(data.items) : [];
+    return items.filter(item => item?.kind === 'file')
+      .map(item => item.getAsFile?.()).filter(Boolean);
+  }
+
+  function clipboardFiles(event) {
+    return fileListFromData(event?.clipboardData);
+  }
+
+  function dropFiles(event) {
+    return fileListFromData(event?.dataTransfer);
+  }
+
+  function hasDroppedFiles(event) {
+    if (dropFiles(event).length) return true;
+    const types = event?.dataTransfer?.types;
+    if (!types) return false;
+    try { return Array.from(types).includes('Files'); } catch { return false; }
+  }
+
+  function addFiles(list) {
+    if (disposed || sending || !attachmentsEnabled()) return false;
+    const picked = fileArray(list);
+    if (!picked.length) return false;
+    const hadSelection = selection !== null;
+    const previousRevision = selectionRevision;
+    if (selection === null) {
+      // A new selection replaces the conversation's active set.
+      selection = [];
+      inheritOnEmpty = true;
+      selectionConversationId = conversationId;
+    }
+    let accepted = 0;
+    let rejected = '';
+    for (const raw of picked) {
+      const descriptor = attachmentFileDescriptor(raw);
+      if (!descriptor) {
+        rejected = msg('modify.composer.unsupportedFile');
+        continue;
+      }
+      if (selection.length >= MAX_ATTACHMENT_FILES) {
+        rejected = msg('modify.composer.tooManyFiles', { count: MAX_ATTACHMENT_FILES });
+        continue;
+      }
+      if (descriptor.kind === 'image') {
+        if (descriptor.size > MAX_IMAGE_BYTES) {
+          rejected = msg('modify.composer.imageTooLarge', { size: formatBytes(MAX_IMAGE_BYTES) });
+          continue;
+        }
+        const total = selection.filter(isImageAttachment)
+          .reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+        if (total + descriptor.size > MAX_IMAGE_TOTAL_BYTES) {
+          rejected = msg('modify.composer.totalTooLarge', { size: formatBytes(MAX_IMAGE_TOTAL_BYTES) });
+          continue;
+        }
+      } else {
+        const total = selection.filter(item => !isImageAttachment(item))
+          .reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+        if (total + descriptor.size > MAX_TEXT_BYTES) {
+          rejected = msg('modify.composer.textTooLarge', { size: formatBytes(MAX_TEXT_BYTES) });
+          continue;
+        }
+      }
+      const entry = {
+        key: 'file-' + (++draftFileSerial),
+        file: descriptor.file,
+        name: descriptor.name,
+        mime_type: descriptor.mime_type,
+        size: descriptor.size
+      };
+      if (descriptor.kind === 'image') previewURLFor(descriptor.file, true);
+      selection.push(entry);
+      accepted++;
+    }
+    if (accepted > 0) {
+      pendingSubmission = null;
+      selectionRevision = activeRevision;
+      selectionConversationId = conversationId;
+    } else if (!hadSelection) {
+      selection = null;
+      inheritOnEmpty = false;
+      selectionConversationId = null;
+    } else {
+      selectionRevision = previousRevision;
+    }
+    notice = rejected;
+    renderAttachments();
+    paint();
+    return accepted > 0;
+  }
+
+  function removeEntry(entry) {
+    if (disposed || sending) return false;
+    const displayed = currentEntries();
+    if (selection === null) {
+      selection = displayed.map(item => ({ ...item }));
+      selectionConversationId = conversationId;
+      inheritOnEmpty = false;
+    }
+    const index = selection.findIndex(item =>
+      entry.file ? item.file === entry.file : String(item.id) === String(entry.id));
+    if (index < 0) return false;
+    pendingSubmission = null;
+    const [removed] = selection.splice(index, 1);
+    if (removed?.file) releasePreview(removed.file);
+    const restoresInherited = inheritOnEmpty && selection.length === 0 && activeAttachments.length > 0;
+    if (restoresInherited) {
+      selection = null;
+      selectionConversationId = null;
+      inheritOnEmpty = false;
+    } else {
+      inheritOnEmpty = false;
+      selectionRevision = activeRevision;
+      selectionConversationId = conversationId;
+      if (selection.length === 0 && activeAttachments.length === 0) {
+        selection = null;
+        selectionConversationId = null;
+      }
+    }
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function clearAttachments() {
+    if (disposed || sending) return false;
+    const visible = currentEntries();
+    pendingSubmission = null;
+    for (const entry of selection || []) {
+      if (entry.file) releasePreview(entry.file);
+    }
+    if (activeAttachments.length > 0) {
+      selection = [];
+      selectionRevision = activeRevision;
+      selectionConversationId = conversationId;
+      inheritOnEmpty = false;
+    } else {
+      selection = null;
+      selectionConversationId = null;
+      inheritOnEmpty = false;
+    }
+    notice = '';
+    renderAttachments();
+    paint();
+    return visible.length > 0 || activeAttachments.length > 0;
+  }
+
+  // A saved file that could not be confirmed stays unavailable until the
+  // person removes it or explicitly reselects it; cached metadata never clears
+  // that review marker.
+  function rememberSavedUnavailable(entry) {
+    if (!entry || entry.file || entry.id === undefined || entry.id === null || entry.id === '') return entry;
+    const known = knownAttachments.get(entry.id);
+    if (!entry.unavailable && !known?.unavailable) return entry;
+    if (!known?.unavailable) {
+      knownAttachments.set(entry.id, { ...(known || entry), id: String(entry.id), unavailable: true });
+    }
+    return entry.unavailable ? entry : { ...entry, unavailable: true };
+  }
+
+  function savedDraftEntry(entry) {
+    const marked = rememberSavedUnavailable(entry);
+    const known = knownAttachments.get(entry.id);
+    if (!known) return marked;
+    return {
+      id: String(entry.id),
+      name: known.name,
+      mime_type: known.mime_type,
+      size: known.size,
+      ...(marked.unavailable || known.unavailable ? { unavailable: true } : {})
+    };
+  }
+
+  // Saved files from an involuntarily reset stream cannot be sent into its
+  // replacement. Keep what the draft already showed as an explicit selection
+  // marked unavailable, so it stays visible until removed or reselected
+  // instead of disappearing when the old active set resets.
+  function markDraftSavedUnavailable() {
+    const entries = currentEntries();
+    if (!entries.some(entry => !entry.file)) return false;
+    // Inherited active files are not an unsent selection on their own: once an
+    // accepted draft has cleared (and left the composer empty), the server's
+    // reset must not turn its accepted files into blocking markers.
+    if (selection === null && !hasUnsentDraft()) return false;
+    selection = entries.map(entry => entry.file ? entry : { ...entry, unavailable: true });
+    pendingSubmission = null;
+    selectionConversationId = conversationId;
+    for (const entry of selection) rememberSavedUnavailable(entry);
+    return true;
+  }
+
+  function setAttachments(state = {}) {
+    if (disposed) return;
+    const source = Array.isArray(state) ? { attachments: state } : (state || {});
+    const next = normalizeSummaries(source.attachments);
+    const revision = Number(source.revision ?? source.attachment_revision);
+    const lostSaved = source.lost ? markDraftSavedUnavailable() : false;
+    activeAttachments = next;
+    if (Number.isFinite(revision)) activeRevision = revision;
+    for (const summary of next) {
+      const known = knownAttachments.get(summary.id);
+      knownAttachments.set(summary.id, known?.unavailable || summary.unavailable
+        ? { ...summary, unavailable: true } : summary);
+    }
+    // Server state may carry newer metadata or a removal marker, but it never
+    // rewrites the person's unsent selection or advances its revision.
+    const refreshSaved = entries => entries.map(entry => entry.file ? entry : savedDraftEntry(entry));
+    if (pendingSubmission?.attachments) {
+      pendingSubmission = {
+        ...pendingSubmission,
+        attachments: refreshSaved(pendingSubmission.attachments)
+      };
+    }
+    if (selection !== null) selection = refreshSaved(selection);
+    if (lostSaved && Number.isFinite(revision)) selectionRevision = revision;
+    renderAttachments();
+    paint();
+  }
+
+  function markAttachmentsUnavailable(ids) {
+    if (disposed) return false;
+    const wanted = new Set((Array.isArray(ids) ? ids : [ids])
+      .filter(Boolean).map(String));
+    if (!wanted.size) return false;
+    let changed = false;
+    const mark = summary => {
+      if (!summary || !wanted.has(String(summary.id)) || summary.unavailable) return summary;
+      changed = true;
+      return { ...summary, unavailable: true };
+    };
+    activeAttachments = activeAttachments.map(mark);
+    for (const id of wanted) {
+      const known = knownAttachments.get(id);
+      if (known && !known.unavailable) knownAttachments.set(id, { ...known, unavailable: true });
+      else if (!known) knownAttachments.set(id, { id, name: id, mime_type: '', size: 0, unavailable: true });
+    }
+    if (pendingSubmission?.attachments) {
+      pendingSubmission = {
+        ...pendingSubmission,
+        attachments: pendingSubmission.attachments.map(entry => entry.file ? entry : mark(entry))
+      };
+    }
+    if (selection !== null) {
+      selection = selection.map(entry => entry.file ? entry : mark(entry));
+    }
+    if (!changed) return false;
+    if (notice === msg('modify.attachments.unavailable')) notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function reuseAttachments(summaries) {
+    if (disposed || sending || !attachmentsEnabled()) return false;
+    const raw = Array.isArray(summaries) ? summaries : [summaries];
+    const normalized = normalizeSummaries(raw).filter(summary => !summary.unavailable);
+    if (!normalized.length) return false;
+    const localFiles = selection ? selection.filter(entry => entry.file) : [];
+    selection = [
+      ...normalized.map(summary => {
+        knownAttachments.set(summary.id, summary);
+        return { ...summary };
+      }),
+      ...localFiles
+    ];
+    pendingSubmission = null;
+    selectionRevision = activeRevision;
+    selectionConversationId = conversationId;
+    inheritOnEmpty = false;
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function onSessionChanged(event) {
+    if (disposed) return;
+    const next = event?.detail?.sessionId || null;
+    const previous = conversationId;
+    conversationId = next;
+    if (previous !== next && previous !== null) pendingSubmission = null;
+    // A selection made before this page knew the session starts in the session
+    // that session id names; only a later switch to another one drops it.
+    if (previous !== next && previous === null && selection !== null
+        && selectionConversationId === null) selectionConversationId = next;
+    if (previous === next || selection === null
+      || selectionConversationId === next) return;
+    // Saved IDs belong to their conversation; local browser files and saved
+    // files held unavailable for review travel with the shared draft. Dropping
+    // only the stale available saved selection keeps unsent words and files.
+    const kept = selection.filter(entry => entry.file || entry.unavailable);
+    selection = kept.length ? kept : null;
+    selectionRevision = activeRevision;
+    selectionConversationId = kept.length ? next : null;
+    inheritOnEmpty = false;
+    renderAttachments();
+    paint();
+  }
+
+  function renderSurface(surface, entries, state) {
+    const locked = state.sending || (surface.reply && state.asking);
+    const showBar = state.showBar && !(surface.reply && state.asking);
+    if (surface.bar) surface.bar.hidden = !showBar;
+    if (surface.list) {
+      clearChildren(surface.list);
+      for (const entry of entries) {
+        const chip = document.createElement('span');
+        chip.className = 'modify-attachment-chip ' + (entry.file ? 'is-draft' : 'is-saved')
+          + (entry.unavailable ? ' is-unavailable' : '');
+        if (entry.file) chip.dataset.draftFileKey = entry.key;
+        else chip.dataset.attachmentId = entry.id;
+        if (entry.file && isImageAttachment(entry) && previewURLFor(entry.file)) {
+          const image = document.createElement('img');
+          image.className = 'modify-attachment-thumb';
+          image.src = previewURLFor(entry.file);
+          image.alt = '';
+          image.setAttribute?.('draggable', 'false');
+          chip.appendChild(image);
+        } else {
+          const icon = document.createElement('i');
+          icon.className = 'ph ' + (isImageAttachment(entry) ? 'ph-image' : 'ph-file-arrow-down');
+          icon.setAttribute?.('aria-hidden', 'true');
+          chip.appendChild(icon);
+        }
+        const body = document.createElement('span');
+        body.className = 'modify-attachment-body';
+        const name = document.createElement('span');
+        name.className = 'modify-attachment-name';
+        name.textContent = entry.name;
+        body.appendChild(name);
+        const size = document.createElement('span');
+        size.className = 'modify-attachment-size';
+        size.textContent = entry.unavailable ? msg('modify.attachments.unavailable') : formatBytes(entry.size);
+        body.appendChild(size);
+        chip.appendChild(body);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'modify-attachment-remove';
+        remove.disabled = locked;
+        remove.setAttribute?.('aria-label', entry.file
+          ? msg('modify.composer.removeFile', { name: entry.name })
+          : msg('modify.composer.stopUsing', { name: entry.name }));
+        const glyph = document.createElement('i');
+        glyph.className = 'ph ph-x';
+        glyph.setAttribute?.('aria-hidden', 'true');
+        remove.appendChild(glyph);
+        on(remove, 'click', event => {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          removeEntry(entry);
+        });
+        chip.appendChild(remove);
+        surface.list.appendChild(chip);
+      }
+    }
+    if (surface.empty) {
+      surface.empty.hidden = !state.cleared;
+      surface.empty.textContent = state.cleared ? msg('modify.composer.filesCleared') : '';
+    }
+    if (surface.clear) {
+      surface.clear.hidden = locked || entries.length === 0;
+      surface.clear.disabled = locked;
+    }
+    if (surface.attach) {
+      surface.attach.hidden = !state.enabled;
+      surface.attach.disabled = !state.enabled || locked;
+    }
+    if (surface.input) surface.input.disabled = !state.enabled || locked;
+    if (surface.dropHint) {
+      surface.dropHint.hidden = !(surface.dragging && state.enabled && !locked);
+    }
+    surface.form?.classList?.toggle?.('is-dragover', Boolean(surface.dragging && state.enabled && !locked));
+  }
+
+  function renderAttachments(force = false) {
+    if (disposed) return;
+    const enabled = attachmentsEnabled();
+    const entries = currentEntries();
+    const cleared = selection !== null && entries.length === 0 && activeAttachments.length > 0;
+    const asking = run.phase === 'asking';
+    const signature = JSON.stringify({
+      enabled,
+      sending,
+      asking,
+      dragging: attachmentSurfaces.map(surface => Boolean(surface.dragging)),
+      cleared,
+      entries: entries.map(entry => entry.file
+        ? ['new', entry.key, entry.name, entry.mime_type, entry.size, previewURLFor(entry.file)]
+        : ['saved', entry.id, entry.name, entry.mime_type, entry.size, Boolean(entry.unavailable)])
+    });
+    if (!force && signature === attachmentSignature) return;
+    attachmentSignature = signature;
+    const state = { enabled, sending, asking, cleared, showBar: entries.length > 0 || cleared };
+    for (const surface of attachmentSurfaces) renderSurface(surface, entries, state);
+  }
+
+  function attachFileSurfaces() {
+    for (const surface of attachmentSurfaces) {
+      if (surface.attach && surface.input) {
+        listen(surface.attach, 'click', event => {
+          event.preventDefault?.();
+          if (!attachmentsEnabled() || sending || (surface.reply && run.phase === 'asking')) return;
+          surface.input.click?.();
+        });
+        listen(surface.input, 'change', () => {
+          const files = fileArray(surface.input.files);
+          if (files.length && attachmentsEnabled() && !sending
+            && !(surface.reply && run.phase === 'asking')) addFiles(files);
+          try { surface.input.value = ''; } catch { /* not a real input */ }
+        });
+      }
+      if (surface.clear) {
+        listen(surface.clear, 'click', event => {
+          event.preventDefault?.();
+          clearAttachments();
+        });
+      }
+      if (surface.form) {
+        const setDragging = value => {
+          if (surface.dragging === value) return;
+          surface.dragging = value;
+          renderAttachments();
+        };
+        const active = () => attachmentsEnabled() && !sending && !(surface.reply && run.phase === 'asking');
+        listen(surface.form, 'dragenter', event => {
+          if (!hasDroppedFiles(event) || !active()) return;
+          event.preventDefault?.();
+          setDragging(true);
+        });
+        listen(surface.form, 'dragover', event => {
+          if (!hasDroppedFiles(event) || !active()) return;
+          event.preventDefault?.();
+          try { if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } catch { /* read-only */ }
+          setDragging(true);
+        });
+        listen(surface.form, 'dragleave', event => {
+          if (!surface.dragging) return;
+          if (event?.relatedTarget && surface.form.contains?.(event.relatedTarget)) return;
+          setDragging(false);
+        });
+        listen(surface.form, 'drop', event => {
+          const files = dropFiles(event);
+          setDragging(false);
+          if (!files.length || !active()) return;
+          event.preventDefault?.();
+          addFiles(files);
+        });
+      }
+    }
+    const pasteFiles = event => {
+      const files = clipboardFiles(event);
+      if (!files.length || !attachmentsEnabled() || sending) return;
+      if (event?.currentTarget === replyForm && run.phase === 'asking') return;
+      event.preventDefault?.();
+      addFiles(files);
+    };
+    listen(request, 'paste', pasteFiles);
+    if (reply && reply !== request) listen(reply, 'paste', pasteFiles);
   }
 
   // --------------------------------------------------------------- sending
@@ -217,11 +867,14 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   async function sendDraft() {
     if (!sendable()) {
       paint();
+      const unavailable = attachmentProblem();
+      if (unavailable) return { kind: 'rejected', message: unavailable };
       return { kind: 'skipped', message: msg("modify.composer.thereIsNothingToSendYet") };
     }
     cancelSendWindow('');
     // Freeze first, while the words are still where the person said them.
     voice.stop();
+    capturePendingSelection();
     const submitted = draft();
     // The marks belong to this send until it says otherwise, so undo cannot take
     // one back from under a request that is already carrying it.
@@ -245,14 +898,22 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // session gives them up then); a refused or held one hands them back.
     if (result?.kind !== 'accepted' && result?.kind !== 'queued') marks.release?.(carried);
     if (result?.kind === 'accepted') {
-      clearAccepted(submitted);
-      draftId = nextDraftId();
+      // A late acceptance may already have cleared this draft and started the
+      // next one, or the person may have edited it since. Clear only the exact
+      // draft this answer carried away; its marks still went with the request.
+      if (submitted.id === draftId) {
+        if (sameSubmittedDraft(submitted)) {
+          clearAccepted(submitted);
+          draftId = nextDraftId();
+        } else {
+          removeAcceptedMarks(submitted.marks);
+        }
+      }
       notice = '';
     } else if (result?.kind === 'queued') {
-      // The queued request takes its marks with it when it is finally sent, so
-      // they stay in the pen here: they are what the marks gate will check, and
-      // a reloaded preview would make them stale. Only the words that are no
-      // longer the person's next draft are cleared.
+      // The queued request takes its marks and files with it when it is finally
+      // sent, so the preview stays alive for restore and the queue's release.
+      clearQueuedAttachments();
       clearWords(submitted);
       draftId = nextDraftId();
       notice = '';   // the queue card over the bar says it is waiting
@@ -260,6 +921,20 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       // A refusal shown elsewhere on the page is still spoken here: nothing
       // else that is announced changes while the person is on this surface.
       unseenNotice = result?.announced ? result.message : '';
+      if (result?.kind === 'held' && result.selectionReview) {
+        // The person saw the held reselection and sent again; let the next
+        // attempt validate against the current revision. An uncertain send
+        // keeps its frozen selection and revision for a same-id retry.
+        if (selection !== null && selectionRevision !== activeRevision) {
+          selectionRevision = activeRevision;
+        }
+      }
+      // A definitive refusal or a reviewed hold releases the frozen submission
+      // so the editable draft sees the server's current selection again. Only
+      // an uncertain hold keeps it, for the identical retry it names.
+      if (result?.kind === 'rejected' || result?.review || result?.selectionReview) {
+        pendingSubmission = null;
+      }
       notice = result?.message || (result?.kind === 'held'
         ? msg("modify.composer.heldUntilYouReviewItYour")
         : msg("modify.sendFailed"));
@@ -269,12 +944,99 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   // Clear only what the send carried away: text that is still exactly what was
-  // submitted, and — for an accepted send — the marks that went with it. Mark
-  // state belongs to the pen, which is why a mark whose removal has not landed
-  // yet simply stays on screen.
+  // submitted, and — for an accepted send — the files and marks that went with
+  // it. Mark state belongs to the pen, which is why a mark whose removal has
+  // not landed yet simply stays on screen.
   function clearAccepted(submitted) {
+    releaseAttachmentFiles(submitted.attachments);
+    selection = null;
+    pendingSubmission = null;
+    selectionRevision = activeRevision;
+    selectionConversationId = null;
+    inheritOnEmpty = false;
     clearWords(submitted);
     for (const mark of submitted.marks) marks.remove?.(mark.id);
+  }
+
+  // A preview reload only detaches a mark, and its badge number is
+  // presentation. Everything else identifies what the person drew.
+  function markComparisonKey(mark) {
+    if (!mark || typeof mark !== 'object') return '';
+    const { id, note, generation, versionSeq, gesture, rect, elements, image } = mark;
+    return JSON.stringify({
+      id, note: String(note ?? ''), generation, versionSeq, gesture, rect, elements, image
+    });
+  }
+
+  function sameMark(left, right) {
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+    return markComparisonKey(left) === markComparisonKey(right);
+  }
+
+  function sameMarkList(left, right) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((mark, index) => sameMark(mark, right[index]));
+  }
+
+  // A late acceptance still takes the marks it carried; a mark edited since
+  // belongs to the person and stays.
+  function removeAcceptedMarks(submittedMarks) {
+    const currentById = new Map(currentMarks().map(mark => [mark.id, mark]));
+    for (const mark of Array.isArray(submittedMarks) ? submittedMarks : []) {
+      const current = currentById.get(mark?.id);
+      if (current && sameMark(mark, current)) marks.remove?.(mark.id);
+    }
+  }
+
+  function sameAttachmentList(left, right) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((entry, index) => {
+      const other = right[index];
+      if (!entry || !other) return false;
+      if (Boolean(entry.file) !== Boolean(other.file)) return false;
+      return entry.file ? entry.file === other.file : String(entry.id) === String(other.id);
+    });
+  }
+
+  function sameSubmittedDraft(incoming) {
+    if (!incoming || typeof incoming !== 'object' || incoming.id !== draftId) return false;
+    const current = draft();
+    if (current.text !== String(incoming.text ?? '').trim()) return false;
+    if ((current.connectionId ?? null) !== (incoming.connectionId ?? null)) return false;
+    const incomingMarks = Array.isArray(incoming.marks)
+      ? incoming.marks.map(mark => ({ ...mark, note: '' })) : [];
+    if (!sameMarkList(current.marks, incomingMarks)) return false;
+    const currentAttachments = Array.isArray(current.attachments) ? current.attachments : [];
+    const incomingAttachments = Array.isArray(incoming.attachments) ? incoming.attachments : [];
+    return sameAttachmentList(currentAttachments, incomingAttachments);
+  }
+
+  // A held send accepted late clears its own unchanged draft and warning, once.
+  // Anything edited since it left belongs to the person and stays put.
+  function acceptDraft(incoming) {
+    if (!incoming || typeof incoming !== 'object' || incoming.id !== draftId) return false;
+    if (!sameSubmittedDraft(incoming)) {
+      if (notice === UNCERTAIN_NOTICE) {
+        notice = '';
+        paint();
+      }
+      if (unseenNotice === UNCERTAIN_NOTICE) unseenNotice = '';
+      return false;
+    }
+    clearAccepted(incoming);
+    draftId = nextDraftId();
+    notice = '';
+    unseenNotice = '';
+    paint();
+    return true;
+  }
+
+  function clearQueuedAttachments() {
+    selection = null;
+    pendingSubmission = null;
+    selectionRevision = activeRevision;
+    selectionConversationId = null;
+    inheritOnEmpty = false;
   }
 
   function clearWords(submitted) {
@@ -555,6 +1317,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       sendButton.disabled = !ready;
       sendButton.setAttribute('aria-disabled', String(!ready));
     }
+    renderAttachments();
     // A live region: rewrite it only when the words change, or a screen reader
     // may read the same sentence again on every keystroke.
     const line = sending ? msg("modify.sending") : (notice || hint(snapshot));
@@ -611,16 +1374,72 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (!incoming || typeof incoming !== 'object') return false;
     // Never overwrite a draft the person is writing; restoring is for a draft
     // this composer itself lost (a held request, a failure, a surface swap).
-    if (!draftIsEmpty() && incoming.id !== draftId) return false;
+    if (!restoreTargetIsEmpty() && incoming.id !== draftId) return false;
     voice.cancel();
     // The draft is the person's again, and so are the marks it was holding.
     marks.release?.((Array.isArray(incoming.marks) ? incoming.marks : []).map(mark => mark?.id));
     if (request) request.value = incoming.text ?? '';
     connectionId = incoming.connectionId;
     draftId = incoming.id ?? nextDraftId();
+    if (Array.isArray(incoming.attachments)) {
+      const restored = [];
+      for (const raw of incoming.attachments) {
+        if (!raw || typeof raw !== 'object') continue;
+        if (raw.file && typeof raw.file === 'object') {
+          const descriptor = attachmentFileDescriptor(raw.file);
+          const name = String(raw.name ?? descriptor?.name ?? raw.file.name ?? '');
+          const mime = attachmentMimeType(name, raw.mime_type ?? raw.file.type);
+          const sizeValue = Number.isFinite(Number(raw.size)) ? Number(raw.size) : (Number(raw.file.size) || 0);
+          if (isImageAttachment({ name, mime_type: mime })) previewURLFor(raw.file, true);
+          restored.push({
+            key: 'file-' + (++draftFileSerial),
+            file: raw.file,
+            name: name || msg('modify.attachments.unnamedFile'),
+            mime_type: mime,
+            size: Number.isFinite(sizeValue) && sizeValue >= 0 ? sizeValue : 0
+          });
+        } else if (raw.id !== undefined && raw.id !== null && raw.id !== '') {
+          const id = String(raw.id);
+          const known = knownAttachments.get(id);
+          const base = known || normalizeSummary(raw) || { id, name: id, mime_type: '', size: 0 };
+          const unavailable = Boolean(base.unavailable || raw.unavailable);
+          if (unavailable && !known?.unavailable) {
+            knownAttachments.set(id, { ...base, id, unavailable: true });
+          }
+          restored.push({
+            id,
+            name: base.name,
+            mime_type: base.mime_type,
+            size: base.size,
+            ...(unavailable ? { unavailable: true } : {})
+          });
+        }
+      }
+      const keptPreviews = new Set(restored.filter(entry => entry.file)
+        .map(entry => previewURLFor(entry.file)).filter(Boolean));
+      for (const entry of selection || []) {
+        if (!entry.file) continue;
+        const url = previewURLFor(entry.file);
+        if (!url || !keptPreviews.has(url)) releasePreview(entry.file);
+      }
+      selection = restored;
+      pendingSubmission = null;
+      const revision = Number(incoming.attachmentRevision);
+      selectionRevision = Number.isFinite(revision) ? revision : activeRevision;
+      selectionConversationId = conversationId;
+      inheritOnEmpty = false;
+    } else {
+      for (const entry of selection || []) if (entry.file) releasePreview(entry.file);
+      selection = null;
+      pendingSubmission = null;
+      selectionRevision = activeRevision;
+      selectionConversationId = null;
+      inheritOnEmpty = false;
+    }
     notice = '';
     voiceNotice = '';
     autoGrow();
+    renderAttachments(true);
     paint();
     // The conversation's reply is the same draft (Exh-xj41) and follows the
     // field's input events, so a restore is announced the way typing is.
@@ -656,11 +1475,20 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     disposed = true;
     sendWindowCancelQuietly();
     voice.dispose();
+    for (const entry of selection || []) if (entry.file) releasePreview(entry.file);
+    selection = null;
+    pendingSubmission = null;
     for (const cleanup of cleanups.splice(0)) cleanup();
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, forgetUnseenNotice, hasConnection: () => !!connectionId, dispose };
+  return {
+    setLayout, cancelDictation, setMarks, setRun, restoreDraft, acceptDraft, sendDraft,
+    onceSent, forgetUnseenNotice,
+    setAttachments, markAttachmentsUnavailable, reuseAttachments,
+    hasDraftAttachments: () => selection !== null || Boolean(pendingSubmission?.attachments?.length),
+    hasConnection: () => !!connectionId, dispose
+  };
 }

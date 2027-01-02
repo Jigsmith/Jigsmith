@@ -640,6 +640,10 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"RecordBlobSize":  "keyed by blob id; a length belongs to the bytes, not to an owner (av-fw1b)",
 		"ForgetBlobSizes": "keyed by blob id, and only removes rows no owner's rows reference (av-fw1b)",
 
+		// The attachment janitor sweeps expired staged uploads across the whole
+		// instance; protected live, paused and pending-save ids and sessions stay.
+		"ExpireAllStagedAttachments": "janitor for expired staged uploads across owners; protects live turns, paused questions and pending saves by id and session",
+
 		// The usage ledger (av-2yws), in the same two shapes seen above.
 		// RecordAgentUsage carries its owner in AgentUsage.OwnerID exactly as
 		// SetAgentKey carries its own; InstanceAgentSpend is the operator's

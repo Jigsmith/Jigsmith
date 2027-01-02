@@ -89,3 +89,74 @@ func TestInteractionWriteFailurePreservesRevisionAndCanBeRetried(t *testing.T) {
 	assert.EqualValues(t, 3, interaction.Revision)
 	assert.Empty(t, interaction.Questions.Message)
 }
+
+func TestInteractionCapturesSubmissionOwnershipAtCreation(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.mgr = &Manager{}
+	pendingSubmission(t, s, "sub-a", SubmissionAccepted)
+	start := backlogLen(s)
+	require.True(t, s.addInteraction(Interaction{ID: "q-a", Kind: InteractionPermission, Blocking: true}))
+	created := eventsSince(t, s, start)
+	require.Len(t, created, 1)
+	assert.Equal(t, "sub-a", created[0]["submission_id"])
+
+	// A later turn becoming active must not rewrite the owner captured when
+	// the waiter was created.
+	s.mu.Lock()
+	s.activeSubmission = "sub-b"
+	s.mu.Unlock()
+	_, ticket := s.TicketState("sub-a")
+	require.Len(t, ticket.PendingInteractions, 1)
+	assert.Equal(t, "q-a", ticket.PendingInteractions[0]["requestId"])
+	assert.Equal(t, "sub-a", ticket.PendingInteractions[0]["submission_id"])
+
+	start = backlogLen(s)
+	s.expireInteractions("")
+	expired := eventsSince(t, s, start)
+	require.Len(t, expired, 1)
+	assert.Equal(t, "sub-a", expired[0]["submission_id"])
+}
+
+func TestInteractionSnapshotPreservesForeignQuestionOwner(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.mgr = &Manager{}
+	pendingSubmission(t, s, "sub-a", SubmissionDone)
+	pendingSubmission(t, s, "sub-b", SubmissionAccepted)
+	question := &QuestionRequest{ID: "q-b", Questions: []Question{{ID: "format", Question: "Which format?"}}}
+	require.True(t, s.addInteraction(Interaction{ID: "q-b", Kind: InteractionQuestions, Blocking: true, Questions: question}))
+
+	_, ticket := s.TicketState("sub-a")
+	assert.Equal(t, SubmissionDone, ticket.Status)
+	require.Len(t, ticket.PendingInteractions, 1)
+	item := ticket.PendingInteractions[0]
+	assert.Equal(t, "q-b", item["requestId"])
+	assert.Equal(t, "sub-b", item["submission_id"], "a foreign question keeps its own submission owner")
+}
+
+func TestInteractionPlainTurnHasNoSubmissionOwnership(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.mgr = &Manager{}
+	start := backlogLen(s)
+	require.True(t, s.addInteraction(Interaction{ID: "q-plain", Kind: InteractionQuestions, Blocking: true}))
+	created := eventsSince(t, s, start)
+	require.Len(t, created, 1)
+	_, hasID := created[0]["submission_id"]
+	assert.False(t, hasID)
+
+	// Reading or changing the active submission must not attribute a plain
+	// waiter to it, in snapshots or later live events.
+	s.mu.Lock()
+	s.activeSubmission = "sub-other"
+	s.mu.Unlock()
+	_, ticket := s.TicketState("sub-other")
+	require.Len(t, ticket.PendingInteractions, 1)
+	_, hasID = ticket.PendingInteractions[0]["submission_id"]
+	assert.False(t, hasID)
+
+	start = backlogLen(s)
+	s.expireInteractions("")
+	expired := eventsSince(t, s, start)
+	require.Len(t, expired, 1)
+	_, hasID = expired[0]["submission_id"]
+	assert.False(t, hasID)
+}
