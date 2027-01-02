@@ -3451,17 +3451,17 @@
     "message": "Add a title",
     "description": "Placeholder for the optional artifact name within the first prompt."
   },
-  "templates.new.agentCompact": {
+  "templates.new.agent": {
     "message": "AI builder",
-    "description": "Compact tab for building an artifact with AI."
+    "description": "Tab that returns to the AI builder from the HTML and URL import options."
   },
   "templates.new.agentNote": {
     "message": "Describe what you’d like to make.",
     "description": "Help below the AI creation method."
   },
-  "templates.new.agentWide": {
-    "message": "Build with AI",
-    "description": "Primary creation method on large screens."
+  "templates.new.build": {
+    "message": "Build",
+    "description": "Button that submits the first prompt to build a new artifact."
   },
   "templates.new.creationMethod": {
     "message": "Ways to add an artifact",

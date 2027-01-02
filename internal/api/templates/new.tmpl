@@ -40,7 +40,7 @@
     <textarea id="agent-description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
     <div class="prompt-tools">
       {{template "promptTools" .PromptApps}}
-      <button class="btn prompt-submit" type="submit" disabled><span>{{msg "templates.new.agentWide"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+      <button class="btn prompt-submit" type="submit" disabled><span>{{msg "templates.new.build"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
     </div>
   </div>
   <p class="sr-only" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
@@ -69,7 +69,7 @@
   {{else}}
   <button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">
     <span class="route-icon" aria-hidden="true"><i class="ph ph-sparkle" aria-hidden="true"></i></span>
-    <b><span class="route-label-wide">{{msg "templates.new.agentWide"}}</span><span class="route-label-compact">{{msg "templates.new.agentCompact"}}</span></b>
+    <b>{{msg "templates.new.agent"}}</b>
     <span class="route-note">{{msg "templates.new.agentNote"}}</span>
   </button>
   {{end}}

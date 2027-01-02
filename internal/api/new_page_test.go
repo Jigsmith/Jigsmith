@@ -37,7 +37,7 @@ func TestNewPageOffersThreeRoutes(t *testing.T) {
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="paste" aria-pressed="false">`)
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="url" aria-pressed="false">`)
 	assert.Contains(t, page, `role="group" aria-label="Ways to add an artifact"`)
-	assert.Contains(t, page, `<span class="route-label-compact">AI builder</span>`)
+	assert.Contains(t, page, `<b>AI builder</b>`)
 	assert.Contains(t, page, `id="route-description" aria-live="polite"`)
 
 	// The agent tile used to be an anchor straight to /agent. It is a mode now,
@@ -84,7 +84,7 @@ func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 		"the prompt is a form and only appears on AI servers")
 	assert.Contains(t, page, `<input type="text" id="agent-title"`)
 	assert.Contains(t, page, `<textarea id="agent-description" required`)
-	assert.Contains(t, page, `<button class="btn prompt-submit" type="submit" disabled><span>Build with AI</span>`)
+	assert.Contains(t, page, `<button class="btn prompt-submit" type="submit" disabled><span>Build</span>`)
 
 	assert.Less(t, strings.Index(page, `id="agent-description"`), strings.Index(page, `class="starter-picker"`))
 	assert.Less(t, strings.Index(page, `class="starter-picker"`), strings.Index(page, `class="routes"`))

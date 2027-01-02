@@ -97,7 +97,7 @@ func TestNewPageChooserBrowser(t *testing.T) {
 				// Stress the actual page with long labels and twice its computed text
 				// sizes, without shrinking touch targets or clipping the page to hide overflow.
 				require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`
-					document.querySelector('[data-mode="agent"] .route-label-compact').textContent = 'Build with an assistant';
+					document.querySelector('[data-mode="agent"] b').textContent = 'Build with an assistant';
 					document.querySelector('[data-mode="paste"] .route-label-compact').textContent = 'Paste saved HTML source';
 					document.querySelector('[data-mode="url"] .route-label-compact').textContent = 'Import from a website address';
 					const sizes = [...document.querySelectorAll('main, main *')].map(el => [el, parseFloat(getComputedStyle(el).fontSize)]);
