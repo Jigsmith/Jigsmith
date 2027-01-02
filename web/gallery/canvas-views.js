@@ -280,7 +280,15 @@ export class Surface {
 
   prepareGlance(item) {
     const view = this.views.get(item);
-    if (view && item.glance && (view.viewer?.takeChanges(view.preview) || !view.request)) preview(view);
+    if (!view) return;
+    // A new viewer may know about a creation or removal since the initial
+    // listing. A missing revision alone says nothing about availability.
+    item.glance = view.viewer?.hasGlance ?? item.glance;
+    if (!item.glance) {
+      if (view.request) release(view);
+      return;
+    }
+    if (view.viewer?.takeChanges(view.preview) || !view.request) preview(view);
   }
 
   // During motion keep the last set of live previews. No fetch, document

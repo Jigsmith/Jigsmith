@@ -283,7 +283,13 @@ if (gallery) {
     if (event.storageArea !== localStorage || current(epoch)) return;
     placeholders?.abort();
     if (readMarker()?.startsWith(session + '.')) checkLogin(false);
-    else reloadGallery();
+    else if (canvas) {
+      // Even a nested error page can publish an unconfirmed marker after
+      // a failed check. Verify it before giving up the running documents.
+      conceal();
+      returns++;
+      resume();
+    } else reloadGallery();
   });
 
   function checkRedirect() {

@@ -79,6 +79,38 @@ for (const cache of [true, false]) {
   });
 }
 
+test('an unconfirmed login from a deleted artifact’s error page preserves running drafts', async ({ page, api, artifacts }) => {
+  await artifacts.create('<input aria-label="Draft">', 'Notebook');
+  const created = await api.post('/api/artifacts', { data: { title: 'Removed', body: '<p>Old</p>' } });
+  expect(created.status()).toBe(201);
+  const data = await created.json();
+  const id = (data.artifact ?? data).id;
+  try {
+    await page.goto('/canvas');
+    await expect(piece(page, 'Removed').locator('.launch')).toBeVisible();
+  } finally {
+    expect((await api.delete('/api/artifacts/' + id)).ok()).toBeTruthy();
+  }
+  const notebook = piece(page, 'Notebook');
+  await notebook.locator('.keep').click();
+  await expect(notebook.locator(open)).toBeVisible();
+  const draft = tool(notebook).getByLabel('Draft');
+  await draft.fill('Unfinished');
+  let navigations = 0;
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+  // Only the actual 404 in the nested viewer fails its login check.
+  // Its unconfirmed marker must be verified by the top-level canvas.
+  await page.route('**/gallery/session', route => route.request().frame() === page.mainFrame()
+    ? route.continue() : route.abort('internetdisconnected'));
+  const checked = page.waitForResponse(r => r.url().endsWith('/gallery/session') && r.frame() === page.mainFrame());
+  const removed = piece(page, 'Removed');
+  await removed.locator('.keep').click();
+  expect((await checked).status()).toBe(204);
+  await expect(removed.locator('.problem')).toBeVisible();
+  await expect(draft).toHaveValue('Unfinished');
+  expect(navigations).toBe(0);
+});
+
 async function touchInput(page: Page) {
   const client = await page.context().newCDPSession(page);
   return (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', ...touchPoints: { x: number, y: number, id?: number }[]) =>
@@ -479,6 +511,31 @@ test('pending saves pin a viewer and a successful save is in the next real glanc
   await expect(item.frameLocator('.widget-ready').last().locator('output')).toHaveText('1');
   await item.locator('.launch').click();
   await expect(tool(item).getByLabel('Startup counter')).toHaveText('1');
+});
+
+test('returning uses the latest choice of default or custom glance', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(counter, 'Changing');
+  const path = '/api/artifacts/' + id + '/widget';
+  const saved = await api.put(path, { data: { body: counterGlance } });
+  expect(saved.ok()).toBeTruthy();
+  await page.goto('/canvas');
+  const item = piece(page, 'Changing');
+  const displayed = item.frameLocator('.widget-ready').last().locator('output');
+  const visit = async () => {
+    await item.locator('.launch').tap();
+    await expect(item.locator(full)).toBeVisible();
+    await item.locator('.back').tap();
+    await expect(item.locator('.window')).toHaveCount(0);
+  };
+  await expect(displayed).toHaveText('0');
+  const reset = await api.delete(path, { headers: { 'If-Match': (await saved.json()).widget_revision } });
+  expect(reset.ok(), await reset.text()).toBeTruthy();
+  await visit();
+  await expect(item.locator('.card-widget iframe')).toHaveCount(0);
+  await expect(item.locator('.card-widget-monogram')).toBeVisible();
+  expect((await api.put(path, { data: { body: counterGlance.replace('"0"', '"New"') } })).ok()).toBeTruthy();
+  await visit();
+  await expect(displayed).toHaveText('New');
 });
 
 test('an edit before a visit refreshes the old glance exactly once', async ({ page, artifacts, api }) => {

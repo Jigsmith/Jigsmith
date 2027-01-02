@@ -34,7 +34,7 @@ export function mountViewer(item, container, ready) {
   const frame = document.createElement('iframe');
   frame.title = item.title;
   frame.src = artifactURL(item) + '?canvas=1';
-  let reported, compared;
+  let reported, compared, hasGlance;
   const timeout = setTimeout(() => report(false), 15000);
   function report(success) {
     clearTimeout(timeout);
@@ -50,6 +50,7 @@ export function mountViewer(item, container, ready) {
       retire();
       return;
     }
+    if (doc.body.hasAttribute('data-canvas-glance')) hasGlance = doc.body.dataset.canvasGlance === 'true';
     report(true);
   }
   // A running artifact can answer the viewer's document check before
@@ -58,6 +59,7 @@ export function mountViewer(item, container, ready) {
   frame.addEventListener('load', checkViewer);
   container.replaceChildren(frame);
   return {
+    get hasGlance() { return hasGlance; },
     dispose: () => clearTimeout(timeout),
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
     takeChanges(preview) {

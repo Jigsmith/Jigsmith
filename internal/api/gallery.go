@@ -1357,6 +1357,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 // instead of going stale in the markup (av-c5aq).
 type detailPageData struct {
 	CanvasWindow  bool
+	HasGlance     bool
 	GlanceVersion string
 	Review        *accessReview
 	HoldForReview bool
@@ -1498,6 +1499,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.CanReview = entry.Review != nil
 	return renderPage(creds.locale(), "detail", detailPageData{
 		CanvasWindow:        entry.CanvasWindow,
+		HasGlance:           a.WidgetBlobID != "",
 		GlanceVersion:       entry.GlanceVersion,
 		Review:              entry.Review,
 		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),

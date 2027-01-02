@@ -44,7 +44,7 @@
      and it should not carry the library that refreshes them. */}}
 {{if or .Share .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
-<body {{if .CanvasWindow}}data-canvas-window data-canvas-revision="{{.GlanceVersion}}"{{else}}class="pip-inset"{{end}} data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
+<body {{if .CanvasWindow}}data-canvas-window data-canvas-glance="{{if .HasGlance}}true{{else}}false{{end}}" data-canvas-revision="{{.GlanceVersion}}"{{else}}class="pip-inset"{{end}} data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
   {{if or .RelayEnabled (not .ReadOnly)}}data-controller="{{if .RelayEnabled}}relay-host{{if not .ReadOnly}} {{end}}{{end}}{{if not .ReadOnly}}access-review{{end}}"{{end}}
   {{if .RelayEnabled}}data-relay-host-frame-selector-value="#live-artifact-frame"{{end}}
   {{if not .ReadOnly}}data-access-review-id-value="{{.ID}}"{{with .Review}} data-access-review-setup-value="{{.Setup.ID}}"{{end}}{{if .ResumeReview}} data-access-review-resume-value="true"{{end}}{{end}}>
