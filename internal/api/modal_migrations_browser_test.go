@@ -232,7 +232,7 @@ func TestFilterModalBrowser(t *testing.T) {
 			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, `<!doctype html><link rel="stylesheet" href="/assets/gallery/tokens.css"><link rel="stylesheet" href="/assets/gallery/components.css"><link rel="stylesheet" href="/assets/gallery/index.css"><link rel="stylesheet" href="/assets/phosphor/regular.css"><body>`)
 				for _, id := range []string{"one", "two"} {
-					sheet, err := renderPage(requestLocale(r), "galleryFilterSheet", galleryGridData{ID: id, Filters: galleryFilters{Sections: []galleryFilterSection{{Label: "Tags", Options: []galleryFilterOption{{Label: "Research", PageURL: "#research"}}}, {Label: "Tags", Options: []galleryFilterOption{{Label: "Work", Color: "#0088ff", Active: true, PageURL: "#work"}}}}}})
+					sheet, err := renderPage(requestLocale(r), "galleryFilterSheet", galleryGridData{ID: id, Filters: galleryFilters{Sections: []galleryFilterSection{{Label: "Tags", Options: []galleryFilterOption{{Label: "Research", PageURL: "#research"}, {Label: "Work", Color: "#0088ff", Active: true, PageURL: "#work"}}}}}})
 					require.NoError(t, err)
 					fmt.Fprintf(w, `<section data-controller="filter-sheet"><button id="%s-trigger" data-filter-sheet-target="trigger" data-action="filter-sheet#open">Filters</button>%s</section>`, id, sheet)
 				}
