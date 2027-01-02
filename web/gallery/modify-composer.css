@@ -891,29 +891,30 @@
 	}
 }
 
-/* On the narrowest phones the bar leaves room for the grabber, so five
-   44px controls fill the row. When attachments are offered, the paperclip
-   joins the message field instead of adding a sixth toolbar column. */
+/* On the narrowest phones the bar leaves room for the sheet's handle, so six
+   44px controls fill the row (Done, pen, Private, conversation, Mic, Send).
+   When attachments are offered, the paperclip joins the message field instead
+   of adding a seventh toolbar column. */
 @media (max-width: 381px) {
 	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) {
-		grid-template-columns: repeat(5, minmax(0, 1fr));
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		grid-template-areas:
-			"notes notes notes notes notes"
-			"text  text  text  text  text"
-			"done  pen   private mic   send";
+			"notes notes notes notes notes notes"
+			"text  text  text  text  text  text"
+			"done  pen   private chat  mic   send";
 	}
 
 	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden]))
-		:is(#modify-done, #modify-pen-toggle, #modify-private-toggle, #modify-mic, #modify-send) {
+		:is(#modify-done, #modify-pen-toggle, #modify-private-toggle, #modify-conversation-open, #modify-mic, #modify-send) {
 		justify-self: center;
 	}
 
 	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])):has(#modify-attachments:not([hidden])) {
 		grid-template-areas:
-			"attach attach attach attach attach"
-			"notes  notes  notes  notes  notes"
-			"text   text   text   text   text"
-			"done   pen    private mic   send";
+			"attach attach attach attach attach attach"
+			"notes  notes  notes  notes  notes  notes"
+			"text   text   text   text   text   text"
+			"done   pen    private chat  mic    send";
 	}
 
 	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) #modify-attach {
