@@ -286,10 +286,9 @@
   inset: 0;
   pointer-events: none;
 }
-/* The light is laid over the stage's own area (the shell keeps its box on the
-   stage's untransformed one) and draws only in the margin around the artifact.
-   While the artifact is moving between places it steps aside, and comes back
-   around it once it has arrived. */
+/* The light is laid over the window and draws only in the margin around the
+   artifact. While the artifact is moving between places it steps aside, and
+   comes back around it once it has arrived. */
 #modify-glow {
   position: fixed;
   left: 0;

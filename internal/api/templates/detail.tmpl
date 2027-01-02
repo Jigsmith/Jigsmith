@@ -3,7 +3,7 @@
 <html lang="{{lang}}" data-gallery-theme="{{.Theme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}"{{end}}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1{{if .Header.Floating.InApp}},viewport-fit=cover{{end}}">
 <title>{{msg "templates.detail.title" "title" .Title}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead" .Theme}}

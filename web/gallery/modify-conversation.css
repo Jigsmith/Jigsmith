@@ -658,7 +658,7 @@
 #modify-version-dialog .version-viewer{border-radius:var(--radius-md)}
 #modify-version-dialog .version-viewer-body{height:clamp(220px,58vh,420px)}
 @media(max-width:759px){
-	#modify-version-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+	#modify-version-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
 	#modify-version-dialog .modal-body{padding:var(--space-3)}
 	#modify-version-dialog .version-viewer-body{height:clamp(200px,52vh,420px)}
 }

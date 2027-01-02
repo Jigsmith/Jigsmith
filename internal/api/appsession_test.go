@@ -68,6 +68,7 @@ func TestAppSessionBelongsToTheDevice(t *testing.T) {
 	require.Contains(t, page.Body.String(), ownerTwoTitle)
 	require.Contains(t, page.Body.String(), `href="/mobile/home-screen/`+f.artifactTwo+`"`)
 	require.NotContains(t, page.Body.String(), "home-install-dialog")
+	require.Contains(t, page.Body.String(), "viewport-fit=cover", "the app gives the page the whole screen")
 	require.Equal(t, 200, f.appPage(cookie, "GET", "/api/artifacts/"+f.artifactTwo, nil).Code)
 	require.Equal(t, 404, f.appPage(foreign, "GET", "/artifacts/"+f.artifactTwo, nil).Code)
 	require.Contains(t, f.appPage(cookie, "GET", "/new", nil).Body.String(), `href="/mobile/templates"`)
@@ -80,6 +81,7 @@ func TestAppSessionBelongsToTheDevice(t *testing.T) {
 
 	browser := f.appPage(f.cookieTwo, "GET", "/artifacts/"+f.artifactTwo, nil).Body.String()
 	require.NotContains(t, browser, "/mobile/home-screen/", "a browser has no such screen")
+	require.NotContains(t, browser, "viewport-fit=cover")
 
 	// A write has to come from the gallery's own pages.
 	rename, renamed := "/api/artifacts/"+f.artifactTwo, map[string]string{"title": "Renamed"}

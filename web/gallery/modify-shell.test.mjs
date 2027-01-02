@@ -705,7 +705,7 @@ test('a phone raises the conversation over the artifact, which stays where it is
 
 // The scale and position a stage transform draws: {x, y, scale}.
 function drawn(stage) {
-  const match = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(stage.style.transform);
+  const match = /translate\(([-\d.]+)px, ([-\d.]+)px\)(?: scale\(([\d.]+)\))?/.exec(stage.style.transform);
   return match ? { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) } : null;
 }
 
@@ -1190,6 +1190,22 @@ test('the picture follows the reply row when it grows', async () => {
   foot.rect = { left: 0, top: 700 - 140, width: WIDE, height: 140, right: WIDE, bottom: 700 };
   bounds.callback([]);
   assert.equal(drawn(stage).y, before.y - 60, 'up by exactly what the row grew');
+});
+
+test('an artifact kept clear of the camera is pictured inside the window, under its handle', async () => {
+  const page = await loadShell({ width: WIDE });
+  const stage = page.byId('modify-stage');
+  Object.assign(stage, { offsetLeft: 62, offsetTop: 20, offsetWidth: WIDE - 124 });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const picture = drawn(stage);
+  const handle = drawn(page.byId('modify-float'));
+  assert.deepEqual([picture.x + 62, picture.y + 20], [handle.x, handle.y], 'the handle lies on the picture');
+  assert.ok(handle.x + parseFloat(page.byId('modify-float').style.width) <= WIDE - 62, 'clear of the camera');
+  await page.byId('modify-float').fire('click');
+  await page.byId('modify-done').fire('click');
+  assert.equal(stage.style.transform, '', 'back in place, it is not moved at all');
+  page.shell.dispose();
 });
 
 test('under reduced motion the light is drawn still, and follows the setting', async () => {
