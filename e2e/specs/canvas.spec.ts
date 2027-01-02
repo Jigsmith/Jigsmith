@@ -624,11 +624,8 @@ test('a slow save triggered by dismissal keeps the viewer and the edit', async (
   await expect(item.locator('.window')).toHaveCount(0);
 });
 
-test('a second launch waits for a late focus acknowledgement without a false save warning', async ({ page, artifacts }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await artifacts.create('<p>Read only</p>', 'Guide');
-  await artifacts.create('<p>Another page</p>', 'Map');
-  await page.addInitScript(() => {
+async function delayDismissal(page: Page, delay: number) {
+  await page.addInitScript(ms => {
     // A busy renderer can deliver the guest's reply after the spring settles.
     function delayReply(event: MessageEvent) {
       if (!event.data?.__avCanvasReleased) return;
@@ -636,10 +633,17 @@ test('a second launch waits for a late focus acknowledgement without a false sav
       window.removeEventListener('message', delayReply, true);
       const { data, source, origin } = event;
       const reply = Object.assign(new Event('message'), { data, source, origin });
-      setTimeout(() => window.dispatchEvent(reply), 650);
+      setTimeout(() => window.dispatchEvent(reply), ms);
     }
     window.addEventListener('message', delayReply, true);
-  });
+  }, delay);
+}
+
+test('a second launch waits for a late focus acknowledgement without a false save warning', async ({ page, artifacts }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await artifacts.create('<p>Read only</p>', 'Guide');
+  await artifacts.create('<p>Another page</p>', 'Map');
+  await delayDismissal(page, 650);
   await page.goto('/canvas');
   const item = piece(page, 'Guide');
   await item.locator('.launch').tap();
@@ -1103,6 +1107,27 @@ test('a finder result is interactive even when a large display stays in overview
   await expect(page.locator('.piece')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(tool(selected).getByText('Found')).toBeVisible();
+});
+
+test('a new window can take a departing window’s slot after the guest confirms', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await delayDismissal(page, 950);
+  for (const title of ['One', 'Two', 'Three', 'Four']) await artifacts.create('<p>Ready</p>', title);
+  await page.goto('/canvas');
+  for (const name of ['One', 'Two', 'Three']) {
+    const item = piece(page, name);
+    await item.locator('.keep').tap();
+    await expect(item.locator(open)).toBeVisible();
+  }
+  const first = piece(page, 'One');
+  const fourth = piece(page, 'Four');
+  await first.locator('.minimize').tap();
+  await fourth.locator('.keep').tap();
+  await expect(first.locator('.window')).toHaveCount(0);
+  await expect(page.locator('#notice')).toBeHidden();
+  await expect(fourth.locator(open)).toBeVisible();
+  await expect(page.locator(open)).toHaveCount(3);
 });
 
 test('a fourth permanent window requires a free slot, but a fourth temporary launch still works', async ({ page, artifacts }) => {

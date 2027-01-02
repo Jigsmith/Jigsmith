@@ -155,10 +155,6 @@ function homeHistory() {
 // The return destination belongs to the item, never to a grid slot.
 // Reversing a flight retains its exact pose and momentum.
 function change(item, to, { fromHistory = false, keyboard = false } = {}) {
-  if (to === 'window' && !item.live && world.items.filter(i => i.live).length >= windowLimit) {
-    notice('limit');
-    return;
-  }
   if (flight && flight.item !== item) {
     if (focused()) return;
     // The previous artifact may already look like a glance while its
@@ -171,6 +167,11 @@ function change(item, to, { fromHistory = false, keyboard = false } = {}) {
     land();
     focusAfterPaint = null;
     if (flight) return;
+  }
+  // Only a successful landing frees a departing window's slot.
+  if (to === 'window' && !item.live && world.items.filter(i => i.live).length >= windowLimit) {
+    notice('limit');
+    return;
   }
   if (to === 'glance' && !canClose(item)) {
     if (focused()) change(item, 'focus');
