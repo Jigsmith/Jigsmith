@@ -370,8 +370,8 @@ async function installFlightControls(page: Page) {
     };
     Object.assign(window, {
       pauseFlight() { stopped = true; time = performance.now(); },
-      advanceFlight() {
-        for (let n = 0; n < 4; n++) {
+      advanceFlight(steps = 4) {
+        for (let n = 0; n < steps; n++) {
           const frame = tick;
           tick = undefined;
           time += 16;
@@ -382,6 +382,32 @@ async function installFlightControls(page: Page) {
     });
   });
 }
+
+test('a running window lifts over a full-size guest and can go home on the first frame', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await artifacts.create('<input aria-label="Draft">', 'Notes');
+  await installFlightControls(page);
+  await page.goto('/canvas');
+  const notes = piece(page, 'Notes');
+  await notes.locator('.keep').tap();
+  await expect(notes.locator(open)).toBeVisible();
+  const draft = tool(notes).getByLabel('Draft');
+  await draft.fill('Stay here');
+  const home = await notes.locator('.window').boundingBox();
+  await page.evaluate(() => (window as any).pauseFlight());
+  await notes.locator('.expand').tap();
+  await page.evaluate(() => (window as any).advanceFlight(1));
+  const lifted = await notes.locator('.window').boundingBox();
+  expect(lifted!.width).toBeGreaterThan(home!.width);
+  // The document gets its final viewport while the window still crops it.
+  // Otherwise a delayed child paint exposes a blank strip on expansion.
+  await expect.poll(() => draft.evaluate(() => innerHeight)).toBeGreaterThan(lifted!.height);
+  await notes.locator('.home').tap();
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(notes.locator(open)).toBeVisible();
+  expect(await notes.locator('.window').boundingBox()).toEqual(home);
+  await expect(draft).toHaveValue('Stay here');
+});
 
 test('a quick reversal starts moving before creating a viewer and can cancel the whole launch', async ({ page, artifacts }) => {
   await artifacts.create('<p>Reading</p>', 'Book');

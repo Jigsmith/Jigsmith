@@ -202,12 +202,13 @@ function paintFlight(view, world, flight) {
   shell.classList.toggle('pinned', item.live);
   shell.classList.toggle('moving', running);
   const traveling = full && item.live && running && flight.to !== 'glance';
-  if (!traveling) view.host.classList.remove('travel');
+  if (!traveling) view.host.classList.remove('travel', 'lifting');
   if (traveling) {
     const scale = Math.max(0.01, pose.scale);
-    const expanded = flight.held || pose.cover >= handoff;
+    const expanded = flight.to === 'focus' || pose.cover >= handoff;
     layoutWindow(view, { w: Math.round(pose.w / scale), h: Math.round(pose.h / scale) }, expanded);
     travel(view, world, expanded);
+    view.host.classList.toggle('lifting', !!flight.liftFrames);
     shell.style.transform = translate(dx, dy) + centered + ' scale(' + scale / zoom + ')';
     shell.style.clipPath = '';
     shell.style.borderRadius = aperture.r / scale + 'px';
@@ -243,7 +244,7 @@ function paintRest(view) {
   face.style.width = face.style.height = '';
   if (shell) {
     unmask(shell);
-    view.host.classList.remove('travel');
+    view.host.classList.remove('travel', 'lifting');
     shell.classList.remove('moving');
     layoutWindow(view, item, false);
   }
@@ -269,6 +270,13 @@ export class Surface {
       this.views.set(item, view);
     }
     return view;
+  }
+
+  lift(item, pose) {
+    const view = this.views.get(item);
+    if (!item.live || !view?.viewer || view.shell.classList.contains('full')) return;
+    const k = 1.055;
+    return { ...pose, w: pose.w * k, h: pose.h * k, scale: pose.scale * k, cover: 0.2 };
   }
 
   releaseWindow(item) {

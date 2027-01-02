@@ -61,13 +61,14 @@ function frame(now) {
     const { motion, item, to } = flight;
     if (motion.goal || (moving && to !== 'focus')) {
       // A live window may need a small camera adjustment to fit on a phone.
-      motion.goal = world.box(item, to);
+      if (!flight.liftFrames || world.reduced) motion.goal = world.box(item, to);
       if (world.reduced) motion.finish();
       flying = motion.advance(elapsed);
     }
     if (!flying && to !== 'focus' && !moving) land();
   }
   surface.paint(flight, controls.drag, moving || flying || controls.busy, priority);
+  if (flight?.liftFrames) flight.liftFrames--;
   // Focusing a newly created button forces style and layout immediately.
   // Keep that work out of the first moving frame. A new touch cancels it.
   if (focusAfterPaint && !flying) {
@@ -221,7 +222,12 @@ function change(item, to, fromHistory = false) {
   } else if (flight.full && !fromHistory) homeHistory();
   flight.to = to;
   flight.held = false;
-  flight.motion.toward(world.box(item, to), to === 'focus' ? 31 : 33);
+  // Resize the guest on the first paint. Let the same spring lift the
+  // window in place while the nested document paints its larger surface.
+  // A new gesture can retarget it immediately, including during the lift.
+  const lift = to === 'focus' && !world.reduced && surface.lift(item, flight.motion.value);
+  flight.liftFrames = lift ? 3 : 0;
+  flight.motion.toward(lift || world.box(item, to), to === 'focus' ? 31 : 33);
   wake();
 }
 
@@ -230,6 +236,7 @@ function back(fromHistory = false) {
 }
 
 function gripHome() {
+  flight.liftFrames = 0;
   flight.held = true;
   flight.dismiss = false;
   flight.motion.stop();

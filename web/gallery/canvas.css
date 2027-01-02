@@ -131,6 +131,9 @@ i.ph{pointer-events:none}
 .runner.travel iframe{position:absolute;top:0;left:50%;width:var(--travel-width);
   height:max(calc(100% + var(--travel-crop)),100% / var(--travel-scale));
   transform-origin:top center;transform:translateX(-50%) scale(var(--travel-scale))}
+/* A child process can still be displaying its previous, smaller surface.
+   Keep its leading edge aligned until the window starts opening out. */
+.runner.travel.lifting iframe{left:0;transform-origin:top left;transform:scale(max(1,var(--travel-scale)))}
 .ready .runner iframe{opacity:1}
 /* A new guest can arrive after its spring has settled. Keep the last
    glance underneath until the first live paint fades in. This handoff
