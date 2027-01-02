@@ -179,8 +179,12 @@ func TestCanvasPendingActionBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS(".back")))
 	b.wait("!document.querySelector('#notice').hidden && !!document.querySelector('.window.full')")
 	release <- struct{}{}
+	// A cold action worker can spend up to 20 extra seconds compiling Wasm.
+	// Start the short UI check once the viewer has seen the saved change.
+	b.run(chromedp.Poll[chromedp.Void](
+		"document.querySelector('.runner iframe').contentDocument.body.hasAttribute('data-canvas-changed')",
+		chromedp.WithPollingTimeout(30*time.Second)))
 	waitRuns(t, tab, guest, 1, "the retained form receives the action receipt")
-	b.wait("document.querySelector('.runner iframe').contentDocument.body.hasAttribute('data-canvas-changed')")
 	b.run(chromedp.Click(chromedp.CSS(".back")))
 	b.wait("!document.querySelector('.window')")
 }
