@@ -200,6 +200,9 @@ type Router struct {
 	stateFeed *statefeed.Broker
 	// Only an owner's event stream receives notice of a new MCP revision.
 	setupFeed *statefeed.Broker
+	// sessionFeed tells an account's open streams to check that the browser
+	// session they were opened with still exists (browsersessions.go).
+	sessionFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
 	// frame and link it points at RENDER_ORIGIN (av-c5aq). Held on the Router
 	// rather than passed around so a page render mints in memory, with no I/O
@@ -439,6 +442,7 @@ func NewRouter(cfg Config) *Router {
 	r := &Router{
 		stateFeed:    cfg.StateFeed,
 		setupFeed:    statefeed.New(),
+		sessionFeed:  statefeed.New(),
 		stateStore:   cfg.Store,
 		actionQueue:  newActionQueue(16),
 		Mux:          chi.NewRouter(),
@@ -614,6 +618,7 @@ func (ro *Router) setupRoutes() {
 		// looking at.
 		r.Get("/partials/share-panel", ro.sharePanelPartial)
 		r.Get("/partials/agent-grants", ro.agentGrantsPanelPartial)
+		r.Get("/partials/browser-sessions", ro.browserSessionsPartial)
 		r.Get("/partials/ai-permissions", ro.aiPermissionsPartial)
 		// The Settings library-look choices (mct-4egj, owner slice),
 		// re-rendered after a successful PUT so the radios always show the
@@ -803,6 +808,8 @@ func (ro *Router) setupRoutes() {
 
 		r.Get("/api/devices", ro.listDevices)
 		r.Delete("/api/devices/{deviceID}", ro.revokeDevice)
+		r.Delete("/api/browser-sessions", ro.endOtherBrowserSessions)
+		r.Delete("/api/browser-sessions/{handle}", ro.endBrowserSession)
 		r.Get("/api/agent-grants", ro.listAgentGrants)
 		r.Post("/api/agent-grants", ro.createAgentGrant)
 		r.Delete("/api/agent-grants/{grantID}", ro.deleteAgentGrant)

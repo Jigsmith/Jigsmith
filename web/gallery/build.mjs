@@ -65,7 +65,7 @@ const files = [
   // page, because the shell is what the two share — but the scripts are one
   // per page, since settings.js drives the admin table /profile does not
   // have and profile.js (av-4wyq) drives a deletion /admin/users must not.
-  "settings.css", "settings.js", "profile.js", "agent-grants.js", "agent-settings-controller.js",
+  "settings.css", "settings.js", "profile.js", "agent-grants.js", "browser-sessions-controller.js", "agent-settings-controller.js",
   // The conversation's shared pieces. agent.js, agent.css and agent-resize.js
   // went with the agent workspace page (Exh-xj41): the conversation is on the
   // artifact page now, and its transcript, typed interactions and message

@@ -580,6 +580,7 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"ResolveAgentGrant":              "looks up a token digest to establish the owner, before owner scoping",
 		"GetSession":                     "looks up a bearer credential before any owner is known",
 		"DeleteSession":                  "revocation by session id; the holder need not be resolved first",
+		"RecordSessionActivity":          "updates only the session GetSession resolved from the presented credential",
 		"DeleteExpiredSessions":          "a janitor over all rows, owned by no one",
 
 		// Local credentials (av-rzvf). The same reasoning one step further:

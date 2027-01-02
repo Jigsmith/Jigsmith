@@ -14,7 +14,7 @@ import (
 func TestSSETicketIsSingleUse(t *testing.T) {
 	ts := newSSETicketStore(sseTicketTTL)
 
-	tkt, err := ts.Issue("sess-1", 7)
+	tkt, err := ts.Issue("sess-1", 7, false)
 	require.NoError(t, err)
 	require.NotEmpty(t, tkt)
 
@@ -34,7 +34,7 @@ func TestSSETicketExpires(t *testing.T) {
 
 	assert.LessOrEqual(t, sseTicketTTL, time.Minute, "the TTL must stay in the seconds range")
 
-	tkt, err := ts.Issue("sess-1", 1)
+	tkt, err := ts.Issue("sess-1", 1, false)
 	require.NoError(t, err)
 
 	ts.now = func() time.Time { return base.Add(29 * time.Second) }
@@ -42,7 +42,7 @@ func TestSSETicketExpires(t *testing.T) {
 	assert.True(t, ok, "a ticket inside its TTL is still good")
 
 	ts.now = func() time.Time { return base }
-	tkt, err = ts.Issue("sess-1", 1)
+	tkt, err = ts.Issue("sess-1", 1, false)
 	require.NoError(t, err)
 	ts.now = func() time.Time { return base.Add(31 * time.Second) }
 	_, ok = ts.Redeem("sess-1", tkt)
@@ -54,7 +54,7 @@ func TestSSETicketExpires(t *testing.T) {
 func TestSSETicketIsSessionBound(t *testing.T) {
 	ts := newSSETicketStore(sseTicketTTL)
 
-	a, err := ts.Issue("sess-a", 1)
+	a, err := ts.Issue("sess-a", 1, false)
 	require.NoError(t, err)
 
 	_, ok := ts.Redeem("sess-b", a)
@@ -68,7 +68,7 @@ func TestSSETicketIsSessionBound(t *testing.T) {
 // Nothing else passes: an empty or invented value is not a ticket.
 func TestSSETicketRejectsGarbage(t *testing.T) {
 	ts := newSSETicketStore(sseTicketTTL)
-	_, err := ts.Issue("sess-1", 1)
+	_, err := ts.Issue("sess-1", 1, false)
 	require.NoError(t, err)
 
 	_, ok := ts.Redeem("sess-1", "")
@@ -82,7 +82,7 @@ func TestSSETicketRejectsGarbage(t *testing.T) {
 // Closing a session drops its tickets, so none outlives the stream it names.
 func TestSSETicketForgetDropsSessionTickets(t *testing.T) {
 	ts := newSSETicketStore(sseTicketTTL)
-	tkt, err := ts.Issue("sess-1", 1)
+	tkt, err := ts.Issue("sess-1", 1, false)
 	require.NoError(t, err)
 
 	ts.Forget("sess-1")
@@ -95,7 +95,7 @@ func TestSSETicketsPerSessionAreCapped(t *testing.T) {
 	ts := newSSETicketStore(sseTicketTTL)
 	var first string
 	for i := 0; i < maxTicketsPerSession*3; i++ {
-		tkt, err := ts.Issue("sess-1", 1)
+		tkt, err := ts.Issue("sess-1", 1, false)
 		require.NoError(t, err)
 		if i == 0 {
 			first = tkt

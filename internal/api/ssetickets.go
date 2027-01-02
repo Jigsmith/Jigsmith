@@ -31,7 +31,11 @@ const (
 type sseTicket struct {
 	value   string
 	ownerID int64
-	expires time.Time
+	// needsCookie marks a ticket given to a page whose own session cookie opens
+	// the stream. It opens nothing alone, or a browser signed out in the seconds
+	// after it was minted could still start a stream with it.
+	needsCookie bool
+	expires     time.Time
 }
 
 // sseTicketStore holds the live tickets, keyed by the session each is bound to.
@@ -54,7 +58,7 @@ func newSSETicketStore(ttl time.Duration) *sseTicketStore {
 }
 
 // Issue mints a single-use ticket for one session's event stream.
-func (s *sseTicketStore) Issue(sessionID string, ownerID int64) (string, error) {
+func (s *sseTicketStore) Issue(sessionID string, ownerID int64, needsCookie bool) (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -65,9 +69,10 @@ func (s *sseTicketStore) Issue(sessionID string, ownerID int64) (string, error) 
 	defer s.mu.Unlock()
 	now := s.now()
 	live := append(s.liveLocked(sessionID, now), sseTicket{
-		value:   value,
-		ownerID: ownerID,
-		expires: now.Add(s.ttl),
+		value:       value,
+		ownerID:     ownerID,
+		needsCookie: needsCookie,
+		expires:     now.Add(s.ttl),
 	})
 	if len(live) > maxTicketsPerSession {
 		live = live[len(live)-maxTicketsPerSession:]
@@ -92,7 +97,7 @@ func (s *sseTicketStore) Redeem(sessionID, value string) (int64, bool) {
 			continue
 		}
 		s.storeLocked(sessionID, append(live[:i:i], live[i+1:]...))
-		return t.ownerID, true
+		return t.ownerID, !t.needsCookie
 	}
 	s.storeLocked(sessionID, live)
 	return 0, false

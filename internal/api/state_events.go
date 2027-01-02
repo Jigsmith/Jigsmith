@@ -21,9 +21,10 @@ const ownerRecheckHeartbeats = 3
 // stateEventsLifetime is how long one stream stays open before the server ends
 // it and the page reconnects, catching up on the new stream's `ready`. The
 // recheck above asks whether this viewer may still read the artifact; it does
-// not re-authenticate the request, so a stream opened before a sign-out would
-// otherwise outlive the session that opened it. Ending streams also keeps a
-// server's Close from waiting on pages that are simply still open.
+// not re-authenticate the request. untilSignedOut does for Jigsmith's own
+// sessions, so this is what bounds a stream opened with a hosted one. Ending
+// streams also keeps a server's Close from waiting on pages that are simply
+// still open.
 var stateEventsLifetime = 5 * time.Minute
 
 // stateEvents is an open artifact page's notice that its saved data changed
@@ -43,6 +44,8 @@ var stateEventsLifetime = 5 * time.Minute
 // owner's board in shared mode. A recipient on their own rows is never told
 // when the owner (or another recipient) saved something.
 func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
+	r, end := ro.untilSignedOut(r)
+	defer end()
 	artifactID := urlParamID(r, "artifactID")
 	viewer := stateViewer(r)
 	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)

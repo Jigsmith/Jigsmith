@@ -378,7 +378,7 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 		resp["transcript_html"] = transcript
 		resp["transcript_since"] = snapshot.Since
 	}
-	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
+	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID, sessionAuthed(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -805,7 +805,8 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// Stand in for ownerMiddleware, which this route does not run. Everything
 	// downstream — agentSession here, and any later handler that reads the
 	// owner — then sees the same Principal an API-group request would carry.
-	r = r.WithContext(withPrincipal(r.Context(), p))
+	r, end := ro.untilSignedOut(r.WithContext(withPrincipal(r.Context(), p)))
+	defer end()
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return

@@ -59,6 +59,9 @@ application.register('artifact-export', ArtifactExportController);
 import LibraryLookController from './library-look-controller.js';
 application.register('library-look', LibraryLookController);
 
+import BrowserSessionsController from './browser-sessions-controller.js';
+application.register('browser-sessions', BrowserSessionsController);
+
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);
 
