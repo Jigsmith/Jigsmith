@@ -105,6 +105,11 @@ func (ro *Router) duplicateArtifact(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "read duplicate result", err)
 		return
 	}
+	if result == nil {
+		// A replay whose copy has been deleted since.
+		writeArtifactError(w, r, "read duplicate result", store.ErrNotFound)
+		return
+	}
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated

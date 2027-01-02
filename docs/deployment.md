@@ -64,6 +64,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `RENDER_ADDR` | `:8081` | Render listen address |
 | `SINGLE_LISTENER` | `false` | Serve both origins from `ADDR` alone, choosing between them by the request's `Host` header. For platforms whose proxy routes by port and cannot map two hostnames to two ports (Fly.io); see [§5.1](#51-one-port-two-hostnames). Accepts `true`/`1`/`yes`/`on`. `RENDER_ADDR` is unused when it is on |
 | `MAX_REQUEST_BODY_BYTES` | `33554432` (32 MiB) | The global request-body ceiling, in bytes. OAuth POST endpoints additionally cap bodies at 64 KiB before parsing. A bigger one is refused `413` before it is read. The default fits a snapshot that vendored a wasm runtime, exported and pasted back, with room to spare. A write peaks at about ten times its size in memory, so lower it on a small machine. Anything but a positive number is a **startup failure**; there is no value that turns the limit off |
+| `TRASH_RETENTION_DAYS` | `30` | How many days a deleted artifact can be restored before it is erased, a whole number from 1 to 3650. Anything else is a **startup failure** ([§8.2](#82-the-trash)) |
 | `LOG_LEVEL` / `DEBUG` | `info` | `debug`/`info`/`warn`/`error`; `DEBUG=1` forces debug |
 | `PI_BIN` | `pi` | Path to the AI agent executable. The Docker image ships pinned Pi Bolt under `pi` and `pi-bolt`; source installs may set an absolute path or `pi-bolt` |
 | `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
@@ -1380,10 +1381,10 @@ silently shrink somebody's total.
 
 ### 8.1 Reclaiming what was deleted
 
-Nothing to do. Deleting an artifact, a widget, or a whole account *attempts* to
+Nothing to do. Erasing an artifact, a widget, or a whole account *attempts* to
 remove its bytes from the configured blob storage — the data volume, or the
 bucket when `BLOB_S3_BUCKET` is set — as part of the request, and the next
-startup finishes whatever that attempt did not: a crash between the two steps,
+startup or hourly trash purge finishes whatever that attempt did not: a crash between the two steps,
 or a delete the storage refused (a read-only volume, a bucket that timed out).
 The ids are written to the database by the same transaction that deleted the
 rows, so the intent to delete them outlives both the process and a failed
@@ -1391,6 +1392,24 @@ attempt, and the retry is repeated until it succeeds. There is no sweep to
 schedule and no reclaim command to run. A `reclaimed queued blob deletions`
 line in the startup log means the previous run left bytes behind, either by
 dying mid-delete or by being refused.
+
+### 8.2 The trash
+
+Deleting an artifact moves it to the trash, listed in its owner's Settings.
+There it can be restored, with its versions, saved data and shares, or deleted
+permanently. Until then nobody can open it, and its share links do not work.
+
+The server erases each artifact `TRASH_RETENTION_DAYS` after it was deleted (30
+by default). It checks at startup and every hour. The date is fixed when the
+artifact is deleted, so changing the setting affects later deletions only.
+
+Trashed artifacts still use storage and count toward an account's limit. Deleting
+an account erases its trash at once.
+
+Versions before the trash do not know about it. Rolling back the migration
+returns every trashed artifact to its gallery **with its shares working again**,
+so empty the trash first if that matters. Do not run an older binary against a
+database that was not rolled back: it would show them too.
 
 ## 9. What each account is allowed
 
@@ -1437,7 +1456,7 @@ Lowering an allowance below current usage is accepted. It never deletes data,
 and the owner can still list, open, render, export and delete their artifacts.
 Metadata edits and saves that do not change any bytes remain available too.
 Only a write that would add stored content is gated. Deleting an artifact
-releases its history's storage; removing just its widget keeps that widget's
+permanently releases its history's storage; removing just its widget keeps that widget's
 bytes in the versions that used it.
 
 With limits on, an entitlement or usage that cannot be resolved refuses the

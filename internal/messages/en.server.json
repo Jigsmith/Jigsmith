@@ -715,6 +715,10 @@
     "message": "request too large: the limit is {size} per request",
     "description": "API error when a request is larger than the instance accepts. {size} is the limit, e.g. '32 MiB'."
   },
+  "server.api.trash.retentionDaysInvalid": {
+    "message": "{name} must be a whole number of days from 1 to {max}, got {value}",
+    "description": "Startup error when the setting for how long deleted artifacts are kept is invalid. {name} is the environment variable name; {max} is the largest number of days; {value} is what it was set to, already in quotation marks."
+  },
   "server.api.clerk.createAccount": {
     "message": "Create account",
     "description": "Browser tab title of the hosted create-account page."

@@ -286,7 +286,7 @@ func (s *SQLiteStore) PutArtifact(ctx context.Context, a *Artifact) error {
 func (s *SQLiteStore) ownsArtifact(ctx context.Context, ownerID int64, artifactID string) error {
 	var ok bool
 	err := s.db.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)",
+		"SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)",
 		artifactID, ownerID).Scan(&ok)
 	if err != nil {
 		return err
@@ -303,14 +303,14 @@ func (s *SQLiteStore) ownsArtifact(ctx context.Context, ownerID int64, artifactI
 // about ids outside the caller's library (av-ep8k).
 func (s *SQLiteStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*Artifact, error) {
 	return s.getArtifactWhere(ctx,
-		"SELECT "+artifactCols+" FROM artifacts WHERE id=? AND owner_id=?", id, ownerID)
+		"SELECT "+artifactCols+" FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?", id, ownerID)
 }
 
 // GetArtifactUnscoped is the render/share read path — see the Store interface
 // comment for why it carries no owner and why the name is this loud.
 func (s *SQLiteStore) GetArtifactUnscoped(ctx context.Context, id string) (*Artifact, error) {
 	return s.getArtifactWhere(ctx,
-		"SELECT "+artifactCols+" FROM artifacts WHERE id=?", id)
+		"SELECT "+artifactCols+" FROM live_artifacts AS artifacts WHERE id=?", id)
 }
 
 // readableByViewer is the deny-by-default counterpart to ownedArtifact
@@ -339,7 +339,7 @@ const readableByViewer = `(artifacts.owner_id = ?
 // like an artifact that does not exist.
 func (s *SQLiteStore) GetArtifactReadableBy(ctx context.Context, viewerID ViewerID, id string) (*Artifact, error) {
 	return s.getArtifactWhere(ctx,
-		"SELECT "+artifactCols+" FROM artifacts WHERE id=? AND "+readableByViewer,
+		"SELECT "+artifactCols+" FROM live_artifacts AS artifacts WHERE id=? AND "+readableByViewer,
 		id, int64(viewerID), int64(viewerID))
 }
 
@@ -440,12 +440,12 @@ func listArtifactsQuery(opts ListOptions) (string, []any) {
 	if matchExpr != "" {
 		// Use a subquery to avoid ambiguous column names from the FTS5 JOIN.
 		// The FTS5 MATCH expression works on the table name in a subquery.
-		query = `SELECT ` + artifactColsA + ` FROM artifacts a
+		query = `SELECT ` + artifactColsA + ` FROM live_artifacts a
             WHERE a.owner_id = ?
             AND a.rowid IN (SELECT rowid FROM artifacts_fts WHERE artifacts_fts MATCH ?)`
 		args = append(args, opts.OwnerID, matchExpr)
 	} else {
-		query = `SELECT ` + artifactColsA + ` FROM artifacts a WHERE a.owner_id = ?`
+		query = `SELECT ` + artifactColsA + ` FROM live_artifacts a WHERE a.owner_id = ?`
 		args = append(args, opts.OwnerID)
 	}
 
@@ -601,7 +601,7 @@ func (s *SQLiteStore) UpdateArtifact(ctx context.Context, ownerID int64, id stri
 func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string, updates map[string]any) error {
 	if len(updates) > 0 {
 		var found string
-		err := tx.QueryRowContext(ctx, "SELECT id FROM artifacts WHERE id = ? AND owner_id = ?", id, ownerID).Scan(&found)
+		err := tx.QueryRowContext(ctx, "SELECT id FROM live_artifacts AS artifacts WHERE id = ? AND owner_id = ?", id, ownerID).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -627,7 +627,7 @@ func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string,
 		if len(updates) == 0 {
 			// Still bump updated_at so an allowlist-only PATCH is visible.
 			return execOwnedTx(ctx, tx,
-				"UPDATE artifacts SET updated_at=datetime('now') WHERE id=? AND owner_id=?", id, ownerID)
+				"UPDATE artifacts SET updated_at=datetime('now') WHERE id=? AND owner_id=? AND trashed_at IS NULL", id, ownerID)
 		}
 	}
 	setClauses := make([]string, 0, len(updates)+1)
@@ -686,7 +686,7 @@ func updateArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, id string,
 		}
 	}
 	if err := execOwnedTx(ctx, tx,
-		"UPDATE artifacts SET "+strings.Join(setClauses, ", ")+" WHERE id=? AND owner_id=?", args...); err != nil {
+		"UPDATE artifacts SET "+strings.Join(setClauses, ", ")+" WHERE id=? AND owner_id=? AND trashed_at IS NULL", args...); err != nil {
 		return err
 	}
 	if _, changingMode := updates["share_state_mode"]; changingMode {
@@ -758,7 +758,7 @@ func ownedArtifact(outerTable string) string {
 	default:
 		panic("ownedArtifact: unknown outer table or alias: " + outerTable)
 	}
-	return `EXISTS (SELECT 1 FROM artifacts WHERE artifacts.id = ` + outerTable + `.artifact_id AND artifacts.owner_id = ?)`
+	return `EXISTS (SELECT 1 FROM live_artifacts AS artifacts WHERE artifacts.id = ` + outerTable + `.artifact_id AND artifacts.owner_id = ?)`
 }
 
 func listOriginDecisionsQuery() string {
@@ -853,7 +853,7 @@ func (s *SQLiteStore) SetRuntimeOriginDecision(ctx context.Context, ownerID int6
 	defer tx.Rollback()
 	var source, currentSetup, previous string
 	err = tx.QueryRowContext(ctx, `SELECT a.source_blob_id, COALESCE(s.id,''), COALESCE(o.decision,'')
-		FROM artifacts a LEFT JOIN artifact_network_origins o ON o.artifact_id=a.id AND o.origin=?
+		FROM live_artifacts a LEFT JOIN artifact_network_origins o ON o.artifact_id=a.id AND o.origin=?
 		LEFT JOIN artifact_setups s ON s.artifact_id=a.id
 		WHERE a.id=? AND a.owner_id=?`, normalized, id, ownerID).Scan(&source, &currentSetup, &previous)
 	switch {
@@ -996,7 +996,7 @@ func (s *SQLiteStore) ReplaceArtifactSnapshot(ctx context.Context, ownerID int64
 
 	var old string
 	err = tx.QueryRowContext(ctx,
-		"SELECT source_blob_id FROM artifacts WHERE id=? AND owner_id=?",
+		"SELECT source_blob_id FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?",
 		id, ownerID).Scan(&old)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1021,61 +1021,6 @@ func (s *SQLiteStore) ReplaceArtifactSnapshot(ctx context.Context, ownerID int64
 		superseded = append(superseded, oldAssets...)
 	}
 	queued, err := enqueueUnreferencedBlobs(ctx, tx, superseded...)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return queued, nil
-}
-
-// DeleteArtifact removes the artifact — its tags, collections, shares, origin
-// decisions, state and versions going with it by ON DELETE CASCADE — and
-// returns the blob ids it enqueued for deletion, for the caller to drain
-// (blobqueue.go).
-//
-// Reading the blob ids, dropping the row and enqueuing what is now
-// unreferenced happen in one transaction, which is what makes the intent to
-// delete those bytes durable at the same instant the last reference to them
-// disappears. Nothing outside this transaction could reconstruct that list
-// afterwards: once the rows are gone, nothing names the blobs.
-func (s *SQLiteStore) DeleteArtifact(ctx context.Context, ownerID int64, id string) ([]string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }() // no-op once committed
-
-	var body, widget string
-	err = tx.QueryRowContext(ctx,
-		"SELECT source_blob_id, widget_blob_id FROM artifacts WHERE id=? AND owner_id=?",
-		id, ownerID).Scan(&body, &widget)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Another owner's artifact and one that never existed are the same
-		// answer here, as everywhere else on this interface.
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	// Read before the delete: ON DELETE CASCADE takes the version and asset rows
-	// with the artifact, and once they are gone nothing names those blobs
-	// (av-20fk). An older version's body is a blob no other row names.
-	versionBlobs, err := versionBlobIDs(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	assetBlobs, err := assetBlobIDs(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		"DELETE FROM artifacts WHERE id=? AND owner_id=?", id, ownerID); err != nil {
-		return nil, err
-	}
-	condemned := append([]string{body, widget}, versionBlobs...)
-	queued, err := enqueueUnreferencedBlobs(ctx, tx, append(condemned, assetBlobs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1172,7 +1117,7 @@ func (s *SQLiteStore) ListCollections(ctx context.Context, ownerID int64) ([]*Co
 func (s *SQLiteStore) AddArtifactToCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error {
 	var ok bool
 	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)
+		`SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)
 		    AND EXISTS(SELECT 1 FROM collections WHERE id=? AND owner_id=?)`,
 		artifactID, ownerID, collectionID, ownerID).Scan(&ok)
 	if err != nil {
@@ -1271,7 +1216,7 @@ func (s *SQLiteStore) ListTags(ctx context.Context, ownerID int64) ([]*Tag, erro
 func (s *SQLiteStore) AddArtifactTag(ctx context.Context, ownerID int64, artifactID, tagID string) error {
 	var ok bool
 	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)
+		`SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)
 		    AND EXISTS(SELECT 1 FROM tags WHERE id=? AND owner_id=?)`,
 		artifactID, ownerID, tagID, ownerID).Scan(&ok)
 	if err != nil {
@@ -1361,7 +1306,7 @@ func (s *SQLiteStore) GetRenderState(ctx context.Context, a *Artifact, viewerID 
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to commit
 	var unchanged bool
-	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=? AND share_state_mode=?)",
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=? AND share_state_mode=?)",
 		a.ID, a.OwnerID, a.ShareStateMode).Scan(&unchanged)
 	if err != nil {
 		return nil, err
@@ -1453,7 +1398,7 @@ func (s *SQLiteStore) stateTarget(ctx context.Context, viewerID ViewerID, artifa
 func resolveStateTarget(ctx context.Context, q rowQueryer, viewerID ViewerID, artifactID string) (OwnerID, ViewerID, error) {
 	var a Artifact
 	err := q.QueryRowContext(ctx,
-		"SELECT artifacts.owner_id, artifacts.share_state_mode FROM artifacts WHERE artifacts.id=? AND "+readableByViewer,
+		"SELECT artifacts.owner_id, artifacts.share_state_mode FROM live_artifacts AS artifacts WHERE artifacts.id=? AND "+readableByViewer,
 		artifactID, int64(viewerID), int64(viewerID)).Scan(&a.OwnerID, &a.ShareStateMode)
 	if err == sql.ErrNoRows {
 		return 0, 0, ErrNotFound
@@ -1738,7 +1683,7 @@ func getShareQuery() string {
 // unscoped read surface stays inside internal/render; grants have no link id.
 func (s *SQLiteStore) GetAnonymousShareUnscoped(ctx context.Context, id string) (*Share, error) {
 	return s.getShareWhere(ctx,
-		"SELECT id, artifact_id FROM share_links WHERE id=?", id)
+		"SELECT id, artifact_id FROM share_links WHERE id=? AND artifact_id IN (SELECT id FROM live_artifacts)", id)
 }
 
 // ArtifactIDForShareLinkReadableBy resolves a live anonymous link to its
@@ -1748,7 +1693,7 @@ func (s *SQLiteStore) GetAnonymousShareUnscoped(ctx context.Context, id string) 
 func (s *SQLiteStore) ArtifactIDForShareLinkReadableBy(ctx context.Context, viewerID ViewerID, shareID string) (string, error) {
 	var artifactID string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT artifacts.id FROM share_links JOIN artifacts ON artifacts.id = share_links.artifact_id "+
+		"SELECT artifacts.id FROM share_links JOIN live_artifacts AS artifacts ON artifacts.id = share_links.artifact_id "+
 			"WHERE share_links.id = ? AND "+readableByViewer,
 		shareID, int64(viewerID), int64(viewerID)).Scan(&artifactID)
 	if err == sql.ErrNoRows {

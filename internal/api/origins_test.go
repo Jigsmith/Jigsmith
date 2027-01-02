@@ -87,11 +87,7 @@ func TestDeleteArtifactCascadesOriginDecisions(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&created))
 	id := created["artifact"].(map[string]any)["id"].(string)
 
-	req = httptest.NewRequest("DELETE", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w = httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNoContent, w.Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 
 	decisions, err := r.cfg.Store.ListOriginDecisions(ctx, 1, id)
 	require.NoError(t, err)

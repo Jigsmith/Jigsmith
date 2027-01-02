@@ -50,7 +50,7 @@ func scanConnectorProposal(row interface{ Scan(...any) error }) (*ConnectorPropo
 // writer lock before any decision reads. Competing approvals, denials, normal
 // creates and account/artifact deletion cannot interleave with the decision.
 func lockProposalArtifact(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string) error {
-	result, err := tx.ExecContext(ctx, `UPDATE artifacts SET id=id WHERE id=? AND owner_id=?`, artifactID, ownerID)
+	result, err := tx.ExecContext(ctx, `UPDATE artifacts SET id=id WHERE id=? AND owner_id=? AND trashed_at IS NULL`, artifactID, ownerID)
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func reviewProposalTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecor
 		generation = c.ReviewGeneration()
 	}
 	var anySite, shared bool
-	if err := tx.QueryRowContext(ctx, `SELECT a.network_unrestricted,`+artifactHasShares+` FROM artifacts a WHERE a.id=? AND a.owner_id=?`, p.ArtifactID, p.OwnerID).Scan(&anySite, &shared); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT a.network_unrestricted,`+artifactHasShares+` FROM live_artifacts a WHERE a.id=? AND a.owner_id=?`, p.ArtifactID, p.OwnerID).Scan(&anySite, &shared); err != nil {
 		return "", "", err
 	}
 	return id, generation.LinkRevision(strconv.FormatBool(anySite) + strconv.FormatBool(shared)), nil
@@ -177,14 +177,14 @@ func connectorProposalLinked(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, ownerID int64, artifactID, connectionID, site string) (bool, error) {
 	var linked bool
-	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants g JOIN live_artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
  WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND EXISTS(
    SELECT 1 FROM artifact_network_origins o WHERE o.artifact_id=a.id AND o.origin=? AND o.decision=?))`, artifactID, connectionID, ownerID, site, DecisionAllow).Scan(&linked)
 	return linked, err
 }
 
 func (s *SQLiteStore) GetConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string) (*ConnectorProposalRecord, error) {
-	return scanConnectorProposal(s.db.QueryRowContext(ctx, `SELECT `+connectorProposalColumns+` FROM connector_proposals WHERE id=? AND owner_id=? AND artifact_id=? AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, id, ownerID, artifactID, artifactID, ownerID))
+	return scanConnectorProposal(s.db.QueryRowContext(ctx, `SELECT `+connectorProposalColumns+` FROM connector_proposals WHERE id=? AND owner_id=? AND artifact_id=? AND EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)`, id, ownerID, artifactID, artifactID, ownerID))
 }
 
 // ResolveConnectorProposal commits the decision, and on approval the account,

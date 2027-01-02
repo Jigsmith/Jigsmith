@@ -56,7 +56,7 @@ func TestConnectionWithdrawalAfterRestore(t *testing.T) {
 	require.Equal(t, map[string]string{"connection:calendar:calendar-v1": "denied"}, renewed.Decisions)
 	require.Equal(t, renewed, declare())
 	history(id, 4)
-	_, err = s.DeleteArtifact(ctx, alice, id)
+	_, err = eraseArtifact(ctx, s, alice, id)
 	require.NoError(t, err)
 	history(id, 0)
 }

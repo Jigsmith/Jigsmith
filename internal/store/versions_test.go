@@ -294,7 +294,7 @@ func TestDeletingAnArtifactQueuesEveryVersionsBlobs(t *testing.T) {
 	_, err = s.CommitVersion(ctx, 1, "a1", VersionChange{BodyBlobID: strPtr("a1-body-3"), WidgetBlobID: strPtr("tile-2")})
 	require.NoError(t, err)
 
-	queued, err := s.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	assert.ElementsMatch(t,
 		[]string{"a1-body-1", "a1-body-2", "a1-body-3", "tile-1", "tile-2"}, queued)
@@ -313,7 +313,7 @@ func TestAWidgetSharedByTwoVersionsIsQueuedOnce(t *testing.T) {
 	_, err = s.CommitVersion(ctx, 1, "a1", VersionChange{BodyBlobID: strPtr("a1-body-2")}) // widget unchanged: both rows name it
 	require.NoError(t, err)
 
-	queued, err := s.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"a1-body-1", "a1-body-2", "tile"}, queued)
 }
@@ -381,7 +381,7 @@ func TestRestoreRecoversMatchingAssetGeneration(t *testing.T) {
 	old, err := fx.store.GetArtifactAssetUnscoped(ctx, "a1", "new-id")
 	require.NoError(t, err)
 	require.NotNil(t, old, "the superseded version's asset URL remains readable")
-	queued, err = fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err = eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"a1-body", "old-asset", "new-asset"}, queued)
 }

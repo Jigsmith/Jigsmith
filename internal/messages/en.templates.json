@@ -2356,6 +2356,19 @@
     "message": "Delete artifact",
     "description": "Button at the end of the artifact settings index that deletes the whole artifact."
   },
+  "templates.edit.deleteRestore": {
+    "one": "You can restore it from Settings for {count} day. After that it is deleted permanently.",
+    "other": "You can restore it from Settings for {count} days. After that it is deleted permanently.",
+    "description": "Second paragraph of the dialog that confirms deleting an artifact. {count} is how many days it stays in the trash."
+  },
+  "templates.edit.deleteTitle": {
+    "message": "Delete this artifact?",
+    "description": "Title of the dialog that confirms deleting an artifact."
+  },
+  "templates.edit.deleteTrash": {
+    "message": "{title} will move to the trash with its versions, saved data and share settings. Until you restore it, nobody can open it, and its share links stop working.",
+    "description": "First paragraph of the dialog that confirms deleting an artifact. {title} is the artifact's title, shown in bold."
+  },
   "templates.edit.discardData": {
     "message": "Discard data edits",
     "description": "On a tool's edit page. Button that throws away unsaved changes in the saved data editor."
@@ -4232,7 +4245,7 @@
     "description": "On Settings. Heading of the storage section."
   },
   "templates.profile.storageNote": {
-    "message": "Includes artifact files, glances, Home Screen widget layouts, versions and assets.",
+    "message": "Includes artifact files, glances, Home Screen widget layouts, versions and assets, and everything in the trash.",
     "description": "On Settings. Note on what counts toward storage. A glance is the read-only preview on a gallery card."
   },
   "templates.profile.storageUsed": {
@@ -4266,6 +4279,47 @@
   "templates.profile.yourToken": {
     "message": "Your connection token",
     "description": "On Settings. Heading above a newly issued agent token."
+  },
+  "templates.trash.copy": {
+    "one": "Deleted artifacts stay here for {count} day, then are deleted permanently. They count toward your storage until then.",
+    "other": "Deleted artifacts stay here for {count} days, then are deleted permanently. They count toward your storage until then.",
+    "description": "On Settings. Text under the Trash heading. {count} is how many days a deleted artifact is kept."
+  },
+  "templates.trash.deleteAria": {
+    "message": "Delete {title} permanently",
+    "description": "On Settings, in the trash. Accessible label of the button that erases one artifact. {title} is its title."
+  },
+  "templates.trash.deletePermanently": {
+    "message": "Delete permanently",
+    "description": "On Settings, in the trash. Button that erases an artifact for good, and the button that confirms it."
+  },
+  "templates.trash.deleteTitle": {
+    "message": "Delete permanently?",
+    "description": "On Settings. Title of the dialog that confirms erasing an artifact from the trash."
+  },
+  "templates.trash.deletedAt": {
+    "message": "Deleted {date}",
+    "description": "On Settings, in the trash. When the artifact was deleted. {date} is a date and time."
+  },
+  "templates.trash.empty": {
+    "message": "The trash is empty.",
+    "description": "On Settings. Shown when there are no deleted artifacts."
+  },
+  "templates.trash.heading": {
+    "message": "Trash",
+    "description": "On Settings. Heading of the section listing deleted artifacts that can still be restored."
+  },
+  "templates.trash.purgedAt": {
+    "message": "Will be deleted permanently {date}",
+    "description": "On Settings, in the trash. When the artifact will be erased for good. {date} is a date and time."
+  },
+  "templates.trash.restore": {
+    "message": "Restore",
+    "description": "On Settings, in the trash. Button that returns a deleted artifact to the gallery."
+  },
+  "templates.trash.restoreAria": {
+    "message": "Restore {title}",
+    "description": "On Settings, in the trash. Accessible label of the button that returns one artifact to the gallery. {title} is its title."
   },
   "templates.profile.signOutDevice": {
     "message": "Sign out on this device",

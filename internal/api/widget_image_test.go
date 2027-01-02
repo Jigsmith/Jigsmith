@@ -232,7 +232,7 @@ func TestGalleryRefreshAfterWidgetOrAccessIsRemoved(t *testing.T) {
 	refresh("/widget/viewer/open", in.cookieTwo, http.StatusNoContent)
 	require.NoError(t, in.ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, in.granted, in.ownerTwo))
 	refresh("/widget/viewer/open", in.cookieTwo, http.StatusNotFound)
-	_, err = in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+	err = in.ro.cfg.Store.TrashArtifact(t.Context(), in.ownerOne, in.granted, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	refresh("/widget/open", in.cookieOne, http.StatusNotFound)
 }

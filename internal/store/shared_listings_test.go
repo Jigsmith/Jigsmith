@@ -142,7 +142,7 @@ func TestSharedListingsFollowGrantLifecycle(t *testing.T) {
 			case "revoked grant":
 				require.NoError(t, f.s.DeleteGrant(ctx, alice, f.artifactID, bob))
 			case "deleted artifact":
-				_, err = f.s.DeleteArtifact(ctx, alice, f.artifactID)
+				_, err = eraseArtifact(ctx, f.s, alice, f.artifactID)
 				require.NoError(t, err)
 			case "deleted recipient":
 				_, err = f.s.DeleteAccount(ctx, bob)
@@ -177,7 +177,7 @@ func TestSharedListingsFollowGrantLifecycle(t *testing.T) {
 func TestSharedListingSearchAndPagingMatchOwnedListing(t *testing.T) {
 	f := newGrantFixture(t)
 	ctx := t.Context()
-	_, err := f.s.DeleteArtifact(ctx, alice, f.artifactID)
+	_, err := eraseArtifact(ctx, f.s, alice, f.artifactID)
 	require.NoError(t, err)
 	for i, title := range []string{"Bar Chart Builder", "Bar Chalk Board", "Notepad"} {
 		id := fmt.Sprintf("search-%d", i)

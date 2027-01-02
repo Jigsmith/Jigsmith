@@ -125,7 +125,7 @@ func lookupHome(ctx context.Context, q rowQueryer, target HomeTarget) (homeView,
         v.seq,v.body_blob_id,v.home_blob_id,v.home_source_id,v.home_scope,v.home_title,
         d.review_epoch,min(d.expires,t.refresh_until),coalesce(b.id,''),coalesce(b.generation,0),
         coalesce(b.active,0),coalesce(b.approved_scope,'')
-     FROM artifacts JOIN artifact_versions v ON v.artifact_id=artifacts.id
+     FROM live_artifacts AS artifacts JOIN artifact_versions v ON v.artifact_id=artifacts.id
        AND v.seq=(SELECT max(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
      JOIN mobile_devices d ON d.id=? AND d.owner_id=?
      JOIN mobile_tokens t ON t.device_id=d.id AND t.access_hash=?
@@ -167,7 +167,7 @@ func (s *SQLiteStore) HomeBindings(ctx context.Context, id MobileIdentity) ([]Ho
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT b.id,v.home_title,b.generation,
      (b.active AND v.home_scope=b.approved_scope AND v.home_source_id=v.body_blob_id),artifacts.id,artifacts.share_state_mode
-     FROM home_bindings b JOIN artifacts ON b.artifact_id=artifacts.id
+     FROM home_bindings b JOIN live_artifacts AS artifacts ON b.artifact_id=artifacts.id
      JOIN artifact_versions v ON v.artifact_id=artifacts.id AND v.seq=(SELECT max(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
      WHERE b.device_id=? AND v.home_blob_id!='' AND `+readableByViewer+` ORDER BY v.home_title,b.id LIMIT 64`, id.DeviceID, id.OwnerID, id.OwnerID)
 	if err != nil {
@@ -201,7 +201,7 @@ func (s *SQLiteStore) ResolveHomeLink(ctx context.Context, viewer int64, binding
 	err := s.db.QueryRowContext(ctx, `SELECT artifacts.id FROM home_bindings b
       JOIN mobile_devices d ON b.device_id=d.id
       JOIN mobile_tokens t ON t.device_id=d.id AND t.audience='widget' AND t.access_hash IS NOT NULL
-      JOIN artifacts ON b.artifact_id=artifacts.id
+      JOIN live_artifacts AS artifacts ON b.artifact_id=artifacts.id
       JOIN artifact_versions v ON v.artifact_id=artifacts.id AND v.seq=(SELECT max(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
       WHERE b.id=? AND d.owner_id=? AND d.issuer=? AND d.legacy=? AND b.active=1
         AND v.home_scope=b.approved_scope AND v.home_source_id=v.body_blob_id AND v.home_blob_id!=''

@@ -429,11 +429,11 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	if c.SourceText != nil {
 		_, err = tx.ExecContext(ctx,
 			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, source_text = ?, updated_at = datetime('now')
-			  WHERE id = ? AND owner_id = ?`, body, widget, *c.SourceText, artifactID, ownerID)
+			  WHERE id = ? AND owner_id = ? AND trashed_at IS NULL`, body, widget, *c.SourceText, artifactID, ownerID)
 	} else {
 		_, err = tx.ExecContext(ctx,
 			`UPDATE artifacts SET source_blob_id = ?, widget_blob_id = ?, updated_at = datetime('now')
-			  WHERE id = ? AND owner_id = ?`, body, widget, artifactID, ownerID)
+			  WHERE id = ? AND owner_id = ? AND trashed_at IS NULL`, body, widget, artifactID, ownerID)
 	}
 	if err != nil {
 		return nil, err
@@ -537,7 +537,7 @@ func checkStateWrite(ctx context.Context, tx *sql.Tx, owner OwnerID, artifactID 
 	var protected bool
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = a.id),0),
 		EXISTS (SELECT 1 FROM artifact_action_policy WHERE artifact_id = a.id)
-		FROM artifacts a WHERE a.id=? AND a.owner_id=?`, artifactID, owner).Scan(&current, &protected)
+		FROM live_artifacts a WHERE a.id=? AND a.owner_id=?`, artifactID, owner).Scan(&current, &protected)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

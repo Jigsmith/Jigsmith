@@ -185,6 +185,16 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 .settings-table.ai-usage-table{min-width:0}
 #ai-panel .settings-facts{margin:var(--space-4) 0}
 
+/* Trash (Exh-aux9): a list rather than a table, so the dates and both
+ * actions stay in view on a phone. */
+.trash-list{list-style:none;margin:var(--space-6) 0 0;padding:0}
+.trash-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4) var(--space-6);flex-wrap:wrap;padding:var(--space-5) 0;border-top:1px solid var(--color-hairline)}
+.trash-item{display:flex;flex:1 1 280px;min-width:0;flex-direction:column;gap:var(--space-1);font-size:0.875rem}
+.trash-item .settings-name{word-break:normal;overflow-wrap:anywhere}
+.trash-actions{display:flex;flex-wrap:wrap;gap:var(--space-3)}
+.trash-empty{margin-top:var(--space-6)}
+#trash{scroll-margin-top:calc(var(--header-height) + var(--space-5))}
+
 /* Agent setup (Exh-mwgn). The saved-state line sits in its own well so an
  * existing masked credential reads as server state rather than as another
  * field, and the form below it reads as the replacement. */

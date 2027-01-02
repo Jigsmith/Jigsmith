@@ -13,6 +13,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
 import { recoverFocus } from './focus-reveal.js';
 import { createWriteRecovery } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
+import { rememberTrashed } from './trash-notice.js';
 
 // CodeMirror islands over the body and widget textareas, mounted
 // only once their section shows (CodeMirror measures on mount).
@@ -845,7 +846,6 @@ function finishEdit(returnFocus = false, starter) {
 }
 
 async function deleteArtifact() {
-  if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
   // Beside the button only: the server's error wording, never raw JSON.
   const local = document.getElementById('delete-status');
   const say = text => { if (local) local.textContent = text; };
@@ -863,6 +863,7 @@ async function deleteArtifact() {
     return;
   }
   document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
+  rememberTrashed(TITLE);
   window.location.href = '/';
 }
 
@@ -1147,7 +1148,14 @@ function artifactDirtyAreas() {
 savedArtifact = artifactDraft();
 registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact});
 renderSecurityPanel();
-document.querySelector('[data-delete-artifact]')?.addEventListener('click', deleteArtifact);
+document.querySelector('[data-delete-artifact]')?.addEventListener('click', event => {
+  modalFor(document.getElementById('delete-modal')).show(event.currentTarget);
+});
+document.getElementById('delete-confirm')?.addEventListener('click', async () => {
+  const modal = modalFor(document.getElementById('delete-modal'));
+  await modal.run(deleteArtifact);
+  modal.close();
+});
 const titleField = document.getElementById('title');
 function autosizeTitle() {
   // A long title stays readable: the field grows with its lines instead

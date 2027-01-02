@@ -143,10 +143,6 @@
     "message": "Couldn't confirm which sites were allowed. Check Permissions before continuing.",
     "description": "On the artifact settings page. Error beside the network review buttons when approving sites could not reach the server, so the outcome is unknown."
   },
-  "edit.deleteConfirm": {
-    "message": "Delete “{title}”? Its versions, saved data, and share links will be deleted. This cannot be undone.",
-    "description": "Browser confirmation before deleting a tool. {title} is the tool's title."
-  },
   "edit.deleteResponseFailed": {
     "message": "Couldn’t delete the artifact: {reason}",
     "description": "On a tool's edit page, status text beside the buttons. {reason} is the server's error message."
@@ -1775,6 +1771,42 @@
   "tags.deleteFailed": {
     "message": "Couldn't delete the tag. Try again.",
     "description": "In the tag dialog, status text. Error."
+  },
+  "gallery.movedToTrash": {
+    "message": "“{title}” is in the {trash}. You can restore it from there.",
+    "description": "Notice at the top of the gallery after deleting an artifact. {title} is its title. {trash} is the link 'trash in Settings'."
+  },
+  "gallery.trashLink": {
+    "message": "trash in Settings",
+    "description": "Link inserted into the notice shown after deleting an artifact, as {trash}. Opens the trash on the Settings page."
+  },
+  "trash.deleteFailed": {
+    "message": "Couldn’t delete “{title}” permanently. Try again.",
+    "description": "On Settings, in the trash. Error after trying to erase an artifact. {title} is its title."
+  },
+  "trash.deleteWarning": {
+    "message": "“{title}” will be erased with its versions, saved data and share links. This can’t be undone.",
+    "description": "On Settings. Text of the dialog that confirms erasing an artifact from the trash. {title} is its title."
+  },
+  "trash.deleted": {
+    "message": "“{title}” was deleted permanently.",
+    "description": "On Settings, in the trash. Status after erasing an artifact. {title} is its title."
+  },
+  "trash.gone": {
+    "message": "That artifact is no longer in the trash.",
+    "description": "On Settings. Status when an artifact was already restored or erased elsewhere, such as in another tab."
+  },
+  "trash.refreshFailed": {
+    "message": "Couldn’t update the trash. Reload the page to see what is in it.",
+    "description": "On Settings. Error when the list of deleted artifacts could not be refreshed after a change."
+  },
+  "trash.restoreFailed": {
+    "message": "Couldn’t restore “{title}”. Try again.",
+    "description": "On Settings, in the trash. Error after trying to restore an artifact. {title} is its title."
+  },
+  "trash.restored": {
+    "message": "“{title}” is back in your gallery.",
+    "description": "On Settings, in the trash. Status after restoring an artifact. {title} is its title."
   },
   "tags.saveFailed": {
     "message": "Couldn't save the tag. Try again.",

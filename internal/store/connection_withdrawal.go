@@ -12,6 +12,7 @@ func rememberConnectionWithdrawal(ctx context.Context, tx *sql.Tx, rec *Connecti
 	if fingerprint == "" {
 		return nil
 	}
+	// An artifact in the trash must remember it too, for when it is restored.
 	// Update only a service the artifact has requested. Withdrawing a
 	// suggestion retires its display, but the owner can still unlink it.
 	_, err := tx.ExecContext(ctx, `UPDATE artifact_setup_decisions SET decision='denied'

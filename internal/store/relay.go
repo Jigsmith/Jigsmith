@@ -178,7 +178,8 @@ func (s *SQLiteStore) ClaimRelaySchedules(ctx context.Context, now time.Time, li
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT `+scheduleColumns+` FROM relay_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at LIMIT ?`, now.Unix(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT `+scheduleColumns+` FROM relay_schedules WHERE enabled=1 AND next_run_at<=?
+		AND artifact_id IN (SELECT id FROM live_artifacts) ORDER BY next_run_at LIMIT ?`, now.Unix(), limit)
 	if err != nil {
 		return nil, err
 	}

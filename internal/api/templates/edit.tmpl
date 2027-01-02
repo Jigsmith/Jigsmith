@@ -383,6 +383,17 @@
     <button type="button" class="btn" id="network-unrestricted-confirm"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i> {{msg "templates.edit.allowAny"}}</button>
   </div>
 </dialog>
+<dialog id="delete-modal" class="modal-dialog" aria-labelledby="delete-modal-title" aria-describedby="delete-modal-body" data-controller="modal">
+  <h2 id="delete-modal-title">{{msg "templates.edit.deleteTitle"}}</h2>
+  <div id="delete-modal-body">
+    <p>{{msgHTML "templates.edit.deleteTrash" "title" (tag "strong" .Title)}}</p>
+    <p>{{msg "templates.edit.deleteRestore" "count" .TrashDays}}</p>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-sec" id="delete-cancel" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+    <button type="button" class="btn btn-danger" id="delete-confirm"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.delete"}}</button>
+  </div>
+</dialog>
 {{template "componentScripts"}}
 <script src="{{asset "editor.js"}}"></script>
 <script>

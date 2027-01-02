@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -33,6 +34,29 @@ func newMigratedTo(t *testing.T, version int64) string {
 	require.NoError(t, goose.UpTo(db, "migrations", version))
 	require.NoError(t, db.Close())
 	return f.Name()
+}
+
+// legacyStore opens a database still at an older schema so a test can fill it
+// with the current store's methods. Those read the live_artifacts view, which
+// migration 080 adds, so the store borrows 080's schema; finish takes it away
+// again and closes the database, leaving it as the older version would have.
+func legacyStore(t *testing.T, path string) (s *SQLiteStore, finish func()) {
+	t.Helper()
+	trash, err := migrationsFS.ReadFile("migrations/080_artifact_trash.sql")
+	require.NoError(t, err)
+	up, down, found := strings.Cut(string(trash), "-- +goose Down")
+	require.True(t, found)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(up)
+	require.NoError(t, err)
+	return &SQLiteStore{db: db, reads: db}, func() {
+		t.Helper()
+		_, err := db.Exec(down)
+		require.NoError(t, err)
+		require.NoError(t, db.Close())
+	}
 }
 
 func currentVersion(t *testing.T, s *SQLiteStore) int64 {

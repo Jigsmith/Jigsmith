@@ -75,7 +75,7 @@ func (s *SQLiteStore) GetAccountSummary(ctx context.Context, userID int64) (Acco
 // missed, and there is no later reader that could ever find them again.
 //
 // The caller drains them after this returns, which is the same row-first order
-// DeleteArtifact takes and for the same reason: bytes-first risks a live row
+// eraseTrashed takes and for the same reason: bytes-first risks a live row
 // pointing at a body that no longer exists, and only that failure is
 // unrepairable. What makes the window safe is that the returned ids are also
 // written to pending_blob_deletions in this transaction (av-8gyd), so a crash

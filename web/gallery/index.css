@@ -45,6 +45,8 @@ main{padding:var(--page-top) var(--page-gutter)}
 .gallery-more:has(.htmx-request) .gallery-loading{display:block}
 .gallery-error{color:var(--color-muted);font-size:0.875rem;padding:8px 0}
 .gallery-error[hidden]{display:none}
+.gallery-notice{margin-bottom:var(--space-6);padding:var(--space-5) var(--space-6);border:1px solid var(--color-hairline);border-radius:var(--radius-md);background:var(--color-panel);color:var(--color-ink-soft);font-size:0.875rem;line-height:1.5;overflow-wrap:anywhere}
+.gallery-notice[hidden]{display:none}
 
 /* Cards use the shared surface language. Keep overflow visible so action
  * menus and capability popovers can extend beyond their card. */
@@ -107,7 +109,7 @@ main{padding:var(--page-top) var(--page-gutter)}
 }
 
 .empty{color:var(--color-muted);font-size:0.875rem;padding:20px 0}
-.empty a{color:var(--color-link);text-decoration:underline}
+.empty a,.gallery-notice a{color:var(--color-link);text-decoration:underline}
 .empty a:hover{color:var(--color-link-hover)}
 
 /* A first artifact deserves more than a missing-results message. The welcome

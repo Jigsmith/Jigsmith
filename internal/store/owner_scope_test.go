@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -115,9 +116,8 @@ func ownerCases() []ownerCase {
 		{"UpdateArtifact/allowlist-only", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
 			return false, s.UpdateArtifact(ctx, o, id, map[string]any{"network_allowlist": []string{"https://evil.example.com"}})
 		}},
-		{"DeleteArtifact", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
-			_, err := s.DeleteArtifact(ctx, o, id)
-			return false, err
+		{"TrashArtifact", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
+			return false, s.TrashArtifact(ctx, o, id, time.Now().Add(time.Hour))
 		}},
 		{"VersionAssets", denyEmptyRead, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
 			v, err := s.VersionAssets(ctx, o, id, 1)
@@ -563,6 +563,7 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"QueueUnreferencedBlobs": "failed-write cleanup by server-minted blob id; skips every blob still referenced by any owner",
 		"PendingBlobDeletions":   "queued ids outlive the rows that owned them; there is no owner left",
 		"DrainBlobDeletions":     "removes bytes already condemned; the ids come from the caller's own delete",
+		"PurgeTrash":             "a janitor over every owner's trash; erases only what is already due",
 		"DrainAllBlobDeletions":  "a janitor over the whole queue, owned by no one",
 
 		// Identity and sessions (av-30rj). These methods *establish* who the

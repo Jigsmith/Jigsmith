@@ -80,7 +80,7 @@ func TestConnectionRequestsAreBoundedAndCascade(t *testing.T) {
 	assert.ErrorIs(t, err, ErrConnectionRequestLimit)
 	_, err = s.RequestArtifactConnection(ctx, 1, "app", "provider-0", "Idempotent at capacity")
 	require.NoError(t, err)
-	_, err = s.DeleteArtifact(ctx, 1, "app")
+	_, err = eraseArtifact(ctx, s, 1, "app")
 	require.NoError(t, err)
 	var count int
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM artifact_connection_requests`).Scan(&count))

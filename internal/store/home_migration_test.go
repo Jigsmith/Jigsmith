@@ -40,7 +40,7 @@ func TestHomeMigrationPreservesPopulatedHistoryAndClocks(t *testing.T) {
 	require.NoError(t, s.ImportState(ctx, 1, "old", map[string]string{"key": "replaced"}, true))
 	require.Greater(t, gen(1), 3)
 	require.Equal(t, 1, gen(2))
-	_, err = s.DeleteArtifact(ctx, 1, "old")
+	_, err = eraseArtifact(ctx, s, 1, "old")
 	require.NoError(t, err)
 	var n int
 	require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM state_generations`).Scan(&n))

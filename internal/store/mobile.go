@@ -282,7 +282,7 @@ func (s *SQLiteStore) MobileLibrary(ctx context.Context, viewer int64, after str
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id,substr(a.title,1,256),
  CASE WHEN a.owner_id=?1 THEN 'owner' ELSE 'recipient' END,
  (SELECT home_blob_id!='' FROM artifact_versions v WHERE v.artifact_id=a.id ORDER BY seq DESC LIMIT 1)
- FROM artifacts a WHERE a.id>?2 AND
+ FROM live_artifacts a WHERE a.id>?2 AND
  (a.owner_id=?1 OR EXISTS(SELECT 1 FROM share_grants g WHERE g.artifact_id=a.id AND g.recipient_id=?1))
  ORDER BY a.id LIMIT ?3`, viewer, after, limit)
 	if err != nil {

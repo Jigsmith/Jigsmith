@@ -172,7 +172,7 @@ func getArtifactSetupTx(ctx context.Context, q rowQueryer, ownerID int64, artifa
 		(SELECT json_group_object(item,decision) FROM artifact_setup_decisions
 			WHERE artifact_id=a.id AND decision<>'requested'),
 		`+artifactAccessSQL+`
-		FROM artifact_setups s JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
+		FROM artifact_setups s JOIN live_artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 		WHERE a.id=? AND a.owner_id=?`, artifactID, ownerID).Scan(&setup.ID, &setup.ArtifactID,
 		&source, &setup.Agent, &setup.Updated, &declaration, &decisions, &access)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -223,7 +223,7 @@ func (s *SQLiteStore) ApplyArtifactSetup(ctx context.Context, ownerID int64, art
 	}
 	if setup == nil {
 		var owned bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)", artifactID, ownerID).Scan(&owned); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)", artifactID, ownerID).Scan(&owned); err != nil {
 			return err
 		}
 		if !owned {

@@ -160,7 +160,7 @@ func TestOriginDecisionsCascadeOnArtifactDelete(t *testing.T) {
 	putTestArtifact(t, s, "a1", []string{"https://ok.example.com"})
 	require.NoError(t, s.SetOriginDecision(ctx, 1, "a1", "https://nope.example.com", DecisionBlock, "runtime"))
 
-	_, err := s.DeleteArtifact(ctx, 1, "a1")
+	_, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 
 	var count int

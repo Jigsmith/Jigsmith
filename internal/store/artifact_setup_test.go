@@ -99,7 +99,8 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 		Scan(&inferenceApproved, &sourceBlobID))
 	require.True(t, inferenceApproved)
 	require.Equal(t, "source", sourceBlobID)
-	require.NoError(t, reopened.UpdateArtifact(ctx, alice, "old", map[string]any{"inference_approved": false}))
+	_, err = reopened.db.ExecContext(ctx, `UPDATE artifacts SET inference_approved = 0 WHERE owner_id = ? AND id = ?`, alice, "old")
+	require.NoError(t, err)
 	var explanation string
 	require.NoError(t, reopened.db.QueryRowContext(ctx, `SELECT reason FROM artifact_connection_requests
 		WHERE artifact_id='old' AND owner_id=? AND id='pending'`, alice).Scan(&explanation))
@@ -222,7 +223,7 @@ func TestArtifactSetupLifecycle(t *testing.T) {
 	_, err = s.ReplaceArtifactSnapshot(ctx, alice, "source", ArtifactSnapshot{SourceBlobID: "fetched"})
 	require.NoError(t, err)
 	assertAbsent("source")
-	_, err = s.DeleteArtifact(ctx, alice, "source")
+	_, err = eraseArtifact(ctx, s, alice, "source")
 	require.NoError(t, err)
 	var decisions int
 	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM artifact_setup_decisions WHERE artifact_id='source'").Scan(&decisions))
@@ -314,7 +315,7 @@ func TestArtifactSetupTracksOnlyOwnerRevocations(t *testing.T) {
 	// Deleting an artifact cascades to origins and must not recreate a
 	// decision after the artifact itself has been removed.
 	require.NoError(t, s.SetOriginDecision(ctx, alice, "review", site, DecisionAllow, "user"))
-	_, err := s.DeleteArtifact(ctx, alice, "review")
+	_, err := eraseArtifact(ctx, s, alice, "review")
 	require.NoError(t, err)
 	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM artifact_setup_decisions").Scan(&count))
 	require.Zero(t, count)

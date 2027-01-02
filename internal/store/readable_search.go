@@ -16,9 +16,9 @@ func readableSearchBase(viewer ViewerID, query string) (string, []any) {
 	// Build the accessible set from indexed ownership and recipient lookups.
 	// UNION deduplicates self-grants before applying a single ordered page.
 	statement := `SELECT ` + artifactColsA + `, COALESCE(u.email, ''), COALESCE(u.external_id, '')
-		FROM artifacts a LEFT JOIN users u ON u.id = a.owner_id
+		FROM live_artifacts a LEFT JOIN users u ON u.id = a.owner_id
 		WHERE a.rowid IN (
-			SELECT rowid FROM artifacts WHERE owner_id = ?
+			SELECT rowid FROM live_artifacts AS artifacts WHERE owner_id = ?
 			UNION SELECT a.rowid` + sharedWithFrom + ` WHERE share_grants.recipient_id = ?)`
 	args := []any{viewer, viewer}
 	if match := ftsMatchExpression(query); match != "" {

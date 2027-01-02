@@ -93,7 +93,7 @@ func TestAgentGrantSurvivesDeletingTheOwnersLastArtifact(t *testing.T) {
 	}))
 	grant, err := s.CreateAgentGrant(ctx, 1, "Library agent", "", "digest")
 	require.NoError(t, err)
-	_, err = s.DeleteArtifact(ctx, 1, "last-artifact")
+	_, err = eraseArtifact(ctx, s, 1, "last-artifact")
 	require.NoError(t, err)
 	got, err := s.ResolveAgentGrant(ctx, "digest")
 	require.NoError(t, err)

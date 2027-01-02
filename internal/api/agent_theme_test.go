@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/messages"
@@ -172,7 +173,7 @@ func TestAgentThemeCardOfDeletedArtifactIsNotFound(t *testing.T) {
 	h := newPiHarness(t)
 	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
 	defer unsubscribe()
-	_, err := h.router.cfg.Store.DeleteArtifact(context.Background(), defaultOwnerID, artifact)
+	err := h.router.cfg.Store.TrashArtifact(context.Background(), defaultOwnerID, artifact, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
 	w := doJSON(t, h.router, http.MethodGet, path, nil)

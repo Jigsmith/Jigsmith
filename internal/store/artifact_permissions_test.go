@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -225,16 +224,14 @@ func TestPermissionSitesFollowCurrentSetupAcrossUpgrade(t *testing.T) {
 	ctx := t.Context()
 	registerOriginNormalizationMigration()
 	path := newMigratedTo(t, 76)
-	db, err := sql.Open("sqlite", path)
-	require.NoError(t, err)
-	old := &SQLiteStore{db: db, reads: db}
+	old, finish := legacyStore(t, path)
 	const id = "app"
 	const site = "https://example.test"
 	require.NoError(t, old.PutArtifact(ctx, &Artifact{
 		ID: id, OwnerID: alice, Title: "Demo", SourceBlobID: "v1", Tier: Tier1, InitialSetup: setupFixture(),
 	}))
 	require.NoError(t, old.SetOriginDecision(ctx, alice, id, site, DecisionBlock, "user"))
-	require.NoError(t, db.Close())
+	finish()
 
 	s, err := OpenSQLite(path)
 	require.NoError(t, err)

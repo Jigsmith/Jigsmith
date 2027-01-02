@@ -87,3 +87,6 @@ data changed. Keep the same business rules usable in an exported HTML file.
 - **8.7 Connect an agent.** [MCP](agent.md#external-agents-mcp) can edit owned
   tools and read saved data. Only approved actions can change data. Deleting
   tools and sharing stay outside its scope. Revocation stops the next request.
+- **8.8 Undo a delete.** Deleting moves a tool, with its history, data and shares,
+  to a trash in Settings. Restore it there, or delete it permanently. It is
+  [erased after 30 days](deployment.md#82-the-trash) by default.

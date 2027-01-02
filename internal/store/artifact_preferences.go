@@ -32,7 +32,7 @@ func (s *SQLiteStore) RecordArtifactOpened(ctx context.Context, viewer ViewerID,
 // A revoked grant cannot update preferences or make a file discoverable.
 func (s *SQLiteStore) writeArtifactPreference(ctx context.Context, viewer ViewerID, id, column string, value any) error {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO artifact_preferences(viewer_id, artifact_id, `+column+`)
-        SELECT ?, a.id, ? FROM artifacts a WHERE a.id = ? AND
+        SELECT ?, a.id, ? FROM live_artifacts a WHERE a.id = ? AND
         (a.owner_id = ? OR EXISTS (SELECT 1 FROM share_grants g WHERE g.artifact_id = a.id AND g.recipient_id = ?))
         ON CONFLICT(viewer_id,artifact_id) DO UPDATE SET `+column+`=excluded.`+column,
 		viewer, value, id, viewer, viewer)

@@ -21,6 +21,9 @@ services:
       # Largest request body any route accepts, in bytes (av-ombn). Empty means
       # the default, 32 MiB; there is no value that removes the limit.
       - MAX_REQUEST_BODY_BYTES=${MAX_REQUEST_BODY_BYTES:-}
+      # Days a deleted artifact stays in the trash before it is erased. Empty
+      # means 30.
+      - TRASH_RETENTION_DAYS=${TRASH_RETENTION_DAYS:-}
       # Agent settings, read from .env. Each one is optional: with none set the
       # agent runs on each user's own key (docs/deployment.md §4).
       # Thinking baseline for every session (medium when unset). BYOK owners

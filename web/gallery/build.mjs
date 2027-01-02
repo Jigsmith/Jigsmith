@@ -33,7 +33,7 @@ const files = [
   "event-scope.js", "request-id.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
-  "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "gallery-previews.js", "gallery-picture-cache.js", "gallery-refresh.js", "duplicate.js",
+  "index.css", "index.js", "trash-notice.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "gallery-previews.js", "gallery-picture-cache.js", "gallery-refresh.js", "duplicate.js",
   "themes.css", "page-theme.js",
   "theme-picker.css",
   "new.css", "new.js",
@@ -65,7 +65,7 @@ const files = [
   // page, because the shell is what the two share — but the scripts are one
   // per page, since settings.js drives the admin table /profile does not
   // have and profile.js (av-4wyq) drives a deletion /admin/users must not.
-  "settings.css", "settings.js", "profile.js", "agent-grants.js", "agent-settings-controller.js",
+  "settings.css", "settings.js", "profile.js", "agent-grants.js", "trash.js", "agent-settings-controller.js",
   // The conversation's shared pieces. agent.js, agent.css and agent-resize.js
   // went with the agent workspace page (Exh-xj41): the conversation is on the
   // artifact page now, and its transcript, typed interactions and message

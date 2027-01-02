@@ -70,7 +70,7 @@ func TestStorageTotalFollowsTheArtifactLifecycle(t *testing.T) {
 	assert.Equal(t, int64(len(body)+len(edited)+len(widget)+len(widget2)), storageUsed(t, r),
 		"removing the tile is a new version; the versions that had it still hold its bytes")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 	assert.Zero(t, storageUsed(t, r), "deleting the artifact takes the total back to zero")
 }
 

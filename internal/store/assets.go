@@ -15,7 +15,7 @@
 // Deletability is the subtle part, and the rule is that only questions we
 // recorded the answer to may authorize a delete:
 //
-//   - the artifact is gone — certain, and handled by DeleteArtifact;
+//   - the artifact is gone — certain, and handled when it leaves the trash (trash.go);
 //   - a newer generation superseded this one — certain, because generations
 //     are ids we minted (ReplaceArtifactAssets);
 //   - the owner asked — certain (DeleteArtifactAsset).
@@ -116,7 +116,7 @@ func (s *SQLiteStore) replaceOwnedArtifactAssets(ctx context.Context, ownerID in
 	// for this owner is the one place that can be checked.
 	var exists int
 	err = tx.QueryRowContext(ctx,
-		"SELECT 1 FROM artifacts WHERE id=? AND owner_id=?", artifactID, ownerID).Scan(&exists)
+		"SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?", artifactID, ownerID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -188,7 +188,7 @@ func (s *SQLiteStore) ListArtifactAssets(ctx context.Context, ownerID int64, art
 		`SELECT a.id, a.artifact_id, a.generation_id, a.source_url, a.blob_id,
                 a.content_type, a.size_bytes, a.created_at
            FROM artifact_assets a
-           JOIN artifacts art ON art.id = a.artifact_id
+           JOIN live_artifacts art ON art.id = a.artifact_id
           WHERE a.artifact_id = ? AND art.owner_id = ?
           ORDER BY a.created_at, a.source_url`, artifactID, ownerID)
 	if err != nil {
@@ -210,7 +210,7 @@ func (s *SQLiteStore) ArtifactAssetsUnscoped(ctx context.Context, artifactID str
 		`SELECT id, artifact_id, generation_id, source_url, blob_id,
                 content_type, size_bytes, created_at
            FROM artifact_assets
-          WHERE artifact_id = ?
+          WHERE artifact_id = (SELECT id FROM live_artifacts WHERE id = ?)
           ORDER BY created_at, source_url`, artifactID)
 	if err != nil {
 		return nil, err
@@ -223,7 +223,7 @@ func (s *SQLiteStore) ArtifactAssetsUnscoped(ctx context.Context, artifactID str
 // earlier versions that the current source or widget can still reference.
 func (s *SQLiteStore) GetArtifactAsset(ctx context.Context, ownerID int64, artifactID, assetID string) (*ArtifactAsset, error) {
 	row := s.db.QueryRowContext(ctx,
-		`WITH owned AS (SELECT id FROM artifacts WHERE id = ?1 AND owner_id = ?3)
+		`WITH owned AS (SELECT id FROM live_artifacts AS artifacts WHERE id = ?1 AND owner_id = ?3)
 		 SELECT id, artifact_id, generation_id, source_url, blob_id,
 		        content_type, size_bytes, created_at
 		   FROM artifact_assets
@@ -245,15 +245,16 @@ func (s *SQLiteStore) GetArtifactAsset(ctx context.Context, ownerID int64, artif
 // ArtifactAssetsUnscoped: shares have no owner.
 func (s *SQLiteStore) GetArtifactAssetUnscoped(ctx context.Context, artifactID, assetID string) (*ArtifactAsset, error) {
 	row := s.reads.QueryRowContext(ctx,
-		`SELECT id, artifact_id, generation_id, source_url, blob_id,
+		`WITH live AS (SELECT id FROM live_artifacts WHERE id = ?1)
+         SELECT id, artifact_id, generation_id, source_url, blob_id,
                 content_type, size_bytes, created_at
            FROM artifact_assets
-          WHERE artifact_id = ?1 AND id = ?2
+          WHERE artifact_id IN (SELECT id FROM live) AND id = ?2
           UNION ALL
          SELECT id, artifact_id, generation_id, source_url, blob_id,
                 content_type, size_bytes, created_at
            FROM artifact_version_assets
-          WHERE artifact_id = ?1 AND id = ?2 LIMIT 1`, artifactID, assetID)
+          WHERE artifact_id IN (SELECT id FROM live) AND id = ?2 LIMIT 1`, artifactID, assetID)
 	return scanAsset(row)
 }
 
@@ -289,7 +290,7 @@ func (s *SQLiteStore) DeleteArtifactAsset(ctx context.Context, ownerID int64, ar
 	var blobID string
 	err = tx.QueryRowContext(ctx,
 		`SELECT a.blob_id FROM artifact_assets a
-           JOIN artifacts art ON art.id = a.artifact_id
+           JOIN live_artifacts art ON art.id = a.artifact_id
           WHERE a.id = ? AND a.artifact_id = ? AND art.owner_id = ?`,
 		assetID, artifactID, ownerID).Scan(&blobID)
 	if errors.Is(err, sql.ErrNoRows) {
