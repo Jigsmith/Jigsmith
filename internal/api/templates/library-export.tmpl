@@ -1,0 +1,15 @@
+{{/* Settings → download every artifact (Exh-ypdk, library_export.go). A plain
+     link, so the browser's own download handling applies in every browser and
+     a refusal is a page the person can read. No data. */}}
+{{define "libraryExportPanel"}}<section class="card" id="download" aria-labelledby="download-heading">
+  <h3 class="settings-h3" id="download-heading"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.libraryExport.heading"}}</h3>
+  <p class="settings-copy">{{msg "templates.libraryExport.contents"}}</p>
+  <p class="settings-copy settings-note">{{msg "templates.libraryExport.leftOut"}}</p>
+  <div class="settings-foot">
+    <a class="btn btn-sec" id="library-export" href="/settings/gallery.zip"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.libraryExport.download"}}</a>
+    <span class="muted text-sm">{{msg "templates.libraryExport.private"}}</span>
+  </div>
+</section>{{end}}
+
+{{/* In the Delete account section, before the control that cannot be undone. */}}
+{{define "libraryExportPointer"}}<p class="settings-danger-copy">{{msgHTML "templates.libraryExport.beforeDeleting" "link" (tag "a" (msg "templates.libraryExport.beforeDeletingLink") "href" "#download")}}</p>{{end}}

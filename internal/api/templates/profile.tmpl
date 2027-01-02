@@ -78,6 +78,8 @@
 </section>
 {{end}}
 
+{{template "libraryExportPanel"}}
+
 <section class="card theme-settings" id="appearance" aria-labelledby="theme-settings-heading" data-controller="library-look">
   <h3 class="settings-h3" id="theme-settings-heading"><i class="ph ph-palette" aria-hidden="true"></i> {{msg "templates.profile.appearance"}}</h3>
   <p class="theme-description">{{msg "templates.profile.appearanceHelp"}}</p>
@@ -169,6 +171,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   <h3 class="settings-h3 settings-h3-danger"><i class="ph ph-warning-octagon" aria-hidden="true"></i> {{msg "templates.profile.deleteAccount"}}</h3>
   <p class="settings-danger-copy">{{msg "templates.profile.deleteCopy"}}</p>
   {{if .Connections.Enabled}}<p class="settings-danger-copy">{{msg "templates.profile.deleteConnectedCopy"}}</p>{{end}}
+  {{template "libraryExportPointer"}}
   {{if .Account.SignedIn}}
   {{/* Counted rather than gestured at, and shares first among equals: an
        artifact is your own, but a share is access somebody else may be

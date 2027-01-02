@@ -99,6 +99,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
  * different size. */
 .settings-copy,.settings-danger-copy{font-size:0.8125rem;color:var(--color-ink-soft);line-height:1.55;max-width:620px}
 .settings-danger-copy+.settings-danger-copy{margin-top:var(--space-5)}
+.settings-danger-copy a{color:var(--color-ink);text-underline-offset:.2em}
 /* The reason beside a disabled control shares the button's .settings-foot row
  * and wraps under it on a narrow screen. A control that cannot act is useless
  * without the sentence saying why, so the two travel together. */
@@ -204,4 +205,4 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
  * Modify's missing-key state, the AI banner — promises this section is what you
  * land on. The app bar is sticky, so without the margin the anchor puts the
  * heading under it. */
-#agent{scroll-margin-top:calc(var(--header-height) + var(--space-5))}
+#agent,#download{scroll-margin-top:calc(var(--header-height) + var(--space-5))}

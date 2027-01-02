@@ -547,6 +547,10 @@
     "message": "Geolocation is unavailable in a version preview",
     "description": "Error a tool's code receives when it asks for location while an earlier version is being previewed."
   },
+  "runtime.libraryExport.readme": {
+    "message": "Your Jigsmith gallery\n=====================\n\nThis file holds every artifact you owned when you downloaded it, one folder each.\n\nIn each folder:\n\n  index.html          The artifact as one web page. Open it in a browser; it does not need Jigsmith. It starts without your saved data.\n  source.html         The artifact's original code.\n  widget-source.html  The code of its glance, if it has one.\n  home-widget.json    Its Home Screen widget layout, if it has one.\n  state.json          Your saved data.\n  assets/             Files the artifact uses, such as images.\n  manifest.json       Its title, tags, source address and dates, and a list of these files.\n\nThe manifest.json beside this file lists every folder. If its missing_count is above 0, Jigsmith could not include some files. The manifest.json in the affected folder names them under \"missing\".\n\nNot included: earlier versions, Modify conversations, shares, connections, keys, and data other people saved separately in artifacts you shared with them.\n\nYour saved data may be private, and nothing here is encrypted. Keep this file somewhere safe.\n",
+    "description": "README.txt written into the ZIP file that holds a person’s downloaded gallery. Plain text; keep the file names, the quoted field names and the alignment. A glance is the read-only preview on a gallery card. Modify is the name of the built-in agent chat."
+  },
   "runtime.media.denied": {
     "message": "Media access denied",
     "description": "Error a tool's code receives when camera or microphone access was refused."

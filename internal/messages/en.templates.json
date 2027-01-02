@@ -127,6 +127,10 @@
     "message": "Used by {services}. The artifact can send data to this site and load content from it.",
     "description": "Permission for a site used by one or more services. {services} lists the service names."
   },
+  "templates.libraryExport.beforeDeleting": {
+    "message": "Want to keep your artifacts? {link} first.",
+    "description": "On Settings, in the account deletion section. {link} is a link that reads “Download your gallery”."
+  },
   "templates.notFound.artifactAccount": {
     "message": "This link may belong to a different account.",
     "description": "Hint on any unavailable artifact link, even if the artifact no longer exists."
@@ -2966,6 +2970,30 @@
   "templates.login.shareSignInHint": {
     "message": "Sign in to use your own access and saved data if this artifact was shared with you.",
     "description": "Text under that heading, above the Sign in button."
+  },
+  "templates.libraryExport.beforeDeletingLink": {
+    "message": "Download your gallery",
+    "description": "On Settings. Link inside the “Want to keep your artifacts?” sentence. It jumps to the download section."
+  },
+  "templates.libraryExport.contents": {
+    "message": "Get one ZIP file with every artifact you own: its code, glance, Home Screen widget layout, saved data, assets, tags and dates. Each artifact also comes as a web page you can open without Jigsmith.",
+    "description": "On Settings. Introduction of the gallery download section. A glance is the read-only preview on a gallery card."
+  },
+  "templates.libraryExport.download": {
+    "message": "Download ZIP",
+    "description": "On Settings. Button that downloads every artifact as one ZIP file."
+  },
+  "templates.libraryExport.heading": {
+    "message": "Download your gallery",
+    "description": "On Settings. Heading of the section that downloads every artifact."
+  },
+  "templates.libraryExport.leftOut": {
+    "message": "Only current versions are included. Earlier versions, Modify conversations, shares, connections and keys are left out.",
+    "description": "On Settings. Says what the gallery download does not contain. Modify is the name of the built-in agent chat."
+  },
+  "templates.libraryExport.private": {
+    "message": "Saved data may be private, and the file is not encrypted.",
+    "description": "On Settings. Warning beside the button that downloads the gallery."
   },
   "templates.login.continuePublic": {
     "message": "Continue to public view",

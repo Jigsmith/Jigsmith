@@ -223,6 +223,8 @@ type Router struct {
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
 	connectionDataMu sync.Mutex
+	// libraryExports holds the owners with a library download under way.
+	libraryExports sync.Map
 }
 
 // compressibleTypes is the explicit set of response content types worth
@@ -575,6 +577,7 @@ func (ro *Router) setupRoutes() {
 		// other is where that difference is visible.
 		r.Get("/settings", ro.profilePage)
 		r.Get("/profile", ro.profilePage) // compatibility with existing account links
+		r.Get(libraryExportPath, ro.exportLibrary)
 		r.Get("/connections", ro.connectionsPage)
 		r.Get("/partials/connections", ro.connectionsPartial)
 		r.Get("/partials/connection-artifacts", ro.connectionArtifactsPartial)

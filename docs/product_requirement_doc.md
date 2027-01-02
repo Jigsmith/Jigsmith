@@ -64,6 +64,8 @@ data changed. Keep the same business rules usable in an exported HTML file.
   without signing in. The public view cannot save changes. Only the link ID grants
   public access. Replacing the link invalidates the old one.
 - Owners can download a single `.html` file with assets and no saved data.
+- People can download every artifact they own, with saved data, as
+  [one ZIP](library-export.md) from Settings. Delete account points to it.
   [Portable ZIP exports](relay-connectors.md#portable-exports) include saved
   data, which can contain private results from connected accounts.
 

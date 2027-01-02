@@ -934,6 +934,12 @@ Without login the panel uses the render URL directly.
 ## Your own account
 
 ```
+GET /settings/gallery.zip    Every artifact the caller owns, as one ZIP
+```
+
+A page route, so that a plain link works: it needs the browser session, or on an instance without a login the operator, and refuses agent, MCP and mobile credentials. Signed-out visitors go to the login page. The response is streamed with `no-store` and no length. A second download for the same account while one runs is `429`. [Gallery download format](library-export.md) describes the contents, what is left out and how failures appear.
+
+```
 DELETE /api/account                {"confirm":"delete my gallery"}   → 204
 ```
 
