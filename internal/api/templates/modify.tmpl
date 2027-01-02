@@ -57,6 +57,8 @@
   <form id="modify-compose" class="modify-field" autocomplete="off">
     <div id="modify-notes" class="modify-notes"></div>
     <div class="modify-field-row">
+      {{/* Boils in the field while a run works; the notice only announces it. */}}
+      <span class="modify-working" aria-hidden="true">{{inlineSVG "phosphor/paint-brush-household-boil.svg"}}</span>
       <div class="modify-prompt">
         <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
       </div>
@@ -72,8 +74,7 @@
          mark's name into the sentence. */}}
     <template id="modify-mark-chip"><span class="modify-chip"><button type="button" data-mark-label></button><button type="button" data-mark-remove aria-label="{{msg "templates.modify.removeMark"}}">×</button></span></template>
   </form>
-  {{/* The conversation's word is desktop-only: on a phone the grabber below is
-       the thumb's way in, and the pill has to fit 320px. */}}
+  {{/* The conversation's word is desktop-only: the pill has to fit 320px. */}}
   <button type="button" class="modify-pill-btn modify-conversation-btn" id="modify-conversation-open" aria-label="{{msg "templates.modify.conversation"}}" title="{{msg "templates.modify.conversation"}}" aria-controls="modify-conversation" aria-expanded="false"><i class="ph ph-chat-circle-text" aria-hidden="true"></i><span class="modify-pill-label-wide">{{msg "templates.modify.conversation"}}</span></button>
   {{/* What floats directly above the pill: one line for anything genuine the
        draft has to say, and the one-time speech notice. Absolutely positioned
@@ -143,6 +144,9 @@
      assistant's existing one: text through textContent, and only the
      authenticated server's Markdown through htmx. */}}
 {{define "modifyConversation"}}<section id="modify-conversation" class="modify-conversation" aria-labelledby="modify-conversation-heading">
+  {{/* A phone's sheet (modify-sheet.js): its paper, apart from what is written
+       on it so that its edge can move while the words stay put. */}}
+  <div id="modify-conversation-ground" class="modify-conversation-ground" aria-hidden="true"></div>
   {{/* No bar (Exh-xj41, device feedback): the conversation runs to the top
        edge and its few controls float over it. History on the left, the way
        out of Modify on the right, and between them only while a turn runs
@@ -165,9 +169,12 @@
       <button type="button" class="btn btn-sec modify-stop modify-float-btn" id="modify-stop" aria-label="{{msg "templates.modify.stop"}}" title="{{msg "templates.modify.stop"}}" hidden><i class="ph ph-stop" aria-hidden="true"></i><span class="modify-stop-label">{{msg "templates.modify.stop"}}</span></button>
     </div>
     {{/* The same way out as the pill's Done: it leaves Modify, not just the
-         conversation. The picture is the way back to the artifact. */}}
-    <button type="button" id="modify-conversation-close" class="modify-conversation-close modify-float-btn" aria-label="{{msg "templates.modify.doneModifying"}}" title="{{msg "templates.modify.doneModifying"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+         conversation. The picture is the way back to the artifact. On a phone
+         it puts the sheet away instead (modify-shell.js, syncWaysBack). */}}
+    <button type="button" id="modify-conversation-close" class="modify-conversation-close modify-float-btn" aria-label="{{msg "templates.modify.doneModifying"}}" title="{{msg "templates.modify.doneModifying"}}" data-label-done="{{msg "templates.modify.doneModifying"}}" data-label-back="{{msg "templates.modify.closeConversation"}}"><i class="ph ph-x" aria-hidden="true"></i><i class="ph ph-caret-down" aria-hidden="true"></i></button>
   </header>
+  {{/* The opening the sheet's edge leaves over the words; no box on a wide window. */}}
+  <div class="modify-transcript-window">
   <div class="modify-transcript">
     {{/* The live conversation, and the panel's one scroll area with it. While
          History is open this is hidden and inert rather than emptied: a draft,
@@ -190,6 +197,8 @@
         </div>
       </div>{{end}}
       <div id="messages" class="modify-messages" role="log" aria-label="{{msg "templates.modify.conversation"}}"></div>
+      {{/* A phone's empty sheet says what it is for; the stylesheet decides. */}}
+      <p class="modify-empty">{{msg "templates.modify.emptyConversation"}}</p>
       <div id="interaction-load-error" role="status" hidden>{{msg "templates.modify.loadError"}} <button type="button" id="interaction-retry">{{msg "templates.modify.tryAgain"}}</button></div>
       {{/* What the artifact's own source asks the network for, and what the
            agent asked to connect, kept beside the reply control: both are about
@@ -220,6 +229,7 @@
          here, with the retry that asks again, rather than leaving the previous
          view on screen looking current. */}}
     <p id="modify-history-feedback" class="modify-history-feedback" role="status" hidden><span id="modify-history-message"></span> <button type="button" class="modify-history-retry" id="modify-history-retry" hidden>{{msg "templates.modify.tryAgain"}}</button></p>
+  </div>
   </div>
   <div class="modify-conversation-foot">
     <div id="modify-return-draft" class="modify-build-status" role="status" hidden><span id="modify-return-message"></span> <button type="button" class="btn btn-sm btn-sec" id="modify-return-restore">{{msg "templates.modify.restoreReply"}}</button></div>
@@ -276,20 +286,12 @@
      because the picture is drawn above the conversation, and so must it be. */}}
 {{define "modifyFloat"}}<button type="button" id="modify-float" class="modify-float" aria-label="{{msg "templates.modify.backTo" "title" .Title}}" aria-describedby="modify-float-hint" aria-controls="modify-conversation" data-label-open="{{msg "templates.modify.backTo" "title" .Title}}" data-label-tucked="{{msg "templates.modify.show" "title" .Title}}"><span class="modify-float-badge" aria-hidden="true"><i class="ph ph-arrows-out-simple"></i></span><span class="modify-float-tab" aria-hidden="true"><img class="modify-float-tab-icon" src="{{.Favicon}}" alt="" width="16" height="16" draggable="false"><i class="ph ph-caret-left"></i></span></button><span id="modify-float-hint" hidden>{{msg "templates.modify.floatHint"}}</span>{{end}}
 
-{{/* The conversation's handle, in the host's chrome at the bottom left, aligned
-     with the artifact bar and clear of the home indicator (design §1, "Phone
-     pull"). touch-action:none is set on this button alone — the outer screen
-     edge stays free for the system's own gestures, and nothing else on the page
-     claims a touch move. The glyph is the conversation itself: an up chevron
-     beside Done read as a control for the pill rather than for the transcript.
-     A small caret over the glyph says which way it pulls. Open, it shows the
-     same expand glyph as the floating picture's badge: both bring the artifact
-     back.
-
-     It stays where it is while the conversation is open, beside the reply, and
-     is then the way back (Exh-xj41): one control in one place opens and closes
-     the conversation, and it is always under the thumb. */}}
-{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="{{msg "templates.modify.openConversation"}}" aria-controls="modify-conversation" aria-expanded="false" title="{{msg "templates.modify.conversation"}}"><span class="modify-grabber-open" aria-hidden="true"><i class="ph ph-caret-up modify-grabber-cue"></i><i class="ph ph-chats-circle"></i></span></button>{{end}}
+{{/* A phone's handle for sizing the conversation (modify-sheet.js). It is on the
+     bar's top edge, and stays on the sheet's as that rises from the bar: pull it
+     up to open the conversation, and to any size from there. touch-action:none
+     is set on it and the sheet's header alone; nothing else on the page claims a
+     touch move. */}}
+{{define "modifyGrabber"}}<button type="button" id="modify-grabber" class="modify-grabber" aria-label="{{msg "templates.modify.resizeConversation"}}" aria-controls="modify-conversation" aria-expanded="false" title="{{msg "templates.modify.resizeConversation"}}"></button>{{end}}
 
 {{/* The queued request's single slot, reachable from both the composer and the
      conversation (D owns it). Rendered once, above the bar, so it is in the same

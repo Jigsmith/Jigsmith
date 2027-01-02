@@ -45,6 +45,29 @@
 	min-width: 0;
 }
 
+/* The agent is at work: the brush stands where the words begin. */
+.modify-working {
+	display: none;
+	flex: 0 0 auto;
+	align-self: flex-start;
+	align-items: center;
+	height: var(--modify-hit);
+	color: var(--color-ink-mid);
+	pointer-events: none;
+}
+.modify-working .boil {
+	width: 18px;
+	height: 18px;
+}
+#modify-mode:is([data-run="sending"], [data-run="working"]) .modify-working {
+	display: inline-flex;
+	margin-right: 6px;
+}
+.pip-modify .boil {
+	width: 1.0625rem;
+	height: 1.0625rem;
+}
+
 /* The same field follows the draft into the conversation. With little room,
  * the words wrap below the attachment and keep the full width for typing. */
 .modify-prompt { display: contents; }
@@ -244,17 +267,18 @@
  * the focus order are unchanged; only where things are drawn moves. */
 @media (max-width: 759px) {
 	#modify-mode[data-intent="modify"] #pip {
-		padding: 6px;
+		/* The sheet's handle sits in the top of it (modify-shell.css). */
+		padding: 13px 6px 6px;
 		border-radius: 22px;
 	}
 
 	#modify-mode[data-intent="modify"] #modify-pill {
 		display: grid;
-		grid-template-columns: var(--modify-hit) var(--modify-hit) var(--modify-hit) 1fr var(--modify-hit) var(--modify-hit);
+		grid-template-columns: repeat(4, var(--modify-hit)) 1fr repeat(2, var(--modify-hit));
 		grid-template-areas:
-			"notes notes notes   notes notes notes"
-			"text  text  text    text  text  text"
-			"done  pen   private .     mic   send";
+			"notes notes notes   notes notes notes notes"
+			"text  text  text    text  text  text  text"
+			"done  pen   private chat  .     mic   send";
 		align-items: center;
 		column-gap: 4px;
 		row-gap: 4px;
@@ -277,6 +301,20 @@
 		border: 1px solid var(--color-field-border);
 		border-radius: 16px;
 		background: var(--color-field);
+	}
+
+	/* The field is one box here, so the brush lies over its start. */
+	.modify-working {
+		grid-area: text;
+		place-self: start;
+		z-index: 1;
+		margin-left: 14px;
+	}
+	#modify-mode:is([data-run="sending"], [data-run="working"]) :is(
+		.modify-field-row > .modify-prompt:not(:has(#modify-connection:not([hidden]))) #modify-request,
+		.modify-field-row > .modify-prompt:has(#modify-connection:not([hidden]))
+	) {
+		padding-left: 40px;
 	}
 
 	#modify-request:focus-visible {
@@ -306,11 +344,12 @@
 	#modify-done { grid-area: done; }
 	#modify-pen-toggle { grid-area: pen; }
 	#modify-private-toggle { grid-area: private; }
+	#modify-conversation-open { grid-area: chat; }
 	#modify-mic { grid-area: mic; }
 	#modify-send { grid-area: send; }
 }
 
-/* The narrowest phones fit the five full-size controls only without gaps. */
+/* The narrowest phones fit the six full-size controls only without gaps. */
 @media (max-width: 339px) {
 	#modify-mode[data-intent="modify"] #modify-pill {
 		column-gap: 0;

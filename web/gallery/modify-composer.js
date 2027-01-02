@@ -301,6 +301,14 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
 
   // ---------------------------------------------------------------- chips
 
+  // What the empty field says: what is going on, or else what it is for.
+  function syncHint() {
+    if (!request) return;
+    const working = run.phase === 'sending' || run.phase === 'working';
+    request.placeholder = connectionField === request ? msg('modify.composer.askConnection')
+      : working ? msg('modify.working') : requestHint;
+  }
+
   // Move one pill with the shared draft. A question uses the reply field for
   // its own answer, so the attachment stays with the pending change.
   function syncConnection() {
@@ -314,7 +322,6 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
     connectionField?.removeAttribute('aria-describedby');
     connectionField = field;
     connection.hidden = !field;
-    request.placeholder = field === request ? msg('modify.composer.askConnection') : requestHint;
     if (!field) return;
     if (connection.parentNode !== field.parentNode) field.before(connection);
     field.setAttribute('aria-describedby', 'modify-connection-name');
@@ -544,6 +551,7 @@ export function connectModifyComposer({ root, artifactId, marks, setPen, submit,
   function paint() {
     if (disposed) return;
     syncConnection();
+    syncHint();
     const snapshot = draft();
     if (request) keepUnsent(unsentName, request.value);
     const ready = sendable(snapshot);

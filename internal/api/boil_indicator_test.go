@@ -48,7 +48,7 @@ func TestModifyCarriesTheBoilingIndicator(t *testing.T) {
 	}
 	assert.Contains(t, svg, `fill="currentColor"`, "the icon takes the text colour")
 
-	assert.Equal(t, 2, strings.Count(page, svg), "the baked SVG, inlined verbatim, twice")
+	assert.Equal(t, 4, strings.Count(page, svg), "the baked SVG, inlined verbatim: the field, the bar, the conversation and the notice")
 	rest := `<i class="ph ph-paint-brush-household boil-rest" aria-hidden="true"></i>`
 	assert.Contains(t, page, `<p class="modify-conversation-sub">`+rest+svg+`<span id="modify-conversation-status"></span></p>`,
 		"the glyph at rest, the boiling brush beside it for CSS to swap in")

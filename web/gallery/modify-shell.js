@@ -1,11 +1,12 @@
-/* Modify mode's shell (Exh-64uv): intent, surface, the edge light, the phone's
- * pull gesture and the layout of the live frame.
+/* Modify mode's shell (Exh-64uv): intent, surface, the edge light and the layout
+ * of the live frame.
  *
  * The artifact page in Use is one full-window frame and a bar. Modify turns the
  * same frame into the thing being changed: it draws the Siri-style edge light,
- * swaps the bar's controls for the pill, and lets the conversation take the
- * screen with the artifact floating over it as a live picture, without ever moving,
- * re-parenting or reloading the frame. That last rule is the whole point of the
+ * swaps the bar's controls for the pill, and opens the conversation: on a phone
+ * a sheet over the artifact (modify-sheet.js), on a wide window the whole screen
+ * with the artifact floating over it as a live picture. It never moves,
+ * re-parents or reloads the frame. That last rule is the whole point of the
  * module's shape: every transition is a transform on the stage, so the artifact
  * keeps its browsing context — its scroll position, its half-typed input, its
  * running JavaScript — from one end of a change to the other.
@@ -34,6 +35,7 @@ import {
   DRAG_SLOP_PX, arrowMove, floatSize, parsePlacement, placementBox, pointerVelocity,
   releaseCorner, tuckEdgeAt, tuckFraction, untuck
 } from './modify-float.js';
+import { createSheet } from './modify-sheet.js';
 
 // 760px is where the window is wide: the conversation reads in a column there,
 // and the floating picture grows to the margin beside it.
@@ -66,15 +68,10 @@ const READING_COLUMN_PX = 640;
 const FLOAT_STORAGE_KEY = 'exhibit:modify-float';
 const ABOVE_GAP_PX = 8;
 
-// The phone pull (design §1, "Phone pull"). One set of thresholds, named so a
-// device test can argue with a number rather than a literal.
-const PULL_SLOP_PX = 10;          // travel before the gesture decides what it is
-const PULL_UP_RATIO = 1.35;       // upward travel per unit of sideways travel
-const PULL_COMMIT_PX = 96;        // a deliberate pull this far opens the surface
-const PULL_FLICK_MIN_PX = 36;     // ...or this far, if it was fast
-const PULL_FLICK_VELOCITY = 0.55; // px per ms upward, over the final window
-const PULL_VELOCITY_WINDOW_MS = 80;
 const CLICK_SUPPRESSION_MS = 400;
+// What the page's own address opens the conversation for, the first time: it is
+// simply open, and nothing in it moves from under a first tap.
+const OPENED_BY_THE_PAGE = new Set(['live', 'history', 'build']);
 
 // The entrance (design §1): light rises from the bottom edge, meets at the top
 // over roughly 450ms, and its swell settles shortly after.
@@ -159,7 +156,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   const clock = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
   const stampOf = (event) => (Number.isFinite(event?.timeStamp) ? event.timeStamp : Date.now());
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-  const lerp = (from, to, progress) => from + (to - from) * progress;
   const round = (value) => Math.round(value * 100) / 100;
 
   const elements = {
@@ -170,6 +166,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     conversation: byId('#modify-conversation'),
     conversationHead: byId('.modify-conversation-head'),
     conversationFoot: byId('.modify-conversation-foot'),
+    conversationGround: byId('#modify-conversation-ground'),
     conversationHeading: byId('#modify-conversation-heading'),
     conversationStatus: byId('#modify-conversation-status'),
     conversationOpen: byId('#modify-conversation-open'),
@@ -212,6 +209,32 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     focus(element);
   }
 
+  // The conversation on a phone. On a wide window it is never shown, and does
+  // nothing.
+  let sheetSize;
+  let sheetStill = false;
+  let hasOpened = false;
+  const sheet = createSheet({
+    root, listen,
+    handle: elements.grabber,
+    header: elements.conversationHead,
+    ground: elements.conversationGround,
+    scroller: elements.transcript,
+    inUse: () => !isWide(),
+    hangs: () => root.dataset.modifyReadingHistory === 'true',
+    barTop: () => elements.bar?.getBoundingClientRect?.().top ?? viewport().height,
+    // The strip over a full sheet pads itself by the window's unusable top.
+    safeTop: () => parseFloat(window.getComputedStyle?.(elements.float)?.paddingTop) || 0,
+    reducedMotion: () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true,
+    onOpen: () => openConversation({ source: 'pull', focusTarget: elements.grabber }),
+    onClose: () => closeConversation(),
+    onRest: () => {
+      layout();
+      // What was uncovered on the way is only now where it will be read.
+      document.dispatchEvent(new CustomEvent('jigsmith:modify-sheet-rest'));
+    }
+  });
+
   // -------------------------------------------------------------- the state
   //
   // Three independent values (design §1) written to the root's data attributes,
@@ -227,7 +250,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       peekHold = null;
     }
     // A change of surface moves the artifact; its light waits until it lands.
-    if (laidOutSurface !== null && laidOutSurface !== state.surface) glow.settle();
+    if (isWide() && laidOutSurface !== null && laidOutSurface !== state.surface) glow.settle();
     laidOutSurface = state.surface;
     root.dataset.intent = state.intent;
     root.dataset.surface = state.surface;
@@ -236,17 +259,36 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (forcedByAgent) root.dataset.forced = 'true';
     else delete root.dataset.forced;
     lockBar(state.intent === 'modify' || state.surface === 'conversation');
+    // What the bar lends the conversation is back before the bar is measured,
+    // and leaves only once it has been.
+    const inBar = state.surface !== 'conversation';
+    if (inBar) applyServices();
+    syncSheet();
     layout();
     applyKeyboardInset();
-    applyServices();
+    if (!inBar) applyServices();
+  }
+
+  // Only a phone has the sheet, and a window can become one.
+  function syncSheet() {
+    sheet.show(state.surface === 'conversation' && !isWide(), sheetSize, { still: sheetStill });
+  }
+
+  // Marks go on the artifact itself, never on a picture of it.
+  function marksInPlace() {
+    return state.intent === 'modify' && !isThumbnail();
+  }
+
+  function marksDrawn() {
+    return services.marks?.getState?.()?.marks?.length ?? 0;
   }
 
   function applyServices() {
     // Capture is armed only for Modify, on the artifact, with the pen down: a
-    // tap in a tool has to stay a tap, and the conversation covers the frame.
-    const capturing = state.intent === 'modify' && state.surface === 'artifact' && state.pen === 'on';
-    services.marks?.setEnabled?.(capturing);
-    services.marks?.setVisible?.(state.intent === 'modify' && state.surface === 'artifact');
+    // tap in a tool has to stay a tap.
+    const inPlace = marksInPlace();
+    services.marks?.setEnabled?.(inPlace && state.pen === 'on');
+    services.marks?.setVisible?.(inPlace);
     services.composer?.setLayout?.({ intent: state.intent, surface: state.surface, pen: state.pen });
     forwardMarks();
   }
@@ -291,28 +333,36 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return document.body?.classList?.contains?.('pip-inset') !== false;
   }
 
-  // Where Modify's bar begins, measured from the stage's top, at rest: taken
-  // while the field holds one line, so a longer message growing the bar does
-  // not resize the artifact under the person's hands.
-  let restingClearance = null;
-  function measureClearance() {
-    if (state.intent !== 'modify' || (elements.request && elements.request.value !== '')) return;
+  // How much of the stage's foot Modify's bar takes at rest: measured while the
+  // field holds one line and no marks, so a longer message or a mark growing the
+  // bar does not resize the artifact under the person's hands. Nor does opening
+  // the conversation, which takes what the field holds with it.
+  let restingBar = null;
+  function measureRestingBar() {
+    if (state.intent !== 'modify') return;
+    if (elements.request?.value) return;
+    if (restingBar !== null && (state.surface === 'conversation' || marksDrawn() > 0)) return;
     const bar = elements.bar?.getBoundingClientRect?.();
     if (!bar || !bar.height) return;
-    restingClearance = Math.round(bar.top - stageFrame().top - BAR_CLEARANCE_GAP_PX);
+    restingBar = Math.round(stageFrame().top + stageSize().height - bar.top + BAR_CLEARANCE_GAP_PX);
   }
 
   // An overlay artifact keeps the bar's height in var(--jigsmith-bar) to keep
   // its own controls clear. In Modify the bar is taller and the artifact is set
   // back, so it is told how much of it the bar covers now, in its own pixels.
+  // Under the conversation the bar is what it was when that opened.
+  let coveringBar = null;
   let reportedCover = null;
   function reportBarCover(box, size) {
     let cover = null;
-    if (state.intent === 'modify' && state.surface === 'artifact' && !inBand()) {
+    if (state.intent === 'modify' && !isThumbnail() && !inBand()) {
       const bar = elements.bar?.getBoundingClientRect?.();
       const scale = size.width > 0 ? box.width / size.width : 1;
-      if (bar && bar.height && scale > 0) {
-        const barTop = bar.top - stageFrame().top;
+      if (bar?.height && (state.surface !== 'conversation' || coveringBar === null)) {
+        coveringBar = stageFrame().top + size.height - bar.top;
+      }
+      if (coveringBar !== null && scale > 0) {
+        const barTop = size.height - coveringBar;
         cover = Math.max(0, Math.round((box.y + box.height - barTop + BAR_CLEARANCE_GAP_PX) / scale));
       }
     }
@@ -439,7 +489,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function evaluatePeek() {
     let next = false;
-    if (state.surface === 'conversation' && !floatDrag && placement.mode === 'corner' && peekHold === null) {
+    if (isThumbnail() && !floatDrag && placement.mode === 'corner' && peekHold === null) {
       next = contentUnder(cornerBox());
     }
     if (next === peek) return;
@@ -460,7 +510,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // its 440ms even if words are under the corner as it arrives.
   function setPeek(next, { quick = Date.now() - lastTranscriptScroll < PEEK_RETURN_SETTLE_MS * 2 } = {}) {
     peek = next;
-    if (state.surface !== 'conversation') return;
+    if (!isThumbnail()) return;
     if (quick) {
       root.classList?.add('modify-float-quick');
       clearTimeout(quickTimer);
@@ -475,7 +525,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // That includes a picture the person brought back over the words: they
   // looked, and reading again is them saying they are done looking.
   function readingResumed() {
-    if (peek || placement.mode !== 'corner' || state.surface !== 'conversation' || floatDrag) return;
+    if (peek || placement.mode !== 'corner' || !isThumbnail() || floatDrag) return;
     peekHold = null;
     // A picture in the margin beside the column can never meet the words:
     // it stays put rather than moving for nothing.
@@ -562,23 +612,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return floatDrag?.box || floatBox(size);
   }
 
-  // The conversation's header and reply row cannot be measured while it is
-  // display:none, and a pull needs the picture's corner before the surface
-  // opens. Showing the (still invisible) conversation for the length of one
-  // measurement is the honest way to learn it: no layout of the artifact is
-  // involved, only the host chrome's.
-  function measurableConversationBox(size) {
-    if (state.surface === 'conversation' || !elements.conversation) return conversationBox(size);
-    root.classList?.add('modify-measuring');
-    const box = conversationBox(size);
-    root.classList?.remove('modify-measuring');
-    return box;
-  }
-
   function artifactBox(size) {
-    const wide = viewport().width >= WIDE_MIN_WIDTH_PX;
-    // The conversation draws the artifact as its floating picture.
-    if (state.surface === 'conversation') return conversationBox(size);
+    const wide = isWide();
+    if (isThumbnail()) return conversationBox(size);
     // Modifying, the artifact is set back a little on every side.
     if (state.intent === 'modify') {
       const inset = wide ? BENCH_INSET_PX : PHONE_INSET_PX;
@@ -588,8 +624,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // An overlay artifact runs under the bar by design and is told how much
       // of it the bar covers (barCover) rather than being shrunk to clear it.
       let bottom = height - inset;
-      if (state.intent === 'modify' && state.surface === 'artifact' && inBand() && restingClearance !== null) {
-        bottom = Math.min(bottom, restingClearance);
+      if (inBand() && restingBar !== null) {
+        bottom = Math.min(bottom, height - restingBar);
       }
       return fitInto({
         x: inset,
@@ -601,8 +637,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return { x: 0, y: 0, width: size.width, height: size.height };
   }
 
+  function isWide() {
+    return viewport().width >= WIDE_MIN_WIDTH_PX;
+  }
+
+  // Whether the artifact is drawn as the picture floating over a conversation.
+  // On a phone it stays where it is, under the sheet.
   function isThumbnail() {
-    return state.surface === 'conversation';
+    return state.surface === 'conversation' && isWide();
   }
 
   function isTucked() {
@@ -620,7 +662,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     // The thumbnail is a picture of the artifact, not a second copy of it: it is
     // out of the tab order and inert, and the handle laid over it is the way back.
-    setInert(stage, isThumbnail());
+    setInert(stage, isThumbnail() || sheet.coversArtifact());
     stage.classList?.toggle('modify-thumbnail', isThumbnail());
     // The stage is scaled, so its corners are drawn at the size they will be seen.
     const corner = isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX;
@@ -722,7 +764,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function layout() {
     if (!elements.stage) return;
     const size = stageSize();
-    measureClearance();
+    measureRestingBar();
     const box = artifactBox(size);
     // The picture can move without a change of surface (a question lifts it,
     // the keyboard or a growing reply row pushes it): its light steps aside
@@ -736,12 +778,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // The conversation covers the page's notice. Its words go on announcing
     // (it is the page's one live region, so the notice itself is never made
     // inert), but its buttons must not take focus where nobody can see them.
-    setNoticeActionsInert(isThumbnail());
+    setNoticeActionsInert(state.surface === 'conversation');
     drawStage(box, size);
     reportBarCover(box, size);
     syncGlowSeen();
     glow.surround(lightFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
+    sheet.layout();
+    syncWaysBack();
     measureBar();
   }
 
@@ -1146,6 +1190,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     forcedByAgent = source === 'question';
     state.surface = 'conversation';
+    // A question, a connection to decide on, or a turn to read from its start
+    // gets all the room there is, and can be scrolled to before the sheet lands.
+    // One with nothing in it yet needs no more than half.
+    const empty = !elements.messages?.children?.length;
+    const shown = anchor || source === 'question' || source === 'connection';
+    sheetSize = shown ? 'full' : empty ? 'half' : undefined;
+    sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
+    hasOpened = true;
     // The expanded state and the reply row's own lines first, so the layout
     // measures the reply row at the height it opens with.
     copyDraftToReply();
@@ -1189,6 +1241,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function closeConversation({ restoreFocus = true } = {}) {
     if (state.surface !== 'conversation') return;
+    // A page with no agent has only History: with no pill, there is no Modify to
+    // go back to.
+    if (!elements.done) { exitModify(); return; }
     leaveHistory();
     state.surface = 'artifact';
     forcedByAgent = false;
@@ -1198,13 +1253,24 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   // The control that opens the conversation at this width, which is where
-  // focus goes back to: the grabber on a phone, the pill's labelled button on
-  // a wide window (the grabber is not shown there). Out of Modify, whatever the
-  // person was on when they came in.
+  // focus goes back to: the pill's button, or the sheet's handle where there
+  // is no pill. Out of Modify, whatever the person was on when they came in.
   function surfaceOpener() {
-    const wide = viewport().width >= WIDE_MIN_WIDTH_PX;
-    if (state.intent === 'modify') return wide ? elements.conversationOpen || elements.grabber : elements.grabber;
-    return returnFocus || (wide ? null : elements.grabber) || elements.enterTriggers[0];
+    if (state.intent === 'modify') return elements.conversationOpen || elements.grabber;
+    return returnFocus || (isWide() ? null : elements.grabber) || elements.enterTriggers[0];
+  }
+
+  // The corner button leaves Modify from a conversation that owns the window.
+  // A sheet's corner button puts the sheet away, as on any other sheet.
+  function syncWaysBack() {
+    // The picture can be moved, and says how; a sheet's strip only goes back.
+    if (isWide()) elements.float?.setAttribute?.('aria-describedby', 'modify-float-hint');
+    else elements.float?.removeAttribute?.('aria-describedby');
+    const close = elements.conversationClose;
+    const label = isWide() ? close?.dataset?.labelDone : close?.dataset?.labelBack;
+    if (!label) return;
+    close.setAttribute('aria-label', label);
+    close.setAttribute('title', label);
   }
 
   function syncSurfaceExpanded() {
@@ -1256,8 +1322,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // Shown only while answering (modify-shell.css): an answer keeps its name
     // once its placeholder has gone, and says whose question it answers.
     if (elements.replyLabel) elements.replyLabel.textContent = asking ? msg("modify.shell.yourAnswerToJigsmith") : msg("modify.shell.replyToJigsmith");
-    const marks = services.marks?.getState?.()?.marks?.length ?? 0;
-    const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
+    syncDraftCarry();
+  }
+
+  // How many marks go with the reply, over a conversation that can be marked beside.
+  function syncDraftCarry() {
+    const marks = marksDrawn();
+    const carry = state.surface === 'conversation' && state.run !== 'asking' && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
     if (carry && elements.draftCarryText) {
       elements.draftCarryText.textContent = msg('modify.shell.draftCarry', { count: marks });
@@ -1365,129 +1436,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     focus(elements.request);
   }
 
-  // ------------------------------------------------------------ the pull
-  //
-  // One pointer, a slop, and a decision: upward and steep enough wins, anything
-  // else cancels. The stage interpolates between where the artifact is and its
-  // floating picture on every move, and the release either commits (distance or a flick)
-  // or springs back.
-  let pull = null;
   let suppressClickUntil = 0;
-
-  function cancelPull() {
-    if (!pull) return;
-    const released = pull;
-    pull = null;
-    root.classList?.remove('modify-pulling');
-    releaseCapture(released.id);
-    layout();
-  }
-
-  function capturePull() {
-    try { elements.grabber?.setPointerCapture?.(pull.id); } catch { /* the pointer is already gone */ }
-    pull.captured = true;
-  }
-
-  function releaseCapture(id) {
-    try { elements.grabber?.releasePointerCapture?.(id); } catch { /* never captured */ }
-  }
-
-  function pullLayout(progress) {
-    const size = pull.size;
-    const from = pull.from;
-    const to = pull.to;
-    drawStage({
-      x: lerp(from.x, to.x, progress),
-      y: lerp(from.y, to.y, progress),
-      width: lerp(from.width, to.width, progress),
-      height: lerp(from.height, to.height, progress)
-    }, size);
-  }
-
-  // Upward velocity over the final window before release, in px/ms.
-  function releaseVelocity(gesture) {
-    const samples = gesture.samples;
-    const last = samples[samples.length - 1];
-    const since = last.at - PULL_VELOCITY_WINDOW_MS;
-    let first = samples[0];
-    for (const sample of samples) if (sample.at >= since) { first = sample; break; }
-    const elapsed = last.at - first.at;
-    if (elapsed <= 0) return 0;
-    return (first.y - last.y) / elapsed;
-  }
-
-  function startPull(event) {
-    // A second finger abandons the gesture rather than fighting over it.
-    if (pull) {
-      if (event.pointerId !== pull.id) cancelPull();
-      return;
-    }
-    if (event.button > 0 || state.surface === 'conversation' || openDialog()) return;
-    pull = {
-      id: event.pointerId,
-      x0: event.clientX,
-      y0: event.clientY,
-      phase: 'undecided',
-      captured: false,
-      samples: [{ at: stampOf(event), y: event.clientY }]
-    };
-  }
-
-  function movePull(event) {
-    if (!pull || event.pointerId !== pull.id) return;
-    const dx = event.clientX - pull.x0;
-    const dy = event.clientY - pull.y0;
-    pull.samples.push({ at: stampOf(event), y: event.clientY });
-    if (pull.samples.length > 16) pull.samples.shift();
-
-    if (pull.phase === 'undecided') {
-      if (Math.hypot(dx, dy) < PULL_SLOP_PX) return;
-      const upward = -dy;
-      if (upward <= 0 || upward < PULL_UP_RATIO * Math.abs(dx)) {
-        // Sideways, downward or diagonal: the artifact's own scrolling and the
-        // system's back gesture are not ours to take.
-        cancelPull();
-        return;
-      }
-      pull.phase = 'pulling';
-      capturePull();
-      const size = stageSize();
-      pull.size = size;
-      pull.from = artifactBox(size);
-      pull.to = measurableConversationBox(size);
-      root.classList?.add('modify-pulling');
-    }
-
-    if (pull.phase !== 'pulling') return;
-    event.preventDefault?.();
-    pullLayout(clamp(-dy / PULL_COMMIT_PX, 0, 1));
-  }
-
-  function endPull(event) {
-    if (!pull || event.pointerId !== pull.id) return;
-    const gesture = pull;
-    pull = null;
-    root.classList?.remove('modify-pulling');
-    releaseCapture(gesture.id);
-
-    if (gesture.phase !== 'pulling') {
-      // A press that never became a pull is a tap, and the click that follows
-      // opens the conversation as it always does.
-      layout();
-      return;
-    }
-
-    const last = gesture.samples[gesture.samples.length - 1];
-    const distance = -((Number.isFinite(event.clientY) ? event.clientY : last.y) - gesture.y0);
-    const velocity = releaseVelocity(gesture);
-    // A drag is not a click, whatever the browser decides to synthesise.
-    suppressClickUntil = Date.now() + CLICK_SUPPRESSION_MS;
-    if (distance >= PULL_COMMIT_PX || (distance >= PULL_FLICK_MIN_PX && velocity >= PULL_FLICK_VELOCITY)) {
-      openConversation({ source: 'pull' });
-    } else {
-      layout();
-    }
-  }
 
   // ------------------------------------------------------- moving the picture
   //
@@ -1501,7 +1450,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     peek = false;
     peekHold = elements.transcript?.scrollTop ?? 0;
     savePlacement();
-    if (state.surface === 'conversation') {
+    if (isThumbnail()) {
       glow.settle();
       layout();
     }
@@ -1511,7 +1460,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // A press that a lost pointerup left behind is replaced, never obeyed, and
     // without the click guard a cancel sets: this press may well be a tap.
     if (floatDrag) dropFloatDrag();
-    if (event.button > 0 || state.surface !== 'conversation') return;
+    if (event.button > 0 || !isThumbnail()) return;
     const size = stageSize();
     const box = floatBox(size);
     floatDrag = {
@@ -1600,6 +1549,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   let runQueued = false;
   function setRun(next = {}) {
     const phase = next.phase || 'idle';
+    const justAsked = phase === 'asking' && state.run !== 'asking';
     runQueued = Boolean(next.queued);
     state.run = phase;
     root.dataset.run = phase;
@@ -1607,8 +1557,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     services.composer?.setRun?.({ phase, queued: next.queued, pending: next.pending });
     services.outcome?.setRun?.(next);
     if (elements.conversationStatus) elements.conversationStatus.textContent = conversationStatusFor(phase, next.stageLabel);
-    if (phase === 'asking') forceConversationForQuestion();
-    else if (forcedByAgent) releaseForcedConversation();
+    if (phase === 'asking') {
+      forceConversationForQuestion();
+      if (justAsked) sheet.raise();
+    } else if (forcedByAgent) releaseForcedConversation();
     syncReplyPrompt();
     // The picture keeps clear of a question while there is one (shownPlacement).
     if (state.surface === 'conversation' && !floatDrag) {
@@ -1626,13 +1578,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return '';
   }
 
-  // The agent needs an answer: the surface opens itself, the gesture in flight
-  // is abandoned, and no field keeps the keyboard up over the question.
+  // The agent needs an answer: the surface opens itself, and no field keeps the
+  // keyboard up over the question.
   function forceConversationForQuestion() {
     if (state.surface === 'conversation') return;
     const active = document.activeElement;
     forcedReturnFocus = active && active !== document.body ? active : null;
-    cancelPull();
     openConversation({ source: 'question' });
     // Why the page moved is announced by the outcome notice, the page's one
     // live region (modify-outcome.js presents it for the asking phase).
@@ -1695,8 +1646,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function setMarks(snapshot) {
     if (Number.isFinite(snapshot?.drawnStrokes)) strokesSeen = snapshot.drawnStrokes;
     services.composer?.setMarks?.(snapshot);
+    syncDraftCarry();
   }
-
 
 
   // -------------------------------------------------------------- wire up
@@ -1724,9 +1675,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     focus(state.surface === 'conversation' ? elements.conversationHeading : elements.penToggle);
   });
   listen(elements.conversationOpen, 'click', () => openConversation({ source: 'manual' }));
-  // The conversation's X is Done, not a way back to the artifact: the picture
-  // is that, and one X meaning two things in two places was a trap.
-  listen(elements.conversationClose, 'click', () => exitModify());
+  // See syncWaysBack: Done on a wide window, the way back on a phone.
+  listen(elements.conversationClose, 'click', () => { if (isWide()) exitModify(); else closeConversation(); });
   listen(elements.float, 'pointerdown', startFloatDrag);
   listen(elements.float, 'pointermove', moveFloatDrag);
   listen(elements.float, 'pointerup', endFloatDrag);
@@ -1738,6 +1688,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       event.stopPropagation?.();
       return;
     }
+    // Over a full sheet it is the strip of the artifact still showing.
+    if (!isThumbnail()) { closeConversation(); return; }
     // Tucked, a press brings the picture back; docked, it brings the artifact.
     if (placement.mode === 'tucked') setPlacement(untuck(placement));
     else if (peek) holdPicture();
@@ -1787,6 +1739,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     keepInView(field.closest?.('fieldset') || field, field);
   });
   listen(elements.float, 'keydown', (event) => {
+    if (!isThumbnail()) return;                    // a phone's strip only goes back
     // Page keys on the picture are reading: they scroll the transcript, and
     // focus goes with them so the next one does too. Arrows stay its own.
     if (event.key === 'PageDown' || event.key === 'PageUp') {
@@ -1810,21 +1763,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     else setPlacement(next);
   });
 
-  listen(elements.grabber, 'pointerdown', startPull);
-  listen(elements.grabber, 'pointermove', movePull);
-  listen(elements.grabber, 'pointerup', endPull);
-  listen(elements.grabber, 'pointercancel', cancelPull);
-  listen(elements.grabber, 'lostpointercapture', cancelPull);
-  listen(elements.grabber, 'click', (event) => {
-    if (Date.now() < suppressClickUntil) {
-      event.preventDefault?.();
-      event.stopPropagation?.();
-      return;
-    }
-    // It opens the conversation; open, the grabber is gone and the picture is
-    // the way back.
-    openConversation({ source: 'manual' });
-  });
   listen(elements.draftCarryReturn, 'click', () => {
     closeConversation({ restoreFocus: false });
     // Back to the marks: the pen, where they are made and removed.
@@ -1862,9 +1800,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     event.stopImmediatePropagation?.();
     sendSharedDraft();
   }, true);
-  // A tap, Enter or Space all arrive here as a click; the grabber keeps its
-  // native button semantics so none of them needs re-implementing.
-
   // Ctrl/Cmd+Z takes back the last mark while the marks are showing. In the
   // message field it does so only when drawing was the last thing done there;
   // after typing, and in every other text field, the field keeps its own undo.
@@ -1875,7 +1810,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     if (!(event.ctrlKey || event.metaKey) || !isUndoKey(event)) return;
     // An input method mid-composition owns its keys.
     if (event.isComposing || event.keyCode === 229) return;
-    if (state.intent !== 'modify' || state.surface !== 'artifact' || openDialog()) return;
+    if (!marksInPlace() || sheet.coversArtifact() || openDialog()) return;
     const inRequest = event.target === elements.request;
     if (!inRequest && isTextField(event.target)) return;
     // In the message field, only drawing newer than the last typing; with no
@@ -1911,9 +1846,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   });
 
   listen(window, 'resize', () => {
-    cancelPull();
     cancelFloatDrag();
+    syncSheet();
     layout();
+    applyServices();                               // the pen works beside a sheet
   });
   // The stage moves by transition; the glow measures again once it has landed.
   listen(elements.stage, 'transitionend', (event) => {
@@ -2002,6 +1938,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // The reply row rises with the keyboard, and the picture's free area with it.
     if (inset !== lastKeyboardInset) {
       lastKeyboardInset = inset;
+      sheet.layout({ keyboardInset: inset });
       if (state.surface === 'conversation' && !floatDrag) layout();
     }
   }
@@ -2053,7 +1990,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function dispose() {
     for (const remove of listeners) remove();
     glow.exit();
-    cancelPull();
+    sheet.dispose();
     dropFloatDrag();
     glow.show();
     setNoticeActionsInert(false);
@@ -2065,6 +2002,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('jigsmith:modify-bar-lock', { detail: { locked: false } }));
-    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn', 'forced']) delete root.dataset[key];
+    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn', 'forced', 'sheet']) delete root.dataset[key];
   }
 }

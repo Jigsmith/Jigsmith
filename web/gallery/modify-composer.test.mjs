@@ -697,6 +697,15 @@ test("an occupied queue slot holds the next request", async () => {
   assert.equal(f.sendButton.disabled, false);
 });
 
+test("the empty field says a run is under way, and then what it is for again", async () => {
+  const f = await fixture();
+  const hint = f.request.placeholder;
+  f.composer.setRun({ phase: "working" });
+  assert.equal(f.request.placeholder, "Working…");
+  f.composer.setRun({ phase: "idle" });
+  assert.equal(f.request.placeholder, hint);
+});
+
 // -------------------------------------------------------------------- drafts
 
 test("restoreDraft restores the words but never overwrites an unrelated draft", async () => {
