@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/statefeed"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -43,16 +46,16 @@ var stateEventsLifetime = 5 * time.Minute
 // owner's board in shared mode. A recipient on their own rows is never told
 // when the owner (or another recipient) saved something.
 func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
-	artifactID := urlParamID(r, "artifactID")
-	viewer := stateViewer(r)
-	principal, isOwner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
-		return
-	}
-	if err != nil {
-		serverError(w, r, "state events", err)
-		return
+	ids := []string{urlParamID(r, "artifactID")}
+	canvas := r.Header.Get("X-Jigsmith-Canvas") == "true"
+	if canvas {
+		for _, id := range r.URL.Query()["also"] {
+			if id == "" || len(ids) == 4 || slices.Contains(ids, id) {
+				writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.canvas.invalidWindows"))
+				return
+			}
+			ids = append(ids, id)
+		}
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -60,25 +63,51 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sub := ro.stateFeed.Subscribe(artifactID, int64(principal))
-	defer sub.Close()
-
-	// Shared data does not imply shared setup. Even a recipient reading the
-	// owner's state never subscribes to their access requests.
-	var setupChanges <-chan struct{}
-	if isOwner {
-		reviews := ro.setupFeed.Subscribe(artifactID, int64(viewer))
-		defer reviews.Close()
-		setupChanges = reviews.C
+	// One wake-up drains whichever of the (at most four) views changed.
+	// Only an ordinal crosses the wire, never a caller-supplied event name.
+	viewer := stateViewer(r)
+	wake := make(chan struct{}, 1)
+	var watches []*stateWatch
+	for i, id := range ids {
+		principal, owner, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // Losing one grant must not strand the other views.
+		}
+		if err != nil {
+			serverError(w, r, "state events", err)
+			return
+		}
+		watch := &stateWatch{id: id, principal: principal}
+		if len(ids) > 1 {
+			watch.suffix = ":" + strconv.Itoa(i)
+		}
+		watch.state = ro.stateFeed.SubscribeWithWake(id, int64(principal), wake)
+		// A recipient of shared rows still has no access to the owner's setup.
+		if owner {
+			watch.setup = ro.setupFeed.SubscribeWithWake(id, int64(viewer), wake)
+		}
+		defer watch.close()
+		watches = append(watches, watch)
 	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
+	if len(watches) == 0 {
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
+	if canvas && r.ProtoMajor == 1 {
+		release := ro.canvasStreams.acquire(ro.galleryPictureSession(r))
+		if release == nil {
+			// An additional visible canvas catches up with short requests
+			// until a stream becomes available. Never queue a connection.
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		defer release()
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	// The first event says the subscription is live. A page catches up with a
-	// resync when it sees it, so a write that landed between the page's last
-	// read and this subscription is never missed.
+	// Catch up with writes between the page's last read and subscription.
 	fmt.Fprint(w, "event: ready\ndata: {}\n\n")
 	flusher.Flush()
 
@@ -89,34 +118,35 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 	defer lifetime.Stop()
 	for {
 		select {
-		case <-setupChanges:
-			fmt.Fprint(w, "event: setup\ndata: {}\n\n")
-		case <-sub.C:
-			fmt.Fprint(w, "event: state\ndata: {}\n\n")
+		case <-wake:
+			for _, watch := range watches {
+				watch.drain(w)
+			}
 		case <-heartbeat.C:
 			ticks++
-			if isOwner && ticks%ownerRecheckHeartbeats != 0 {
-				fmt.Fprint(w, ": ping\n\n")
-				break
+			remaining := watches[:0]
+			var sent bool
+			for _, watch := range watches {
+				event, err := watch.recheck(ro, r, ticks)
+				if err != nil {
+					return
+				}
+				if event != "" {
+					watch.send(w, event)
+					sent = true
+				}
+				if event == "gone" {
+					watch.close()
+					continue
+				}
+				remaining = append(remaining, watch)
 			}
-			current, _, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), viewer, artifactID)
-			if errors.Is(err, store.ErrNotFound) {
-				// Access was revoked or the artifact deleted. Say so, so the
-				// page stops reconnecting to a stream that will only 404.
-				fmt.Fprint(w, "event: gone\ndata: {}\n\n")
+			watches = remaining
+			if len(watches) == 0 {
 				flusher.Flush()
 				return
 			}
-			if err != nil {
-				return
-			}
-			if current != principal {
-				// The owner switched the data mode: this viewer now reads
-				// other rows, so they have something new to read right away.
-				principal = current
-				sub.SetPrincipal(int64(principal))
-				fmt.Fprint(w, "event: state\ndata: {}\n\n")
-			} else {
+			if !sent {
 				fmt.Fprint(w, ": ping\n\n")
 			}
 		case <-lifetime.C:
@@ -125,5 +155,54 @@ func (ro *Router) stateEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		flusher.Flush()
+	}
+}
+
+type stateWatch struct {
+	id, suffix   string
+	principal    store.ViewerID
+	state, setup *statefeed.Subscription
+}
+
+func (s *stateWatch) recheck(ro *Router, r *http.Request, ticks int) (string, error) {
+	if s.setup != nil && ticks%ownerRecheckHeartbeats != 0 {
+		return "", nil // Owners can skip the more frequent recipient checks.
+	}
+	current, _, err := ro.stateStore.StatePrincipalAsViewer(r.Context(), stateViewer(r), s.id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "gone", nil
+	}
+	if err != nil || current == s.principal {
+		return "", err
+	}
+	// A data mode change means this viewer now reads different rows.
+	s.principal = current
+	s.state.SetPrincipal(int64(current))
+	return "state", nil
+}
+
+func (s *stateWatch) close() {
+	s.state.Close()
+	if s.setup != nil {
+		s.setup.Close()
+	}
+}
+
+func (s *stateWatch) send(w http.ResponseWriter, event string) {
+	fmt.Fprintf(w, "event: %s%s\ndata: {}\n\n", event, s.suffix)
+}
+
+func (s *stateWatch) drain(w http.ResponseWriter) {
+	select {
+	case <-s.state.C:
+		s.send(w, "state")
+	default:
+	}
+	if s.setup != nil {
+		select {
+		case <-s.setup.C:
+			s.send(w, "setup")
+		default:
+		}
 	}
 }

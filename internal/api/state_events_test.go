@@ -53,12 +53,18 @@ type stateStream struct {
 }
 
 // openStateStream connects as the session in cookie and waits for `ready`.
-func openStateStream(t *testing.T, srv *httptest.Server, artifactID string, cookie *http.Cookie) *stateStream {
+func openStateStream(t *testing.T, srv *httptest.Server, artifactID string, cookie *http.Cookie, also ...string) *stateStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/artifacts/"+artifactID+"/state/events", nil)
 	require.NoError(t, err)
 	req.AddCookie(cookie)
+	if len(also) > 0 {
+		req.Header.Set("X-Jigsmith-Canvas", "true")
+		query := req.URL.Query()
+		query["also"] = also
+		req.URL.RawQuery = query.Encode()
+	}
 	resp, err := srv.Client().Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -79,6 +85,75 @@ func openStateStream(t *testing.T, srv *httptest.Server, artifactID string, cook
 	t.Cleanup(s.close)
 	require.Equal(t, "ready", s.next(t), "the stream announces itself before anything else")
 	return s
+}
+
+func TestCanvasStateEventsPreserveViewerScopeAndSlot(t *testing.T) {
+	old := stateEventsRecheck
+	stateEventsRecheck = 20 * time.Millisecond
+	t.Cleanup(func() { stateEventsRecheck = old })
+	in := newGrantedInstance(t)
+	srv := httptest.NewServer(in.ro)
+	t.Cleanup(srv.Close)
+	// The second viewer owns slot zero and has a grant on slot two.
+	// A deleted middle artifact must not shift the surviving indices.
+	stream := openStateStream(t, srv, in.artifactTwo, in.cookieTwo, "missing", in.granted)
+	require.Equal(t, 0, in.ro.setupFeed.Subscribers(in.granted))
+	in.ro.setupFeed.Publish(in.artifactTwo, in.ownerTwo)
+	require.Equal(t, "setup:0", stream.next(t))
+	in.ro.stateFeed.Publish(in.granted, in.ownerOne)
+	stream.quiet(t, "own-data mode never reveals the owner's writes")
+	in.ro.stateFeed.Publish(in.granted, in.ownerTwo)
+	require.Equal(t, "state:2", stream.next(t))
+	require.NoError(t, in.ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, in.granted,
+		map[string]any{"share_state_mode": store.ShareStateShared}))
+	require.Equal(t, "state:2", stream.next(t))
+	in.ro.stateFeed.Publish(in.granted, in.ownerOne)
+	require.Equal(t, "state:2", stream.next(t))
+	require.NoError(t, in.ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, in.granted, in.ownerTwo))
+	require.Equal(t, "gone:2", stream.next(t))
+	require.Zero(t, in.ro.stateFeed.Subscribers(in.granted))
+	in.ro.stateFeed.Publish(in.artifactTwo, in.ownerTwo)
+	require.Equal(t, "state:0", stream.next(t))
+	stream.close()
+	require.Eventually(t, func() bool {
+		return in.ro.setupFeed.Subscribers(in.artifactTwo) == 0 && in.ro.stateFeed.Subscribers(in.artifactTwo) == 0
+	}, time.Second, 10*time.Millisecond)
+}
+
+func TestCanvasStateEventsBoundConnectionsPerLogin(t *testing.T) {
+	in := newGrantedInstance(t)
+	srv := httptest.NewServer(in.ro)
+	t.Cleanup(srv.Close)
+	path := "/api/artifacts/" + in.granted + "/state/events"
+	check := func(query string, status int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path+query, nil)
+		req.Header.Set("X-Jigsmith-Canvas", "true")
+		req.AddCookie(in.cookieTwo)
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, req)
+		require.Equal(t, status, w.Code)
+	}
+	check("?also=1&also=2&also=3&also=4", http.StatusBadRequest)
+	check("?also="+in.granted, http.StatusBadRequest)
+	var streams []*stateStream
+	for range 4 {
+		streams = append(streams, openStateStream(t, srv, in.granted, in.cookieTwo, in.artifactTwo))
+	}
+	check("", http.StatusNoContent)
+	require.Equal(t, 4, in.ro.stateFeed.Subscribers(in.granted))
+	// Neither another login nor an ordinary viewer shares this budget.
+	openStateStream(t, srv, in.granted, in.cookieOne, "missing").close()
+	openStateStream(t, srv, in.granted, in.cookieTwo).close()
+	for _, s := range streams {
+		s.close()
+	}
+	require.Eventually(t, func() bool {
+		in.ro.canvasStreams.mu.Lock()
+		defer in.ro.canvasStreams.mu.Unlock()
+		return len(in.ro.canvasStreams.active) == 0
+	}, time.Second, 10*time.Millisecond)
+	openStateStream(t, srv, in.granted, in.cookieTwo, in.artifactTwo)
 }
 
 func (s *stateStream) close() { s.cancel() }

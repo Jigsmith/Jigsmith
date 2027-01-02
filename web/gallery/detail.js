@@ -661,11 +661,22 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') resyncState();
 });
 
-const openStateStream = apiStateStream();
-const stateFeed = stateSyncEnabled() && openStateStream
-  ? watchStateChanges({ url: window.JigsmithState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges,
-      onSetup: () => document.dispatchEvent(new CustomEvent('jigsmith:setup-changed')) })
-  : null;
+function followState() {
+  const request = apiStateStream();
+  if (!stateSyncEnabled() || !request) return null;
+  const handlers = {
+    onChange: batchStateChanges,
+    onSetup: () => document.dispatchEvent(new CustomEvent('jigsmith:setup-changed')),
+  };
+  // The trusted host can share a connection. Each viewer still reads
+  // its own data with its own channel, policy and guest handshake.
+  if (window.frameElement && document.body.hasAttribute('data-canvas-window')) {
+    window.frameElement.dispatchEvent(new CustomEvent('jigsmith:canvas-follow', { detail: handlers }));
+    if (handlers.feed) return handlers.feed;
+  }
+  return watchStateChanges({ url: window.JigsmithState.url(ID) + '/events', request, ...handlers });
+}
+const stateFeed = followState();
 
 function startStateResync() {
   if (!stateSyncEnabled() || !SHARED_STATE || stateResyncTimer) return;

@@ -1,4 +1,5 @@
 import './gallery-picture-cache.js';
+import { watchStateChanges } from './state-feed.js';
 
 const session = document.documentElement.dataset.pictureSession;
 function retire() {
@@ -11,6 +12,36 @@ function retire() {
 // guest, state transport, access checks and consent prompts.
 export function artifactURL(item) {
   return '/artifacts/' + encodeURIComponent(item.id);
+}
+
+// One stream serves the whole canvas. Rebuild its bounded list when
+// windows join or leave. The server's ready event catches up with edits
+// during the handoff. Coalesce viewers restored in the same burst.
+const followers = new Map();
+let stream, connectTimer;
+function membershipChanged() {
+  stream?.stop();
+  stream = null;
+  clearTimeout(connectTimer);
+  if (followers.size) connectTimer = setTimeout(connectWindows, 40);
+}
+
+function connectWindows() {
+  const slots = [...followers.values()];
+  const url = new URL('/api' + artifactURL(slots[0].item) + '/state/events', location.origin);
+  for (const slot of slots.slice(1)) url.searchParams.append('also', slot.item.id);
+  function notify(index, handler) {
+    for (const [i, slot] of slots.entries()) {
+      if (index !== undefined && i !== index) continue;
+      if (slot.frame.contentDocument === slot.doc) slot.handlers[handler]();
+    }
+  }
+  stream = watchStateChanges({
+    url: url.pathname + url.search,
+    request: (path, { signal }) => window.apiStateStream(path, { signal, headers: { 'X-Jigsmith-Canvas': 'true' } }),
+    onChange: index => notify(index, 'onChange'),
+    onSetup: index => notify(index, 'onSetup'),
+  });
 }
 
 export async function getGlance(item, signal, image = true) {
@@ -45,6 +76,7 @@ export function mountViewer(item, container, ready) {
   function checkViewer() {
     if (!frame.isConnected) return;
     const doc = frame.contentDocument;
+    if (followers.has(frame) && followers.get(frame).doc !== doc) unfollow();
     if (!doc?.body?.hasAttribute('data-canvas-window')) return report(false);
     if (doc.documentElement.dataset.pictureSession !== session) {
       retire();
@@ -57,6 +89,16 @@ export function mountViewer(item, container, ready) {
   // subresources finish. Load still covers first-use reviews and failures.
   frame.addEventListener('jigsmith:canvas-ready', checkViewer);
   frame.addEventListener('load', checkViewer);
+  frame.addEventListener('jigsmith:canvas-follow', event => {
+    const doc = frame.contentDocument;
+    if (!doc?.body?.hasAttribute('data-canvas-window') || doc.documentElement.dataset.pictureSession !== session) return;
+    event.detail.feed = { connected: () => stream?.connected() };
+    followers.set(frame, { frame, doc, item, handlers: event.detail });
+    membershipChanged();
+  });
+  function unfollow() {
+    if (followers.delete(frame)) membershipChanged();
+  }
   // A visible tab can still contain a covered, tiny or offscreen window.
   // Hit-test only when a review is about to be shown, and retry only
   // after the surface settles. A running guest never needs polling.
@@ -78,7 +120,10 @@ export function mountViewer(item, container, ready) {
       waiting = false;
       frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-settled'));
     },
-    dispose: () => clearTimeout(timeout),
+    dispose() {
+      clearTimeout(timeout);
+      unfollow();
+    },
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
     takeChanges(preview) {
       const body = frame.contentDocument?.body;

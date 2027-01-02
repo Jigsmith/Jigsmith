@@ -4,12 +4,42 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 	"github.com/momja/Jigsmith/internal/tile"
 )
+
+// Each visible canvas holds one stream, regardless of its window count.
+// An HTTP/1.1 browser commonly has six connections to the app. Reserve at
+// least two for short requests even if several canvases share one login.
+// Static-token instances share one budget. Never retain an inactive key.
+type canvasStreams struct {
+	mu     sync.Mutex
+	active map[string]int
+}
+
+func (s *canvasStreams) acquire(login string) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[login] >= 4 {
+		return nil
+	}
+	if s.active == nil {
+		s.active = make(map[string]int)
+	}
+	s.active[login]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.active[login]--
+		if s.active[login] == 0 {
+			delete(s.active, login)
+		}
+	}
+}
 
 type canvasItem struct {
 	ID       string `json:"id"`

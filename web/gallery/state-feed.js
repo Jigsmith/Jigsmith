@@ -51,6 +51,8 @@ export function parseEvents(buffer) {
 //   onChange  called on `ready` (catch-up) and on every `state` event
 //   onSetup   called on an owner-only setup update or on reconnect
 //   onGone    called once when the viewer may no longer read this state
+//   Canvas streams can include several windows. A numbered event calls
+//   back with its index. A catch-up always applies to the whole stream.
 //
 // It returns { connected(), stop() }. connected() is true between `ready` and
 // the stream dropping, so the page can keep its slower fallback poll for the
@@ -85,6 +87,7 @@ export function watchStateChanges({ url, request, onChange, onSetup = () => {}, 
 
   function stop(gone) {
     stopped = true;
+    doc.removeEventListener?.('visibilitychange', visibilityChanged);
     disconnect();
     if (gone) onGone();
   }
@@ -110,10 +113,19 @@ export function watchStateChanges({ url, request, onChange, onSetup = () => {}, 
     try {
       armIdleDeadline();
       const resp = await request(url, { signal: mine.signal });
+      if (controller !== mine) return;
       if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
         // Not this viewer's to read, or the session ended. Retrying would
         // only repeat the refusal; a reload re-establishes everything.
         stop(resp.status === 404);
+        return;
+      }
+      if (resp.status === 204) {
+        // This login is using its HTTP/1.1 stream budget. Keep catching
+        // up with short requests until another canvas releases a slot.
+        onChange();
+        onSetup();
+        backoff = 5000;
         return;
       }
       if (!resp.ok || !resp.body) throw new Error('state stream unavailable');
@@ -122,24 +134,29 @@ export function watchStateChanges({ url, request, onChange, onSetup = () => {}, 
       let buffer = '';
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || controller !== mine) break;
         armIdleDeadline();
         buffer += decoder.decode(value, { stream: true });
         const parsed = parseEvents(buffer);
         buffer = parsed.rest;
-        for (const name of parsed.names) {
+        for (const event of parsed.names) {
+          const [name, index] = event.split(':');
+          const slot = index === undefined ? undefined : Number(index);
           if (name === 'ready') {
             live = true;
             backoff = INITIAL_BACKOFF_MS;
             onChange();
             onSetup();
           } else if (name === 'setup') {
-            onSetup();
+            onSetup(slot);
           } else if (name === 'state') {
-            onChange();
+            onChange(slot);
           } else if (name === 'gone') {
-            stop(true);
-            return;
+            if (slot === undefined) {
+              stop(true);
+              return;
+            }
+            onGone(slot);
           }
         }
       }
@@ -147,15 +164,15 @@ export function watchStateChanges({ url, request, onChange, onSetup = () => {}, 
       // A network drop, a proxy timeout or our own abort. Fall through.
     } finally {
       if (idleTimer !== null) timers.clearTimeout(idleTimer);
-    }
-    if (controller === mine) {
-      controller = null;
-      live = false;
-      scheduleRetry();
+      if (controller === mine) {
+        controller = null;
+        live = false;
+        scheduleRetry();
+      }
     }
   }
 
-  doc.addEventListener('visibilitychange', function () {
+  function visibilityChanged() {
     if (stopped) return;
     if (visible()) {
       backoff = INITIAL_BACKOFF_MS;
@@ -163,8 +180,9 @@ export function watchStateChanges({ url, request, onChange, onSetup = () => {}, 
     } else {
       disconnect();
     }
-  });
+  }
 
+  doc.addEventListener('visibilitychange', visibilityChanged);
   connect();
   return {
     connected: function () { return live; },

@@ -32,6 +32,10 @@ function fakeDocument() {
   return {
     visibilityState: "visible",
     addEventListener(type, fn) { if (type === "visibilitychange") listeners.push(fn); },
+    removeEventListener(type, fn) {
+      if (type === 'visibilitychange' && listeners.includes(fn)) listeners.splice(listeners.indexOf(fn), 1);
+    },
+    get listenerCount() { return listeners.length; },
     setVisibility(state) { this.visibilityState = state; listeners.forEach((fn) => fn()); },
   };
 }
@@ -201,5 +205,43 @@ test("a setup signal checks access without triggering a data resync", async () =
   await tick();
   assert.equal(h.changes(), 2);
   assert.equal(h.setup(), 2);
+  h.feed.stop();
+});
+
+test("grouped events only notify their own window and losing one does not close the others", async () => {
+  const doc = fakeDocument();
+  const server = serverStream();
+  const notices = [];
+  const feed = watchStateChanges({
+    url: URL + "?also=b", request: async () => server.response, doc, timers: manualTimers(),
+    onSetup: slot => notices.push(["setup", slot]),
+    onChange: slot => notices.push(["state", slot]),
+    onGone: slot => notices.push(["gone", slot]),
+  });
+  server.send("event: ready\n\nevent: setup:0\n\nevent: sta");
+  server.send("te:1\n\nevent: gone:0\n\nevent: state:1\n\n");
+  await tick();
+  assert.deepEqual(notices, [
+    ["state", undefined], ["setup", undefined], ["setup", 0], ["state", 1], ["gone", 0], ["state", 1],
+  ]);
+  assert.equal(feed.connected(), true);
+  assert.equal(doc.listenerCount, 1);
+  feed.stop();
+  assert.equal(doc.listenerCount, 0, "rebuilding a group releases the old visibility listener");
+});
+
+test("a full canvas connection budget catches up with short requests until a stream is free", async () => {
+  const stream = serverStream();
+  const h = harness([{ status: 204 }, stream.response]);
+  await tick();
+  assert.equal(h.changes(), 1);
+  assert.equal(h.setup(), 1);
+  assert.equal(h.feed.connected(), false);
+  assert.deepEqual(h.timers.delays(), [5000]);
+  h.timers.fire();
+  stream.send("event: ready\n\n");
+  await tick();
+  assert.equal(h.feed.connected(), true);
+  assert.equal(h.changes(), 2);
   h.feed.stop();
 });

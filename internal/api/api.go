@@ -198,6 +198,8 @@ type Router struct {
 	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
+	// Leave HTTP/1.1 capacity for writes even with several visible canvases.
+	canvasStreams canvasStreams
 	// Only an owner's event stream receives notice of a new MCP revision.
 	setupFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every

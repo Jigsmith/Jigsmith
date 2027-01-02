@@ -560,12 +560,48 @@ test('an edit before a visit refreshes the old glance exactly once', async ({ pa
   }
 });
 
-test('an edit from another tab reaches both the live storage listener and its returning glance', async ({ page, context, artifacts, api }) => {
-  await installFlightControls(page);
-  const body = counter.replace('</script>', `
+const liveCounter = counter.replace('</script>', `
     addEventListener('storage', () => { current.textContent = localStorage.getItem('counter'); });
   </script>`);
-  const { id } = await artifacts.create(body, 'Shared');
+
+test('two visible canvases leave HTTP connections for saves and login checks', async ({ page, context, artifacts }) => {
+  const names = ['North', 'West', 'East'];
+  for (const name of names) await artifacts.create(liveCounter, name);
+  await page.setViewportSize({ width: 1460, height: 880 });
+  await page.goto('/canvas');
+  for (const name of names) {
+    const item = piece(page, name);
+    await item.locator('.keep').click();
+    await expect(item.locator(open)).toBeVisible();
+  }
+  await page.waitForFunction(() => {
+    const key = 'jigsmith.canvas.v1.' + (document.documentElement.dataset.pictureSession || 'local');
+    return JSON.parse(localStorage.getItem(key) || '{}').items?.filter((item: { live?: boolean }) => item.live).length === 3;
+  });
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/canvas', { waitUntil: 'domcontentloaded' });
+  await expect(other.locator(open)).toHaveCount(3);
+  for (const tab of [page, other]) expect(await tab.evaluate(() => document.visibilityState)).toBe('visible');
+  // A dedicated stream per window would occupy all six HTTP/1.1 connections.
+  // Both edits must cross between the canvases without hiding either one.
+  for (const [from, to, name] of [[page, other, 'East'], [other, page, 'North']] as const) {
+    const saved = from.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/state'), { timeout: 5500 });
+    await tool(piece(from, name)).getByRole('button', { name: 'Increment' }).click();
+    const check = to.evaluate(() => fetch('/gallery/session', { method: 'HEAD', signal: AbortSignal.timeout(5000) })
+      .then(r => r.status).catch(() => 0));
+    const [response, status] = await Promise.all([saved, check]);
+    expect(response.ok()).toBeTruthy();
+    expect(status).toBe(204);
+    await expect(tool(piece(to, name)).getByLabel('Current counter')).toHaveText('1');
+  }
+  await expect(tool(piece(other, 'West')).getByLabel('Current counter')).toHaveText('0');
+  await other.close();
+});
+
+test('an edit from another tab reaches both the live storage listener and its returning glance', async ({ page, context, artifacts, api }) => {
+  await installFlightControls(page);
+  const { id } = await artifacts.create(liveCounter, 'Shared');
   const path = '/api/artifacts/' + id;
   expect((await api.put(path + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
   await page.goto('/canvas');

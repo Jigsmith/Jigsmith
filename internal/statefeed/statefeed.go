@@ -73,6 +73,7 @@ type Subscription struct {
 	C <-chan struct{}
 
 	c          chan struct{}
+	wake       chan<- struct{}
 	broker     *Broker
 	artifactID string
 	principal  atomic.Int64
@@ -81,8 +82,15 @@ type Subscription struct {
 
 // Subscribe starts listening for changes to principal's rows on artifactID.
 func (b *Broker) Subscribe(artifactID string, principal int64) *Subscription {
+	return b.SubscribeWithWake(artifactID, principal, nil)
+}
+
+// SubscribeWithWake also signals a shared, buffered channel when a notice
+// arrives. One stream can drain several subscriptions without a goroutine
+// per artifact. Each subscription still coalesces its own pending notice.
+func (b *Broker) SubscribeWithWake(artifactID string, principal int64, wake chan<- struct{}) *Subscription {
 	c := make(chan struct{}, 1)
-	s := &Subscription{C: c, c: c, broker: b, artifactID: artifactID}
+	s := &Subscription{C: c, c: c, wake: wake, broker: b, artifactID: artifactID}
 	s.principal.Store(principal)
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -129,6 +137,10 @@ func (b *Broker) Publish(artifactID string, principal int64) {
 		}
 		select {
 		case s.c <- struct{}{}:
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
 		default:
 		}
 	}
