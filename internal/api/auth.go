@@ -388,14 +388,20 @@ func (ro *Router) startSession(w http.ResponseWriter, r *http.Request, user *sto
 	if err != nil {
 		return err
 	}
+	browser, system := describeBrowser(r.UserAgent())
 	sess := &store.Session{
 		ID:        sid,
 		UserID:    user.ID,
 		ExpiresAt: time.Now().Add(ro.sessionTTL()),
+		Browser:   browser,
+		System:    system,
 	}
 	if err := ro.cfg.Store.CreateSession(r.Context(), sess); err != nil {
 		return err
 	}
+	// The new cookie replaces the old one. Without this, signing in again would
+	// leave a session no browser holds in the account's list.
+	ro.endPresentedSessions(r)
 	ro.setCookie(w, sessionCookieName, sid, ro.sessionTTL())
 	ro.recheckGalleryLogin(w)
 	slog.Info("login", slog.Int64("user_id", user.ID), slog.String("method", method))
@@ -421,16 +427,27 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 		ro.renderClerkLogin(w, r, "logout")
 		return
 	}
-	// A browser from before the rename may hold a second, different session.
-	for _, name := range exhibitcompat.CookieNames(sessionCookieName) {
-		if c, err := r.Cookie(name); err == nil && c.Value != "" {
-			if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
-				slog.Warn("revoke session", slog.String("err", err.Error()))
-			}
-		}
-	}
+	ro.endPresentedSessions(r)
 	ro.clearBrowserSession(w)
 	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// endPresentedSessions revokes the sessions whose cookies r carries. A browser
+// from before the rename may hold a second, different one.
+func (ro *Router) endPresentedSessions(r *http.Request) {
+	for _, name := range exhibitcompat.CookieNames(sessionCookieName) {
+		c, err := r.Cookie(name)
+		if err != nil || c.Value == "" {
+			continue
+		}
+		sess, _ := ro.cfg.Store.GetSession(r.Context(), c.Value)
+		if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+			slog.Warn("revoke session", slog.String("err", err.Error()))
+		}
+		if sess != nil {
+			ro.announceSignOut(sess.UserID)
+		}
+	}
 }
 
 // Both logout and account deletion end the browser session. A departing
@@ -536,17 +553,11 @@ func (ro *Router) sessionUser(r *http.Request) (int64, bool) {
 	if ro.cfg.Clerk != nil {
 		return ro.clerkSessionUser(r)
 	}
-	if !ro.loginEnabled() {
+	sess, err := ro.browserSession(r)
+	if err != nil {
 		return 0, false
 	}
-	c, err := r.Cookie(sessionCookieName)
-	if err != nil || c.Value == "" {
-		return 0, false
-	}
-	sess, err := ro.cfg.Store.GetSession(r.Context(), c.Value)
-	if err != nil || sess == nil {
-		return 0, false
-	}
+	ro.noteBrowserActive(r, sess)
 	return sess.UserID, true
 }
 

@@ -160,7 +160,7 @@ func TestAgentEventsAcceptsOnlyASessionTicket(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, get("/api/agent/sessions/nope/events?token=secret"))
 	assert.Equal(t, http.StatusUnauthorized, get("/api/agent/sessions/nope/events?ticket=made-up"))
 
-	tkt, err := r.sseTickets.Issue("nope", 1)
+	tkt, err := r.sseTickets.Issue("nope", 1, false)
 	require.NoError(t, err)
 	// A ticket for a different session is no better than an invented one.
 	assert.Equal(t, http.StatusUnauthorized, get("/api/agent/sessions/other/events?ticket="+tkt))
@@ -205,7 +205,7 @@ func TestDebugRequestLogNeverContainsTheServiceToken(t *testing.T) {
 	require.True(t, logging.DebugEnabled())
 
 	r := newTestRouter(t)
-	tkt, err := r.sseTickets.Issue("sess-1", 1)
+	tkt, err := r.sseTickets.Issue("sess-1", 1, false)
 	require.NoError(t, err)
 
 	// Every request the chat page makes, in order: session create, ticket

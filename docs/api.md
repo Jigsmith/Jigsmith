@@ -797,7 +797,8 @@ never changes the artifact — rolling it back is a separate
 Every `sse_ticket` is session-bound, single-use, and valid for 30 seconds
 (av-rgp1; full contract: `architecture.md` §3.7, `security.md` §6). A client
 must mint a fresh one for each connect — including a reconnect — rather than
-caching or reusing one.
+caching or reusing one. A ticket minted with a browser session's cookie opens
+the stream only alongside that cookie.
 
 Each session spawns a [Pi](https://github.com/badlogic/pi-mono) sidecar
 (`pi --mode rpc`) whose only tools call back into this API, so agent output
@@ -944,6 +945,20 @@ The route takes **no id**. It acts on the account the request's own session reso
 For self-hosted OIDC, deletion leaves the identity provider untouched. The same person signing in again gets a **new, empty** account.
 
 For hosted Clerk accounts, deletion also removes the Clerk user through the backend SDK. Sessions are revoked first, and the local transaction records the identity deletion before the provider call. A provider failure after local erasure returns `202` with a JSON `message` explaining that sign-in account deletion is pending; the server retries at startup and every minute. Deleted identities are permanently blocked from recreating a Jigsmith account. Deleting a Clerk user does not delete upstream Google, Apple, or other provider accounts. Clerk's own self-deletion control remains disabled so it cannot bypass Jigsmith cleanup and the last-administrator guard.
+
+### Signed-in browsers
+
+```
+DELETE /api/browser-sessions/:handle    Sign out one other browser → 204
+DELETE /api/browser-sessions            Sign out every browser but this one → 204
+```
+
+Both need the browser's own session cookie and an `Origin` equal to the app
+origin. Anything else, including a request that also carries a bearer token, is
+`403` (or `401` with no credential). The `handle` comes from the Settings page
+and is not the session credential. An unknown handle, or another account's, is
+`204`. The caller's own is `409`: use `POST /auth/logout`. With Clerk, or with no
+login, there are no such sessions and both answer `403`.
 
 ## Render surface
 

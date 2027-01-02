@@ -11,6 +11,22 @@
     "message": "Choice saved.",
     "description": "Screen reader confirmation of a change to a single permission."
   },
+  "browserSessions.endFailed": {
+    "message": "Couldn’t sign out. Check the list and try again.",
+    "description": "Status on Settings after signing out another browser failed."
+  },
+  "browserSessions.ended": {
+    "message": "Browser signed out.",
+    "description": "Status on Settings after signing out one other browser."
+  },
+  "browserSessions.othersEnded": {
+    "message": "All other browsers signed out.",
+    "description": "Status on Settings after signing out every other browser."
+  },
+  "browserSessions.refreshFailed": {
+    "message": "Couldn’t update the list. Reload the page to see it.",
+    "description": "Status on Settings when the list of signed-in browsers could not be loaded again."
+  },
   "payload.unreadable": {
     "message": "This AI request could not be read.",
     "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."

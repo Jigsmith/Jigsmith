@@ -205,3 +205,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
  * land on. The app bar is sticky, so without the margin the anchor puts the
  * heading under it. */
 #agent{scroll-margin-top:calc(var(--header-height) + var(--space-5))}
+
+/* Signed-in browsers (Exh-n0cb) */
+.browser-sessions{list-style:none;margin-top:var(--space-5)}
+.browser-sessions li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-5);padding:var(--space-5) 0}
+.browser-sessions li+li{border-top:1px solid var(--color-hairline)}
+.browser-sessions .btn{flex:none}
+.browser-sessions strong{font-size:0.875rem}
+.browser-sessions p{margin-top:2px;line-height:1.5}
+#browser-sessions-list:focus{outline:none}

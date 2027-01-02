@@ -1,0 +1,34 @@
+{{/* Signed-in browsers (Exh-n0cb). Data: browserSessionsView. The dialog and the
+     status stay outside the list htmx swaps. */}}
+{{define "browserSessionsPanel"}}<section class="card" id="browser-sessions" aria-labelledby="browser-sessions-heading"{{if not .Hosted}} data-controller="browser-sessions"{{end}}>
+  <h3 class="settings-h3" id="browser-sessions-heading"><i class="ph ph-browser" aria-hidden="true"></i> {{msg "templates.browserSessions.heading"}}</h3>
+  {{if .Hosted}}<p class="settings-copy">{{msg "templates.browserSessions.hosted"}}</p>
+  {{else}}<p class="settings-copy">{{msg "templates.browserSessions.copy"}}</p>
+  <div id="browser-sessions-list" tabindex="-1" aria-labelledby="browser-sessions-heading" role="group"
+       data-browser-sessions-target="list"
+       data-action="htmx:before:swap->browser-sessions#checkRefresh htmx:after:swap->browser-sessions#refreshed htmx:error->browser-sessions#refreshFailed"
+       hx-get="/partials/browser-sessions" hx-trigger="jigsmith:browser-sessions-changed from:body" hx-swap="innerHTML">{{template "browserSessionsList" .}}</div>
+  <p class="settings-status is-empty" data-browser-sessions-target="status" role="status"></p>
+  <dialog class="modal-dialog" id="browser-sessions-dialog" data-browser-sessions-target="dialog" data-controller="modal" aria-labelledby="browser-sessions-dialog-title" aria-describedby="browser-sessions-dialog-copy">
+    <h2 id="browser-sessions-dialog-title">{{msg "templates.browserSessions.confirmTitle"}}</h2>
+    <p id="browser-sessions-dialog-copy">{{msg "templates.browserSessions.confirmCopy"}}</p>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <button type="button" class="btn" data-action="browser-sessions#endOthers">{{msg "templates.browserSessions.confirm"}}</button>
+    </div>
+  </dialog>{{end}}
+</section>{{end}}
+
+{{define "browserSessionsList"}}<ul class="browser-sessions">
+  {{range .Sessions}}<li>
+    <div>
+      <strong>{{.Name}}</strong>{{if .Current}} <span class="badge badge-admin text-sm">{{msg "templates.browserSessions.current"}}</span>{{end}}
+      <p class="muted text-sm">{{if .Current}}{{msg "templates.browserSessions.activeNow" "signedIn" .SignedIn}}{{else if .LastActive}}{{msg "templates.browserSessions.lastActive" "signedIn" .SignedIn "lastActive" .LastActive}}{{else}}{{msg "templates.browserSessions.signedIn" "signedIn" .SignedIn}}{{end}}</p>
+    </div>
+    {{if not .Current}}<button type="button" class="btn btn-sec" data-action="browser-sessions#end" data-browser-sessions-handle-param="{{.Handle}}"
+      aria-label="{{msg "templates.browserSessions.signOutAria" "browser" .Name "signedIn" .SignedIn}}">{{msg "templates.browserSessions.signOut"}}</button>{{end}}
+  </li>{{end}}
+</ul>
+{{if .HasOthers}}<div class="settings-foot"><button type="button" class="btn btn-sec" data-action="browser-sessions#confirm">{{msg "templates.browserSessions.signOutOthers"}}</button></div>
+{{else}}<p class="muted text-sm settings-note">{{msg "templates.browserSessions.onlyThis"}}</p>{{end}}{{end}}

@@ -256,6 +256,34 @@ to complete. Its post-login destination arrives in a form field rather than a
 query parameter, so it goes through the same `safeNext` and can still only be a
 path on this origin.
 
+**A person can end their other sessions** (Exh-n0cb,
+`internal/api/browsersessions.go`). Settings lists the account's unexpired
+sessions, so a lost laptop can be signed out before its 30 days are up:
+
+- **The session id stays in the cookie.** Each row has a separate random
+  `handle`, which names it to its owner and grants nothing. The list query does
+  not read ids at all.
+- **Little is kept.** A browser and system name from a fixed list ("Safari",
+  "iPhone"), the sign-in time and a last-active time written at most every five
+  minutes. The raw `User-Agent`, IP address and location are not stored.
+- **Only a signed-in browser may list or revoke**, and only for its own account.
+  Another account's handle answers like one already signed out. Revoking refuses
+  any request with an `Authorization` header, so agent, MCP, mobile and service
+  tokens cannot, and requires `Origin` to be the app origin, because Lax still
+  sends the cookie from a sibling subdomain.
+- **Revoking ends open streams too.** The saved-data and agent event streams
+  check their session when a sign-out is announced and every 15 seconds, which
+  also covers expiry, a disabled account and a password reset. A stream ticket
+  minted for a signed-in page opens nothing without that page's cookie.
+- **It ends browser sessions only.** Mobile devices and agent grants are
+  credentials of their own, revoked in their own sections. An agent conversation
+  already running belongs to the account and carries on.
+
+Clerk keeps hosted sessions, so Jigsmith stores none, lists none and points to
+Clerk's profile, which does both. Signing a browser out there lands once its
+token, good for about a minute, expires. An open saved-data stream ends within
+five minutes, but an open agent stream is not rechecked.
+
 **Guessing, as opposed to forging, is throttled** (av-t21v,
 `internal/api/loginratelimit.go`). bcrypt's cost used to be the whole of that
 answer — a guess costs the attacker the same tens of milliseconds it costs the

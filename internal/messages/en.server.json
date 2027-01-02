@@ -479,6 +479,26 @@
     "message": "choose Approve and connect or Decline in the private card",
     "description": "Error when a response to the agent's connection proposal is neither approve nor decline. 'Approve and connect' and 'Decline' are the button names on that card."
   },
+  "server.api.browsersessions.browserOnSystem": {
+    "message": "{browser} on {system}",
+    "description": "On Settings. Name of a signed-in browser, such as Safari on iPhone. {browser} is the browser’s name and {system} is the kind of device or operating system."
+  },
+  "server.api.browsersessions.current": {
+    "message": "This is the browser you are using. Use Sign out on this device instead.",
+    "description": "Error when a request tries to end its own session from the list of signed-in browsers. Sign out on this device is a button on Settings."
+  },
+  "server.api.browsersessions.signIn": {
+    "message": "Sign in from a browser to manage signed-in browsers.",
+    "description": "Error when a request without its own browser sign-in, such as an agent’s, tries to sign browsers out."
+  },
+  "server.api.browsersessions.unknown": {
+    "message": "Unknown browser",
+    "description": "On Settings. Name of a signed-in browser that could not be recognized."
+  },
+  "server.api.browsersessions.unknownOnSystem": {
+    "message": "Unknown browser on {system}",
+    "description": "On Settings. Name of a signed-in browser when only its device or operating system was recognized. {system} is that, such as iPhone."
+  },
   "server.connectors.proposals.invalidKey": {
     "message": "enter a credential with a valid format",
     "description": "Error on the agent's proposed connection card when the key the person entered is empty, too long or contains control characters."

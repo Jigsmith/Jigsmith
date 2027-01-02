@@ -1095,6 +1095,11 @@ type IdentityStore interface {
 	CreateSession(ctx context.Context, s *Session) error
 	GetSession(ctx context.Context, id string) (*Session, error)
 	DeleteSession(ctx context.Context, id string) error
+	// The signed-in browsers a person manages in Settings (browser_sessions.go).
+	RecordSessionActivity(ctx context.Context, sess *Session, browser, system string) error
+	ListSessions(ctx context.Context, userID int64) ([]Session, error)
+	EndSession(ctx context.Context, userID int64, handle string) error
+	EndOtherSessions(ctx context.Context, userID int64, keep string) error
 	DeleteExpiredSessions(ctx context.Context) (int64, error)
 }
 

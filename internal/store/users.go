@@ -97,4 +97,14 @@ type Session struct {
 	UserID    int64     `json:"user_id"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Handle names the session to its owner and, unlike ID, is not a
+	// credential. CreateSession assigns it.
+	Handle string `json:"handle"`
+	// Browser and System are short names such as "Safari" and "iPhone", each
+	// empty when unrecognized. They never hold the raw User-Agent.
+	Browser string `json:"browser"`
+	System  string `json:"system"`
+	// LastActiveAt is approximate (RecordSessionActivity), and zero for a
+	// session from before it was recorded that has not been used since.
+	LastActiveAt time.Time `json:"last_active_at"`
 }

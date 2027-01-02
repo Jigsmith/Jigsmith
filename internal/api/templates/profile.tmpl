@@ -113,6 +113,8 @@
 </div>
 {{end}}
 
+{{with .Browsers}}{{template "browserSessionsPanel" .}}{{end}}
+
 {{/* Sign out (nw-a1ef). The session was revocable from the first day it
      existed, since /auth/logout deletes the row, and nothing in the UI ever
      pointed at it. Clearing a cookie by hand was the only way out.

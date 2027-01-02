@@ -127,6 +127,62 @@
     "message": "Used by {services}. The artifact can send data to this site and load content from it.",
     "description": "Permission for a site used by one or more services. {services} lists the service names."
   },
+  "templates.browserSessions.activeNow": {
+    "message": "Signed in {signedIn}. Active now.",
+    "description": "On Settings, under the browser the person is using now. {signedIn} is the date and time it signed in."
+  },
+  "templates.browserSessions.confirm": {
+    "message": "Sign them out",
+    "description": "On Settings. Button in the dialog that signs out all other browsers."
+  },
+  "templates.browserSessions.confirmCopy": {
+    "message": "They will need to sign in again. This browser stays signed in.",
+    "description": "On Settings. Body of the dialog that signs out all other browsers."
+  },
+  "templates.browserSessions.confirmTitle": {
+    "message": "Sign out all other browsers?",
+    "description": "On Settings. Title of the dialog that signs out all other browsers."
+  },
+  "templates.browserSessions.copy": {
+    "message": "These browsers can open your gallery. Signing one out takes effect right away. The Jigsmith app and connected agents have their own access, which you revoke in their own sections.",
+    "description": "On Settings. Introduction of the Signed-in browsers section. The app and agents have sections of their own on the same page."
+  },
+  "templates.browserSessions.current": {
+    "message": "This browser",
+    "description": "On Settings. Badge beside the browser the person is using now."
+  },
+  "templates.browserSessions.heading": {
+    "message": "Signed-in browsers",
+    "description": "On Settings. Heading of the list of web browsers signed in to the account."
+  },
+  "templates.browserSessions.hosted": {
+    "message": "To see where you are signed in, or to sign a browser out, choose Manage profile above and open Security. The Jigsmith app and connected agents have their own access, which you revoke in their own sections.",
+    "description": "On Settings, on a server where the Clerk sign-in service keeps the list of signed-in browsers. Manage profile is a button on the same page, and Security is a tab in the panel it opens. The app and agents have sections of their own on the same page."
+  },
+  "templates.browserSessions.lastActive": {
+    "message": "Signed in {signedIn}. Last active {lastActive}.",
+    "description": "On Settings, under another signed-in browser. {signedIn} is the date and time it signed in and {lastActive} is when it was last used."
+  },
+  "templates.browserSessions.onlyThis": {
+    "message": "No other browsers are signed in.",
+    "description": "On Settings. Shown when the list holds only the browser the person is using."
+  },
+  "templates.browserSessions.signOut": {
+    "message": "Sign out",
+    "description": "On Settings. Button that signs out one other browser."
+  },
+  "templates.browserSessions.signOutAria": {
+    "message": "Sign out {browser}, signed in {signedIn}",
+    "description": "On Settings. Accessible label of the button that signs out one other browser. {browser} is its name, such as Safari on iPhone; {signedIn} is the date and time it signed in."
+  },
+  "templates.browserSessions.signOutOthers": {
+    "message": "Sign out all other browsers",
+    "description": "On Settings. Button that opens a dialog to sign out every browser except this one."
+  },
+  "templates.browserSessions.signedIn": {
+    "message": "Signed in {signedIn}.",
+    "description": "On Settings, under another signed-in browser whose last use was not recorded. {signedIn} is the date and time it signed in."
+  },
   "templates.notFound.artifactAccount": {
     "message": "This link may belong to a different account.",
     "description": "Hint on any unavailable artifact link, even if the artifact no longer exists."

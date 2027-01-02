@@ -107,7 +107,9 @@ type profilePageData struct {
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
 	Devices     []mobileDeviceView
-	AI          *aiSettingsView
+	// Browsers is the signed-in browsers section, nil without a login.
+	Browsers *browserSessionsView
+	AI       *aiSettingsView
 	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
 	// and on an instance with no agent at all.
 	Agent       *agentSettingsView
@@ -187,6 +189,11 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	browsers, err := ro.browserSessionsView(r)
+	if err != nil {
+		serverError(w, r, "profile browser sessions", err)
+		return
+	}
 	agentGrants, err := ro.agentGrantsPanel(r)
 	if err != nil {
 		serverError(w, r, "profile agent grants", err)
@@ -231,6 +238,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Account:         acct,
 		AgentGrants:     agentGrants,
 		Devices:         newMobileDeviceViews(requestLocale(r), devices),
+		Browsers:        browsers,
 		AI:              aiSettings,
 		Agent:           ro.agentSettings(),
 		Connections:     connectionAllowance,

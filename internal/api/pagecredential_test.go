@@ -107,6 +107,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/profile", path: "/profile"},
 	{route: "/settings", path: "/settings"},
 	{route: "/partials/agent-grants", path: "/partials/agent-grants"},
+	{route: "/partials/browser-sessions", path: "/partials/browser-sessions"},
 	{route: "/api/library/look", path: "/api/library/look"},
 	{route: "/partials/library-look", path: "/partials/library-look"},
 	{route: "/partials/ai-permissions", path: "/partials/ai-permissions"},
@@ -488,7 +489,7 @@ func TestEventStreamAcceptsTheSessionCookie(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code,
 		"the service token is not a stream credential: a URL reaches logs and history")
 
-	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID)
+	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID, false)
 	require.NoError(t, err)
 	req = httptest.NewRequest("GET", "/api/agent/sessions/none/events?ticket="+url.QueryEscape(ticket), nil)
 	w = httptest.NewRecorder()

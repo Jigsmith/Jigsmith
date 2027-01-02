@@ -449,8 +449,9 @@ func (s *SQLiteStore) CreateSession(ctx context.Context, sess *Session) error {
 		return errors.New("create session: no expiry")
 	}
 	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)",
-		sess.ID, sess.UserID, sess.ExpiresAt.UTC().Format(sqlTimeLayout))
+		`INSERT INTO sessions (id, user_id, expires_at, handle, browser, system, last_active_at)
+         VALUES (?, ?, ?, lower(hex(randomblob(16))), ?, ?, datetime('now'))`,
+		sess.ID, sess.UserID, sess.ExpiresAt.UTC().Format(sqlTimeLayout), sess.Browser, sess.System)
 	return err
 }
 
@@ -461,11 +462,11 @@ func (s *SQLiteStore) CreateSession(ctx context.Context, sess *Session) error {
 // caller can forget it.
 func (s *SQLiteStore) GetSession(ctx context.Context, id string) (*Session, error) {
 	var sess Session
-	var created, expires any
+	var created, expires, active any
 	err := s.reads.QueryRowContext(ctx,
-		`SELECT id, user_id, created_at, expires_at FROM sessions
+		`SELECT id, user_id, created_at, expires_at, handle, browser, system, last_active_at FROM sessions
          WHERE id=? AND expires_at > datetime('now')`, id,
-	).Scan(&sess.ID, &sess.UserID, &created, &expires)
+	).Scan(&sess.ID, &sess.UserID, &created, &expires, &sess.Handle, &sess.Browser, &sess.System, &active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -474,6 +475,7 @@ func (s *SQLiteStore) GetSession(ctx context.Context, id string) (*Session, erro
 	}
 	sess.CreatedAt = anyToTime(created)
 	sess.ExpiresAt = anyToTime(expires)
+	sess.LastActiveAt = anyToTime(active)
 	return &sess, nil
 }
 
