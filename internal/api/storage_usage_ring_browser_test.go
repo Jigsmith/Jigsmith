@@ -254,7 +254,6 @@ func TestStorageUsageRingQueuedRequestDoesNotStartOnMobileBrowser(t *testing.T) 
 	release := make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
-	defer unblock()
 	var ringRequests atomic.Int32
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/partials/storage-usage" {
@@ -266,6 +265,7 @@ func TestStorageUsageRingQueuedRequestDoesNotStartOnMobileBrowser(t *testing.T) 
 		r.ServeHTTP(w, req)
 	}))
 	defer app.Close()
+	defer unblock()
 	r.cfg.AppOrigin = app.URL
 
 	browser, err := chromium.New(chromiumtest.Start(t))

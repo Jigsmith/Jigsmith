@@ -14,15 +14,16 @@
     <div id="{{.Grid.ID}}-rail-filters" class="gallery-rail-filters" hx-target:inherited="#{{.Grid.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.Grid.ID}}:replace" hx-include:inherited="#{{.Grid.ID}}-search [name=q]">{{template "galleryFilterOptions" .Grid}}</div>
   </div>
   {{/* The ring is desktop-only. CSS hides this slot on phones, so HTMX's
-       revealed trigger never observes it there and the ring fragment never
+       intersect trigger never observes it there and the ring fragment never
        ships to the frontend. On desktop it loads on arrival, after a space
-       swap, and when a resized phone becomes wide enough to show the rail. */}}
+       swap, and whenever a narrowed or widened viewport reveals it again. */}}
   <div id="gallery-rail-usage" class="gallery-rail-usage" data-gallery-usage hx-get="/partials/storage-usage" hx-trigger="intersect, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body" hx-swap="innerHTML"></div>
 </aside>{{end}}
 
 {{/* Data: storageUsageView. The ring shows the owner's stored bytes against
      their resolved storage ceiling. It is only rendered by the desktop partial;
-     an unlimited instance answers 204 and leaves the rail empty. */}}
+     an unlimited instance answers an empty 200 fragment and leaves the rail
+     empty. */}}
 {{define "storageUsage"}}{{if .}}{{$label := msg "templates.galleryUsage.label" "used" .Used "limit" .Limit "percent" (number .Percent)}}{{if .Href}}<a class="gallery-usage-ring" href="{{.Href}}" data-usage-level="{{.Level}}" aria-label="{{$label}}" title="{{$label}}">{{template "storageUsageRingBody" .}}</a>{{else}}<div class="gallery-usage-ring" role="img" data-usage-level="{{.Level}}" aria-label="{{$label}}" title="{{$label}}">{{template "storageUsageRingBody" .}}</div>{{end}}{{end}}{{end}}
 
 {{define "storageUsageRingBody"}}
