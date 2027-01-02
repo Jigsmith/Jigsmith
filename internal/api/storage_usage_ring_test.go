@@ -55,7 +55,7 @@ func TestStorageUsageRingPartial(t *testing.T) {
 	gallery := getPage(t, r, "/")
 	assert.Contains(t, gallery, `id="gallery-rail-usage"`)
 	assert.Contains(t, gallery, `hx-get="/partials/storage-usage"`)
-	assert.Contains(t, gallery, `hx-trigger="revealed"`)
+	assert.Contains(t, gallery, `hx-trigger="revealed, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body"`)
 	assert.NotContains(t, gallery, `class="gallery-usage-ring"`)
 
 	// At 80% the ring takes the high state; over the limit reads full while
@@ -91,17 +91,31 @@ func TestStorageUsageRingIsOwnerScoped(t *testing.T) {
 	in := newTwoOwnerInstance(t)
 	in.ro.cfg.Entitlements = enforcing(1000)
 	require.NoError(t, in.ro.cfg.Store.SetEntitlement(context.Background(), in.ownerTwo, store.EntitlementPatch{SetStorageLimit: true, StorageLimitBytes: ptr(4096)}))
+	for _, fixture := range []struct {
+		owner int64
+		id    string
+		body  string
+	}{
+		{in.ownerOne, "ring-owner-one-usage", strings.Repeat("a", 250)},
+		{in.ownerTwo, "ring-owner-two-usage", strings.Repeat("b", 700)},
+	} {
+		require.NoError(t, in.ro.putBlob(context.Background(), fixture.id, strings.NewReader(fixture.body)))
+		require.NoError(t, in.ro.cfg.Store.PutArtifact(context.Background(), &store.Artifact{
+			ID: fixture.id, OwnerID: fixture.owner, Title: fixture.id, SourceBlobID: fixture.id, Tier: store.Tier1,
+		}))
+	}
 
 	ownerOne := getPartial(t, in.ro, "/partials/storage-usage", sessionCookieFor(t, in.ro.cfg.Store, in.ownerOne, "ring-owner-one"))
 	require.Equal(t, http.StatusOK, ownerOne.Code, ownerOne.Body.String())
-	assert.Contains(t, ownerOne.Body.String(), "1,000 B", "owner one resolves their own default ceiling")
+	assert.Contains(t, ownerOne.Body.String(), "250 B of 1,000 B used (25%)", "owner one resolves their own usage and default ceiling")
 	assert.Contains(t, ownerOne.Body.String(), `href="/settings#storage"`)
+	assert.NotContains(t, ownerOne.Body.String(), "700 B")
 
 	ownerTwo := getPartial(t, in.ro, "/partials/storage-usage", in.cookieTwo)
 	require.Equal(t, http.StatusOK, ownerTwo.Code, ownerTwo.Body.String())
-	assert.Contains(t, ownerTwo.Body.String(), "4.0 KiB", "owner two resolves their own ceiling")
+	assert.Contains(t, ownerTwo.Body.String(), "700 B of 4.0 KiB used (17%)", "owner two resolves their own usage and ceiling")
 	assert.Contains(t, ownerTwo.Body.String(), `href="/settings#storage"`)
-	assert.NotContains(t, ownerTwo.Body.String(), "1,000 B")
+	assert.NotContains(t, ownerTwo.Body.String(), "250 B")
 }
 
 func TestStorageUsagePercentUsesExactIntegerArithmetic(t *testing.T) {

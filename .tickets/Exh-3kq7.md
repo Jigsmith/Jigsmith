@@ -31,3 +31,7 @@ Round 2 updates: HTMX trigger is revealed (IntersectionObserver), so phones neve
 **2027-01-02T07:30:32Z**
 
 Round 3 updates: exempted the storage usage request from gallery search revision guards so populated searches still load the ring; wrapped rail navigation and filters in one scroll region above a reserved ring footer so short desktop windows keep filters reachable and the ring unclipped; added #storage scroll-margin so Settings navigation does not hide the heading. Browser tests cover populated search queries, mobile-to-desktop widening with a query, desktop space switch, crowded filters, and 1024x300 viewports.
+
+**2027-01-02T07:38:32Z**
+
+Round 4 updates: the usage slot also listens for jigsmith:artifacts-changed gated by the 768px media query, so desktop duplication refreshes the percentage while phones still make zero ring requests. Browser test duplicates through the real action menu/dialog on desktop and phone; owner-scoping test now seeds distinct used bytes and asserts both used/limit labels.

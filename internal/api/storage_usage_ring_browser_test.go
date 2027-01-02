@@ -172,3 +172,69 @@ func TestStorageUsageRingDoesNotCoverCrowdedFiltersBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok, "a short desktop viewport scrolls navigation and filters together above a fully visible ring footer")
 }
+
+func TestStorageUsageRingRefreshesAfterDuplicationBrowser(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.Entitlements = enforcing(1000)
+	body := "<html>" + strings.Repeat("x", 237) + "</html>"
+	original := createArtifact(t, r, map[string]any{
+		"title": "Ring fixture", "body": body, "network_allowlist": []string{},
+	})
+	var ringRequests atomic.Int32
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/partials/storage-usage" {
+			ringRequests.Add(1)
+		}
+		r.ServeHTTP(w, req)
+	}))
+	defer app.Close()
+	r.cfg.AppOrigin = app.URL
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, cancel, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	setViewport := func(width, height int64, mobile bool) {
+		t.Helper()
+		_, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: height, DeviceScaleFactor: 1, Mobile: mobile})
+		require.NoError(t, err)
+	}
+	duplicate := func(id string) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(ctx,
+			chromedp.Evaluate[chromedp.Void](`(() => {
+  document.querySelector('#card-actions-`+id+`-trigger').click();
+  document.querySelector('#card-actions-`+id+` [data-action-menu-event-param="jigsmith:duplicate"]').click();
+})()`),
+			chromedp.Poll[chromedp.Void](`document.querySelector('[data-duplicate-dialog]').open`, chromedp.WithPollingTimeout(5*time.Second)),
+			chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-duplicate-dialog] form').requestSubmit()`),
+			chromedp.Poll[chromedp.Void](`!document.querySelector('[data-duplicate-dialog]').open`, chromedp.WithPollingTimeout(5*time.Second))))
+	}
+
+	// Duplicating adds a full copy of the bytes, so the desktop ring moves from
+	// 25% to 50% through the artifact-change event.
+	setViewport(1280, 800, false)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.gallery-usage-ring`))))
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('.gallery-usage-percent').textContent === '25%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label').includes('250 B of 1,000 B used (25%)')`))
+	require.NoError(t, err)
+	require.True(t, ok)
+	beforeDesktop := ringRequests.Load()
+	duplicate(original)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector('.gallery-usage-percent').textContent === '50%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label').includes('500 B of 1,000 B used (50%)')`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Greater(t, ringRequests.Load(), beforeDesktop, "desktop duplication refreshes the ring")
+
+	// A phone still never requests the ring, even when it duplicates and
+	// dispatches the same artifact-change event.
+	setViewport(390, 844, true)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.card-actions-trigger`))))
+	beforeMobile := ringRequests.Load()
+	duplicate(original)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(250*time.Millisecond)))
+	check, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('.gallery-usage-ring') === null && getComputedStyle(document.querySelector('.gallery-rail-usage')).display === 'none'`))
+	require.NoError(t, err)
+	require.True(t, check)
+	require.Equal(t, beforeMobile, ringRequests.Load(), "a phone duplication must not request or receive the ring")
+}
