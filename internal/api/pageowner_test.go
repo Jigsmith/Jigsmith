@@ -108,6 +108,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/library/look", scopedByHandler: true, coveredBy: "library_look_test.go", why: "Reads the authenticated owner’s library default without accepting an owner ID"},
 	{route: "/partials/library-look", scopedByHandler: true, coveredBy: "library_look_test.go", why: "Reads the authenticated owner’s library default without accepting an owner ID"},
 	{route: "/partials/ai-permissions", scopedByHandler: true, coveredBy: "inference_test.go", why: "Lists only the caller’s own AI permissions (owned approvals and their own consents), with no owner id accepted"},
+	{route: "/partials/storage-usage", scopedByHandler: true, coveredBy: "storage_usage_ring_test.go", why: "Reads the caller’s own storage usage and resolved ceiling, with no owner id accepted"},
 	{route: "/partials/agent-grants", scopedByHandler: true, coveredBy: "agentgrants_test.go", why: "Lists only the caller’s library grants, with no owner id accepted; tested with two owners and a no-login instance"},
 	{route: "/api/agent-grants", why: "API owner-only grant listing, covered by agentgrants_test.go"},
 	{route: "/api/agent/connections", scopedByHandler: true, coveredBy: "access_review_test.go", why: "Only a library grant can discover its owner’s services. Artifact details require ownership, even for shared artifacts."},

@@ -11,4 +11,19 @@
     </ul>
   </nav>{{end}}
   <div id="{{.Grid.ID}}-rail-filters" class="gallery-rail-filters" hx-target:inherited="#{{.Grid.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.Grid.ID}}:replace" hx-include:inherited="#{{.Grid.ID}}-search [name=q]">{{template "galleryFilterOptions" .Grid}}</div>
+  {{/* The ring is desktop-only. Its HTMX trigger tests the same breakpoint as
+       the CSS, so a phone never requests the fragment and the ring never ships.
+       The placeholder is the only markup in the page until a desktop load fills it. */}}
+  <div id="gallery-rail-usage" class="gallery-rail-usage" hx-get="/partials/storage-usage" hx-trigger="load[window.matchMedia('(min-width: 768px)').matches]" hx-swap="innerHTML"></div>
 </aside>{{end}}
+
+{{/* Data: storageUsageView. The ring shows the owner's stored bytes against
+     their resolved storage ceiling. It is only rendered by the desktop partial;
+     an unlimited instance answers 204 and leaves the rail empty. */}}
+{{define "storageUsage"}}{{if .}}{{$label := msg "templates.galleryUsage.label" "used" .Used "limit" .Limit "percent" (number .Percent)}}<a class="gallery-usage-ring" href="/settings#storage" data-usage-level="{{.Level}}" aria-label="{{$label}}" title="{{$label}}">
+  <svg viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+    <circle class="gallery-usage-track" cx="22" cy="22" r="18"></circle>
+    {{if .Percent}}<circle class="gallery-usage-value" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="{{.Percent}} 100"></circle>{{end}}
+  </svg>
+  <span class="gallery-usage-percent">{{msg "templates.galleryUsage.percent" "percent" (number .Percent)}}</span>
+</a>{{end}}{{end}}

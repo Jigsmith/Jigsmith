@@ -1,0 +1,88 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/momja/Jigsmith/internal/messages"
+)
+
+// storageUsageView feeds the desktop gallery rail's storage usage ring.
+//
+// The ring carries only the numbers a person needs at a glance: bytes held,
+// the resolved ceiling, and the whole percentage between them. Settings owns
+// the full storage section the ring links to.
+type storageUsageView struct {
+	Used    string
+	Limit   string
+	Percent int
+	Level   string
+}
+
+// storageUsagePercent returns the whole percentage of limit used, capped at
+// 100 so a lowered ceiling still produces a valid ring. Storage that exceeds
+// the ceiling reads as full; the used and limit sizes in the label keep the
+// overage visible.
+func storageUsagePercent(used, limit int64) int {
+	if used <= 0 {
+		return 0
+	}
+	if limit <= 0 || used >= limit {
+		return 100
+	}
+	percent := int(float64(used) / float64(limit) * 100)
+	if percent > 100 {
+		return 100
+	}
+	return percent
+}
+
+// storageUsageRing resolves the ring view for the request's owner. A nil view
+// means the instance resolves no storage ceiling for this owner: an unlimited
+// instance has no fraction to show, so it renders no ring.
+func (ro *Router) storageUsageRing(r *http.Request) (*storageUsageView, error) {
+	ctx := r.Context()
+	ownerID := ownerIDFromCtx(ctx)
+	allowance, err := ro.resolveAllowance(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if allowance.Storage.Unlimited {
+		return nil, nil
+	}
+	used, err := ro.cfg.Store.StorageUsage(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	loc := requestLocale(r)
+	percent := storageUsagePercent(used, allowance.Storage.Bytes)
+	level := "normal"
+	switch {
+	case percent >= 100:
+		level = "full"
+	case percent >= 80:
+		level = "high"
+	}
+	return &storageUsageView{
+		Used:    messages.Bytes(loc, used),
+		Limit:   messages.Bytes(loc, allowance.Storage.Bytes),
+		Percent: percent,
+		Level:   level,
+	}, nil
+}
+
+// storageUsagePartial serves the ring that the desktop gallery rail swaps in.
+// It is a /partials route under the page group: the owner comes from the
+// request, never a parameter, and the response carries no credential.
+func (ro *Router) storageUsagePartial(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	view, err := ro.storageUsageRing(r)
+	if err != nil {
+		fragmentServerError(w, r, "storage usage ring", err)
+		return
+	}
+	if view == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	ro.writeFragment(w, r, "storageUsage", view)
+}

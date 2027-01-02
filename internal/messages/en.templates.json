@@ -2783,6 +2783,14 @@
     "message": "Gallery spaces",
     "description": "In the gallery. Accessible label of the tabs (Starred, Search, Shared, Activity)."
   },
+  "templates.galleryUsage.label": {
+    "message": "Storage: {used} of {limit} used ({percent}%)",
+    "description": "In the library (gallery). Hover and screen-reader label for the storage usage ring at the bottom right of the desktop side panel; it links to Settings storage. {used} and {limit} are formatted storage sizes such as 1.2 GiB; {percent} is the whole percentage of the storage limit used."
+  },
+  "templates.galleryUsage.percent": {
+    "message": "{percent}%",
+    "description": "In the library (gallery). Number shown inside the storage usage ring at the bottom right of the desktop side panel. {percent} is the whole percentage of the storage limit used."
+  },
   "templates.inference.addAiKey": {
     "message": "Add an AI key",
     "description": "AI permissions and usage. Button on Settings that goes to the AI key field."
