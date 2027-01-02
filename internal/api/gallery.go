@@ -345,12 +345,20 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// stall Safari, and a grant does not include source access. Only a saved
 	// theme override requires a server-side check of the source's opt-in.
 	viewerID := ownerIDFromCtx(r.Context())
+	// Canvas windows use the ordinary viewer, including its approval and
+	// state bridges. The enclosing window supplies navigation. Avoid fetching
+	// and installing a second editor and sharing surface in every window.
+	canvasWindow := r.URL.Query().Get("canvas") == "1"
+	var canvasRevision string
+	if canvasWindow {
+		canvasRevision = ro.canvasRevision(r, a)
+	}
 
 	// The share panel is read only for the owner, and the read is skipped
 	// entirely for anybody else — a recipient may use the artifact, and who
 	// else was given it is not part of what a grant carries.
 	var share *sharePanelView
-	if !creds.ReadOnly {
+	if !creds.ReadOnly && !canvasWindow {
 		view, err := ro.sharePanel(r, a)
 		if err != nil {
 			serverError(w, r, "gallery detail shares", err)
@@ -372,7 +380,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// Modify needs an agent: without one there is no conversation to open, and
 	// the bar keeps the source editor's pencil (Exh-64uv). Ownership is decided
 	// again, with every other owner-only control, inside renderDetailPageEntry.
-	modify := ro.cfg.Agent != nil
+	modify := ro.cfg.Agent != nil && !canvasWindow
 	var previewPeriod string
 	if modify && !creds.ReadOnly && viewerID == a.OwnerID {
 		previewPeriod = ro.cfg.Agent.PreviewPeriod(a.ID)
@@ -419,7 +427,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// nothing, and the alternative is a bookmark that silently does nothing.
 	// Continue stays unavailable there, because there is no process to continue
 	// with.
-	historyOnly := !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
+	historyOnly := !canvasWindow && !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
 	var start *connectionChatStart
 	if modify && !creds.ReadOnly && viewerID == a.OwnerID && r.URL.Query().Get("modify") == "1" && r.URL.Query().Get("build") != "1" && requestedLive == "" && r.URL.Query().Get("conversation") == "" {
 		start, err = ro.connectionChat(r.Context(), a, r.URL.Query().Get("connection"))
@@ -431,7 +439,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// Availability is the only Home Screen fact on a tool page. Do not
 	// hydrate a definition, preview or device selection in the web viewer.
 	hasHome := false
-	if creds.StateWritable && a.VersionSeq > 0 {
+	if !canvasWindow && creds.StateWritable && a.VersionSeq > 0 {
 		v, err := ro.cfg.Store.GetVersion(r.Context(), a.OwnerID, a.ID, a.VersionSeq)
 		if err != nil {
 			serverError(w, r, "read widget availability", err)
@@ -440,6 +448,8 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		hasHome = v != nil && v.Home.BlobID != ""
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		CanvasWindow:  canvasWindow,
+		GlanceVersion: canvasRevision,
 		PreviewPeriod: previewPeriod,
 		Review:        review,
 		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
@@ -1346,6 +1356,9 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 // long after the page was rendered — so its token is minted at click time
 // instead of going stale in the markup (av-c5aq).
 type detailPageData struct {
+	CanvasWindow  bool
+	HasGlance     bool
+	GlanceVersion string
 	Review        *accessReview
 	HoldForReview bool
 	ResumeReview  bool
@@ -1440,6 +1453,8 @@ type detailNetworkPolicy struct {
 
 // detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
+	CanvasWindow  bool
+	GlanceVersion string
 	PreviewPeriod string
 	Review        *accessReview
 	ResumeReview  bool
@@ -1483,6 +1498,9 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.ReviewAccess = entry.Review.HasItems()
 	header.Floating.CanReview = entry.Review != nil
 	return renderPage(creds.locale(), "detail", detailPageData{
+		CanvasWindow:        entry.CanvasWindow,
+		HasGlance:           a.WidgetBlobID != "",
+		GlanceVersion:       entry.GlanceVersion,
 		Review:              entry.Review,
 		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),
 		ResumeReview:        entry.ResumeReview,

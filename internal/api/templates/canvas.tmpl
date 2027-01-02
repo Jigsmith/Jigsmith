@@ -1,0 +1,129 @@
+{{define "canvas"}}<!doctype html>
+<html lang="{{lang}}" data-canvas data-gallery-theme="{{.Theme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.PictureTime}}"{{end}}>
+<head>
+<meta charset="utf-8">
+{{template "galleryPictureHead" false}}
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{msg "templates.gallery.spaceTitle" "space" .Header.Title}}</title>
+<link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
+{{template "pwaHead" .Theme}}
+{{template "fontsHead"}}
+{{template "clerkScripts" .Clerk}}
+<link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/components.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/canvas.css"}}">
+<script src="{{asset "gallery/components.js"}}"></script>
+</head>
+<body>
+<main id="stage" tabindex="-1" aria-label="{{.Header.Title}}">
+  <div id="paper"></div>
+  <canvas id="overview" hidden aria-hidden="true"></canvas>
+  <div id="plane">
+    <div id="vertical" class="alignment" hidden></div>
+    <div id="horizontal" class="alignment" hidden></div>
+    <div id="shade" hidden></div>
+  </div>
+</main>
+<div id="chrome">
+  {{template "appHeader" .Header}}
+  <div id="empty" hidden>
+    {{if .Items}}<p>{{msg "templates.canvas.empty"}}</p>
+    <button class="btn" id="show-all">{{msg "templates.canvas.showAll"}}</button>
+    {{else}}<p>{{msg "templates.canvas.first"}}</p>
+    <a class="btn" href="/new">{{msg "templates.canvas.addArtifact"}}</a>{{end}}
+  </div>
+  <div id="dock" role="group" aria-label="{{msg "templates.canvas.controls"}}">
+    <button type="button" id="pan" aria-pressed="false" aria-label="{{msg "templates.canvas.pan"}}" title="{{msg "templates.canvas.pan"}}"><i class="ph ph-hand" aria-hidden="true"></i></button>
+    <span></span>
+    <button type="button" id="undo" disabled aria-label="{{msg "templates.canvas.undo"}}" title="{{msg "templates.canvas.undo"}}"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i></button>
+    <button type="button" id="redo" disabled aria-label="{{msg "templates.canvas.redo"}}" title="{{msg "templates.canvas.redo"}}"><i class="ph ph-arrow-u-up-right" aria-hidden="true"></i></button>
+    <span></span>
+    <button type="button" id="out" aria-label="{{msg "templates.canvas.out"}}" title="{{msg "templates.canvas.out"}}"><i class="ph ph-minus" aria-hidden="true"></i></button>
+    <button type="button" id="zoom" title="{{msg "templates.canvas.zoom"}}"></button>
+    <button type="button" id="in" aria-label="{{msg "templates.canvas.in"}}" title="{{msg "templates.canvas.in"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
+    <span></span>
+    <button type="button" id="fit" aria-label="{{msg "templates.canvas.fit"}}" title="{{msg "templates.canvas.fit"}}"><i class="ph ph-frame-corners" aria-hidden="true"></i><span>{{msg "templates.canvas.fit"}}</span></button>
+  </div>
+  <canvas id="map" width="320" height="204" hidden aria-hidden="true"></canvas>
+</div>
+<p id="notice" role="status" hidden
+   data-limit="{{msg "templates.canvas.limit"}}"
+   data-saving="{{msg "templates.canvas.saving"}}"
+   data-storage="{{msg "templates.canvas.storage"}}"></p>
+
+<template id="piece">
+  <article class="piece">
+    <div class="face">
+      <div class="card-widget" inert><div class="card-widget-default"><span class="card-widget-monogram"></span></div></div>
+      <button type="button" class="launch" title="{{msg "templates.canvas.open"}}"></button>
+    </div>
+    <div class="caption">
+      <button type="button" class="name"></button>
+      <button type="button" class="keep" aria-label="{{msg "templates.canvas.keep"}}" title="{{msg "templates.canvas.keep"}}"><i class="ph ph-app-window" aria-hidden="true"></i></button>
+    </div>
+  </article>
+</template>
+<template id="window">
+  <div class="window">
+    <div class="bar">
+      <button type="button" class="back" title="{{msg "templates.canvas.back"}}" aria-label="{{msg "templates.canvas.back"}}"><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+      <button type="button" class="minimize" title="{{msg "templates.canvas.minimize"}}" aria-label="{{msg "templates.canvas.minimize"}}"><i class="ph ph-minus" aria-hidden="true"></i></button>
+      <button type="button" class="handle" title="{{msg "templates.canvas.move"}}"><i class="ph ph-dots-six-vertical" aria-hidden="true"></i><span></span></button>
+      <a class="details" href="#" target="_blank" rel="noopener" title="{{msg "templates.canvas.details"}}" aria-label="{{msg "templates.canvas.details"}}"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>
+      <button type="button" class="leave" title="{{msg "templates.canvas.keep"}}" aria-label="{{msg "templates.canvas.keep"}}"><i class="ph ph-app-window" aria-hidden="true"></i><span>{{msg "templates.canvas.keep"}}</span></button>
+      <button type="button" class="expand" title="{{msg "templates.canvas.expand"}}" aria-label="{{msg "templates.canvas.expand"}}"><i class="ph ph-arrows-out-simple" aria-hidden="true"></i></button>
+    </div>
+    <div class="runner"></div>
+    <button type="button" class="magnify" aria-label="{{msg "templates.canvas.expand"}}" title="{{msg "templates.canvas.expand"}}"></button>
+    <div class="problem" hidden><p>{{msg "templates.canvas.loadError"}}</p><button type="button" class="btn retry">{{msg "templates.common.tryAgain"}}</button></div>
+    <button type="button" class="resize" title="{{msg "templates.canvas.resize"}}" aria-label="{{msg "templates.canvas.resize"}}"></button>
+    <button type="button" class="home" title="{{msg "templates.canvas.back"}}" aria-label="{{msg "templates.canvas.home"}}"></button>
+  </div>
+</template>
+
+<dialog class="modal-dialog" id="canvas-reconnect" aria-labelledby="reconnect-message">
+  <p id="reconnect-message">{{msg "templates.canvas.reconnect"}}</p>
+  <button type="button" class="btn">{{msg "templates.common.tryAgain"}}</button>
+</dialog>
+<dialog class="modal-dialog" id="finder" data-controller="modal" aria-labelledby="finder-title">
+  <div class="modal-header"><h2 id="finder-title">{{msg "templates.canvas.artifacts"}}</h2>{{template "modalClose"}}</div>
+  <input type="search" id="filter" autofocus autocomplete="off" placeholder="{{msg "templates.common.searchArtifacts"}}" aria-label="{{msg "templates.common.searchArtifacts"}}">
+  <div class="modal-body">
+    <ul id="results"></ul>
+    <p id="none" hidden>{{msg "templates.canvas.none"}}</p>
+    <button type="button" id="more" hidden>{{msg "templates.canvas.more"}}</button>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-sec" id="arrange"><i class="ph ph-squares-four" aria-hidden="true"></i>{{msg "templates.canvas.arrange"}}</button>
+    <a class="btn" href="/new"><i class="ph ph-plus" aria-hidden="true"></i>{{msg "templates.canvas.addArtifact"}}</a>
+  </div>
+</dialog>
+<template id="result">
+  <li>
+    <button type="button" class="find"><span class="emblem"></span><span class="result-title"></span><i class="ph ph-crosshair" aria-hidden="true"></i></button>
+    <button type="button" class="hide-item" title="{{msg "templates.canvas.hide"}}" aria-label="{{msg "templates.canvas.hide"}}"><i class="ph ph-eye-slash" aria-hidden="true"></i></button>
+    <button type="button" class="add-item" title="{{msg "templates.canvas.add"}}" aria-label="{{msg "templates.canvas.add"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
+  </li>
+</template>
+
+<dialog class="modal-dialog" id="guide" data-controller="modal" aria-labelledby="guide-title">
+  <div class="modal-header"><h2 id="guide-title" class="font-headline">{{msg "templates.canvas.guide"}}</h2>{{template "modalClose"}}</div>
+  <div class="modal-body">
+    <p><i class="ph ph-hand" aria-hidden="true"></i>{{msg "templates.canvas.moveHint"}}</p>
+    <p><i class="ph ph-app-window" aria-hidden="true"></i>{{msg "templates.canvas.windowHint"}}</p>
+    <p><i class="ph ph-caret-down" aria-hidden="true"></i>{{msg "templates.canvas.swipeHint"}}</p>
+    <p><i class="ph ph-magnifying-glass" aria-hidden="true"></i>{{msg "templates.canvas.findHint"}}</p>
+    <p class="shortcuts"><i class="ph ph-command" aria-hidden="true"></i>{{msg "templates.canvas.keyboard"}}</p>
+  </div>
+</dialog>
+<script id="catalog" type="application/json">{{.Items}}</script>
+<script>
+const TOKEN = {{.Token}};
+const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
+</script>
+<script src="{{asset "gallery/api.js"}}"></script>
+<script type="module" src="{{asset "gallery/canvas.js"}}"></script>
+</body>
+</html>{{end}}

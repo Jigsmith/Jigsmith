@@ -44,9 +44,10 @@ export default class extends Controller {
     this.events.on(this.dialog, 'modal:before-close', event => this.beforeClose(event));
     this.events.on(this.dialog, 'modal:closed', () => this.finish());
     this.events.on(document, 'prerenderingchange', () => this.present());
-    if (!this.held) {
-      // Linking the final suggestion can leave nothing to reopen.
-      this.clearReviewURL();
+    if (this.inCanvas) this.events.on(document, 'jigsmith:canvas-settled', () => this.present(!this.held));
+    // Linking the final suggestion can leave nothing to reopen.
+    if (!this.held) this.clearReviewURL();
+    if (!this.held || this.inCanvas) {
       this.latestTarget.target = '_blank';
       this.latestTarget.rel = 'noopener noreferrer';
     }
@@ -77,6 +78,7 @@ export default class extends Controller {
   }
 
   get held() { return Boolean(this.frame.dataset.reviewSrc); }
+  get inCanvas() { return this.element.hasAttribute('data-canvas-window'); }
   get content() { return this.itemsTarget.firstElementChild; }
   get revision() { return this.dialog?.querySelector('[data-revision]')?.dataset.revision; }
   get rows() { return [...this.content.querySelectorAll('[data-kind]')]; }
@@ -85,7 +87,11 @@ export default class extends Controller {
   canPresent() {
     if (reviewActive(this.dialog) || this.stale || document.prerendering || document.visibilityState !== 'visible') return false;
     this.waiting = !this.held && !!document.querySelector('dialog[open]');
-    return !this.waiting;
+    if (this.waiting) return false;
+    // A window may leave the viewport while the approval check is in
+    // flight. Ask again immediately before acknowledging a first review.
+    return !this.inCanvas || !window.frameElement ||
+      window.frameElement.dispatchEvent(new Event('jigsmith:canvas-review', { cancelable: true }));
   }
 
   newRequests() {
@@ -181,8 +187,9 @@ export default class extends Controller {
     if (!link) return;
     if (this.modal.pending || this.stale) { event.preventDefault(); return; }
     // Back from sign-in must reopen this same review. A working frame
-    // stays in place if the person started setup from the menu.
-    if (this.held) {
+    // stays in place if the person started setup from the menu. A canvas
+    // window must also keep its viewer, even before the first guest runs.
+    if (this.held && !this.inCanvas) {
       history.replaceState(history.state, '', this.reviewURL());
     } else {
       link.target = '_blank';

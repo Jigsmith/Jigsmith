@@ -4,6 +4,32 @@ import (
 	"testing"
 )
 
+func TestRevisionFollowsOnlyTheSelectedRows(t *testing.T) {
+	b := New()
+	first := b.Revision("notes", 1)
+	if first == "" || first != b.Revision("notes", 1) {
+		t.Fatal("visiting an unchanged preview should reuse its revision")
+	}
+	second := b.Revision("notes", 2)
+	if first == second {
+		t.Fatal("different readers' private rows must be independent")
+	}
+	b.Publish("notes", 2)
+	b.Publish("unrelated", 1)
+	if b.Revision("notes", 1) != first || b.Revision("notes", 2) == second {
+		t.Fatal("only the changed scope should expire")
+	}
+	if b.Subscribers("notes") != 0 {
+		t.Fatal("a preview must not hold a subscription")
+	}
+	for i := range maxRevisions {
+		b.Revision("other", int64(i))
+	}
+	if len(b.revisions) > maxRevisions || b.Revision("notes", 1) == first {
+		t.Fatal("a discarded revision must cause a new preview")
+	}
+}
+
 func pending(s *Subscription) bool {
 	select {
 	case <-s.C:

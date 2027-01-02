@@ -20,13 +20,45 @@ package statefeed
 import (
 	"sync"
 	"sync/atomic"
+
+	"github.com/google/uuid"
 )
 
 // Broker fans out state-change notifications to subscribers of one artifact.
 // The zero value is not usable; call New.
 type Broker struct {
-	mu   sync.Mutex
-	subs map[string]map[*Subscription]struct{}
+	mu        sync.Mutex
+	subs      map[string]map[*Subscription]struct{}
+	revisions map[scope]string
+}
+
+type scope struct {
+	artifactID string
+	principal  int64
+}
+
+const maxRevisions = 512
+
+// Revision lets a sleeping preview compare its state with a later visit
+// without an open stream or a second state read. Only requested scopes
+// occupy space. Eviction or process restart causes a harmless refresh.
+// The opaque strings have no authority and convey no write counts.
+func (b *Broker) Revision(artifactID string, principal int64) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	key := scope{artifactID, principal}
+	if value := b.revisions[key]; value != "" {
+		return value
+	}
+	if len(b.revisions) >= maxRevisions {
+		clear(b.revisions)
+	}
+	value := uuid.NewString()
+	if b.revisions == nil {
+		b.revisions = make(map[scope]string)
+	}
+	b.revisions[key] = value
+	return value
 }
 
 // New returns an empty broker.
@@ -41,6 +73,7 @@ type Subscription struct {
 	C <-chan struct{}
 
 	c          chan struct{}
+	wake       chan<- struct{}
 	broker     *Broker
 	artifactID string
 	principal  atomic.Int64
@@ -49,8 +82,15 @@ type Subscription struct {
 
 // Subscribe starts listening for changes to principal's rows on artifactID.
 func (b *Broker) Subscribe(artifactID string, principal int64) *Subscription {
+	return b.SubscribeWithWake(artifactID, principal, nil)
+}
+
+// SubscribeWithWake also signals a shared, buffered channel when a notice
+// arrives. One stream can drain several subscriptions without a goroutine
+// per artifact. Each subscription still coalesces its own pending notice.
+func (b *Broker) SubscribeWithWake(artifactID string, principal int64, wake chan<- struct{}) *Subscription {
 	c := make(chan struct{}, 1)
-	s := &Subscription{C: c, c: c, broker: b, artifactID: artifactID}
+	s := &Subscription{C: c, c: c, wake: wake, broker: b, artifactID: artifactID}
 	s.principal.Store(principal)
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -90,12 +130,17 @@ func (s *Subscription) Close() {
 func (b *Broker) Publish(artifactID string, principal int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	delete(b.revisions, scope{artifactID, principal})
 	for s := range b.subs[artifactID] {
 		if s.principal.Load() != principal {
 			continue
 		}
 		select {
 		case s.c <- struct{}{}:
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
 		default:
 		}
 	}

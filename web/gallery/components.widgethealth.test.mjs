@@ -107,6 +107,23 @@ test("every appended widget falls back after silence without disturbing a ready 
   assert.equal(existing.failed(), false, "paging must not restart a ready widget's deadline");
 });
 
+test('a failed preview reports both silence and explicit errors without blocking late recovery', async (t) => {
+  const page = loadWidgetHealth(t);
+  const cards = [page.addCard(), page.addCard()];
+  await page.swap(cards);
+  const failed = [];
+  for (const card of cards) {
+    card.frame.addEventListener('jigsmith:widget-failed', () => failed.push(card));
+    page.reveal(card);
+  }
+  await page.postFromFrame({ __avWidget: true, status: 'error' }, cards[0].frame.contentWindow);
+  assert.deepEqual(failed, [cards[0]]);
+  page.tick(6000);
+  assert.deepEqual(failed, cards);
+  await page.postFromFrame({ __avWidget: true, status: 'ready' }, cards[1].frame.contentWindow);
+  assert.equal(cards[1].failed(), false);
+});
+
 test('protected widget health belongs to the opaque inner frame, not its trusted wrapper', async (t) => {
   const page = loadWidgetHealth(t);
   const card = page.addCard();

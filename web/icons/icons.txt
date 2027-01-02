@@ -109,3 +109,12 @@ ph-moon
 ph-app-window
 ph-browser
 ph-file-arrow-down
+
+# Canvas
+ph-arrow-u-up-left
+ph-arrow-u-up-right
+ph-command
+ph-crosshair
+ph-dots-six-vertical
+ph-hand
+ph-question

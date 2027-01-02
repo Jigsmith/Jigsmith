@@ -479,6 +479,22 @@
     "message": "choose Approve and connect or Decline in the private card",
     "description": "Error when a response to the agent's connection proposal is neither approve nor decline. 'Approve and connect' and 'Decline' are the button names on that card."
   },
+  "server.api.canvas.title": {
+    "message": "Canvas",
+    "description": "Title for the experimental spatial gallery."
+  },
+  "server.api.canvas.find": {
+    "message": "Artifacts",
+    "description": "Canvas button to find or place artifacts."
+  },
+  "server.api.canvas.help": {
+    "message": "Using the canvas",
+    "description": "Label of the help button above the canvas."
+  },
+  "server.api.canvas.invalidWindows": {
+    "message": "A canvas can follow up to four distinct artifacts at once.",
+    "description": "Error for a malformed request to follow changes to the running artifacts on a canvas."
+  },
   "server.connectors.proposals.invalidKey": {
     "message": "enter a credential with a valid format",
     "description": "Error on the agent's proposed connection card when the key the person entered is empty, too long or contains control characters."

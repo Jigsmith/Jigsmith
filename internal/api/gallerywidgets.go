@@ -85,6 +85,9 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+		if r.Header.Get("X-Jigsmith-Canvas") == "true" {
+			w.Header().Set("X-Jigsmith-Canvas-Revision", ro.canvasRevision(r, a))
+		}
 		if view.URL == "" {
 			// Keep the existing well and observer. The glance can be
 			// recreated before this card next enters the viewport.

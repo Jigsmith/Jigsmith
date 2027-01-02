@@ -1,11 +1,6 @@
-{{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
-{{define "gallery"}}<!DOCTYPE html>
-<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{end}}>
-<head>
-<meta charset="utf-8">
-{{/* Start reading pictures on a return visit while styles are loading.
+{{define "galleryPictureHead"}}{{/* Start reading pictures on a return visit while styles are loading.
       First visits start saving later, when the gallery controller connects. */}}
-{{if .Grid.HasPictureKeys}}
+{{if .}}
 <link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-picture-cache.js"}}">
 <link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/event-scope.js"}}">
 <link rel="modulepreload" fetchpriority="high" href="{{asset "gallery/gallery-previews.js"}}">
@@ -55,7 +50,14 @@ try {
     galleryPictures = import({{asset "gallery/gallery-previews.js"}}).catch(() => null);
   }
 } catch {}
-</script>
+</script>{{end}}
+
+{{/* Gallery index (library) page. Data: galleryPageData (gallery.go). */}}
+{{define "gallery"}}<!DOCTYPE html>
+<html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.Grid.PictureTime}}"{{end}}>
+<head>
+<meta charset="utf-8">
+{{template "galleryPictureHead" .Grid.HasPictureKeys}}
 <meta name="viewport" content="width=device-width,initial-scale=1{{if .Spaces}},viewport-fit=cover{{end}}">
 <title>{{if .Grid.Title}}{{msg "templates.gallery.spaceTitle" "space" .Grid.Title}}{{else}}Jigsmith{{end}}</title>
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">

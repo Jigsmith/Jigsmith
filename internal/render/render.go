@@ -1627,13 +1627,26 @@ const shimTemplate = `<script>
 var localizedFrameLocalScript = messages.ExpandScript(messages.EnglishUS, frameLocalScript)
 var bridgeScript = localizedFrameLocalScript + messages.ExpandScript(messages.EnglishUS, capabilityBridgeScript)
 
-// A frame fires load even for a refused render. Only live viewer documents
-// confirm their version to the app before it dismisses an update offer.
+// Only live viewer documents confirm their version to the app before it
+// dismisses an update offer, or commit a field before returning to Canvas.
 const previewReadyScript = `
   if (window.parent !== window && ARTIFACT_CHANNEL) {
     window.addEventListener('message', function(e) {
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
-      if (!e.data || e.data.__avPreviewCheck !== true || e.data.artifactId !== ARTIFACT_ID) return;
+      var d = e.data;
+      if (!d || d.artifactId !== ARTIFACT_ID) return;
+      if (d.__avCanvasRelease === true) {
+        // A swipe can dismiss a focused field without moving focus.
+        // Let change/blur handlers post their saves before this reply.
+        var field = document.activeElement;
+        if (field && typeof field.blur === 'function') field.blur();
+        setTimeout(function() {
+          window.parent.postMessage({ __avCanvasReleased: true, artifactId: ARTIFACT_ID,
+            channel: ARTIFACT_CHANNEL, check: d.check }, API_ORIGIN);
+        }, 0);
+        return;
+      }
+      if (d.__avPreviewCheck !== true) return;
       window.parent.postMessage({ __avPreviewReady: true, artifactId: ARTIFACT_ID,
         channel: ARTIFACT_CHANNEL, version: VERSION_SEQ }, API_ORIGIN);
     });

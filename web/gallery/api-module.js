@@ -1,9 +1,22 @@
 import { msg } from './messages.js';
 
+// An embedded page can outlive its dialog but still be removed by its host.
+// Let it hold on to owner and viewer writes through session renewal. State
+// writes have their own retry and acknowledgement lifecycle.
+let writeObserver;
+export function observePageWrites(observer) {
+  writeObserver = observer;
+}
+
+function trackWrite(path, options, request) {
+  if (writeObserver && options?.method && !/^(GET|HEAD)$/i.test(options.method)) writeObserver(path, request);
+  return request;
+}
+
 // Bridge module callers to the shared credential client while classic pages
 // still load api.js. Keep its read-only and authentication rules in one place.
 export function apiFetch(path, options) {
-  return window.apiFetch(path, options);
+  return trackWrite(path, options, window.apiFetch(path, options));
 }
 
 // Do not follow a login redirect as if it were an authenticated response.
@@ -72,5 +85,5 @@ export function viewerFetch(path, options = {}) {
   for (const [name, value] of [...headers]) {
     if (name.startsWith('x-jigsmith-')) headers.set(name.replace('jigsmith', 'exhibit'), value);
   }
-  return fetch(path, { ...options, headers, credentials: 'same-origin' });
+  return trackWrite(path, options, fetch(path, { ...options, headers, credentials: 'same-origin' }));
 }

@@ -198,6 +198,8 @@ type Router struct {
 	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
+	// Leave HTTP/1.1 capacity for writes even with several visible canvases.
+	canvasStreams canvasStreams
 	// Only an owner's event stream receives notice of a new MCP revision.
 	setupFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
@@ -528,6 +530,7 @@ func (ro *Router) setupRoutes() {
 			w.WriteHeader(http.StatusNoContent)
 		})
 		r.Get("/", ro.galleryIndex)
+		r.Get("/canvas", ro.canvas)
 		r.Get("/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, activityGallery) })
 		r.Get("/partials/gallery-grid/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, activityGallery) })
 		r.Get("/search", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, searchGallery) })

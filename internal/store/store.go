@@ -634,6 +634,7 @@ type ArtifactStore interface {
 	// one stable page. Anonymous links alone do not authorize discovery.
 	SearchArtifactsReadableBy(ctx context.Context, viewer ViewerID, query string, limit, offset int) ([]*SharedArtifact, error)
 	ListViewerGallery(ctx context.Context, viewer ViewerID, opts ViewerGalleryOptions) ([]*SharedArtifact, error)
+	ReadableArtifactIndex(ctx context.Context, viewer ViewerID) ([]ArtifactIndexEntry, error)
 	SetArtifactStarred(ctx context.Context, viewer ViewerID, id string, starred bool) error
 	RecordArtifactOpened(ctx context.Context, viewer ViewerID, id string) error
 	ArtifactPreferences(ctx context.Context, viewer ViewerID, ids []string) (map[string]ArtifactPreference, error)

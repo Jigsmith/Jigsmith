@@ -150,10 +150,20 @@ const STATE_WRITE_NOTICE_MS = 3000;
 // host cannot place, before the edits are held as if they were on screen.
 const STATE_DOCUMENT_ANSWER_MS = 15000;
 let pendingStateWrites = 0;
+let pendingActions = 0;
 let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
+
+// A canvas window may shrink without losing its browsing context. Don't
+// dispose of a runner while its state bridge still owns unsaved changes.
+document.addEventListener('jigsmith:canvas-release', event => {
+  if (pendingStateWrites || pendingActions || stateWriteBlocked || stateRefusalUnplaced) event.preventDefault();
+});
+function invalidateGlance() {
+  if (document.body?.dataset?.canvasWindow !== undefined) document.body.dataset.canvasChanged = '';
+}
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
@@ -270,6 +280,48 @@ function checkStateDocument() {
     { __avStateDocumentCheck: true, artifactId: ID, check: pendingStateDocumentCheck }, '*');
 }
 
+// Dismissal starts the spring immediately, but even a zero-duration return
+// must let the focused field commit. The guest posts its answer after the
+// resulting writes on the same message queue. A slow save still belongs to
+// this viewer, so let the normal release guard keep it open after 400 ms.
+document.addEventListener('jigsmith:canvas-flush', event => {
+  const frame = liveArtifactFrame();
+  const guest = frame?.contentWindow;
+  if (!guest || !liveStateDocument) return;
+  const channel = frame.dataset.artifactChannel;
+  const check = ++nextStateDocumentCheck;
+  event.detail.pending = new Promise(resolve => {
+    let answered = false;
+    // A busy renderer can deliver the reply after the spring has settled.
+    // Give only an unanswered, still-current guest another second. A known
+    // slow write or a document that navigated away keeps the usual deadline.
+    let timer = setTimeout(() => {
+      if (waitingForGuest() && !pendingStateWrites) timer = setTimeout(finish, 1000);
+      else finish();
+    }, 400);
+    function waitingForGuest() {
+      // A document that navigated away may no longer run the shim.
+      return !answered && liveStateDocument && !pendingStateDocumentCheck;
+    }
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener('message', confirm);
+      resolve(!waitingForGuest());
+    }
+    function confirm(e) {
+      const d = e.data;
+      if (e.source !== guest || d?.__avCanvasReleased !== true || d.artifactId !== ID ||
+          d.channel !== channel || d.check !== check) return;
+      answered = true;
+      window.removeEventListener('message', confirm);
+      if (stateWriteTail) stateWriteTail.then(finish);
+      else finish();
+    }
+    window.addEventListener('message', confirm);
+    guest.postMessage({ __avCanvasRelease: true, artifactId: ID, check }, '*');
+  });
+});
+
 // The frame's shim says when a document starts, which a slow image can put
 // long before its load event. Under a hold, the document held may be gone, so
 // no reload is offered until the frame says which it shows.
@@ -286,6 +338,13 @@ window.addEventListener('message', e => {
 
 function showStateDocument(doc) {
   liveStateDocument = doc;
+  // This answer identifies a running guest even when an image or font is
+  // still holding up both iframe load events. Only the trusted viewer can
+  // signal the enclosing canvas directly.
+  if (doc && document.body?.dataset?.canvasWindow !== undefined) {
+    document.body.dataset.canvasHost = 'ready';
+    window.frameElement?.dispatchEvent(new Event('jigsmith:canvas-ready'));
+  }
   placeStateRefusals();
   if (refusedStateDocuments.has(doc)) showHeldEdits();
   // The load's own resync waited for the hold that a new document lifts.
@@ -376,7 +435,10 @@ function sendStateWrite(path, opts, message, doc) {
       const waited = stopwatch();
       for (let attempt = 1; ; attempt++) {
         const outcome = await writeStateOnce(path, opts, message.version);
-        if (outcome === 'saved') return;
+        if (outcome === 'saved') {
+          invalidateGlance();
+          return;
+        }
         if (outcome !== 'failed' || !repeatable) return holdLocalEdits(doc, outcome === 'signedOut');
         await retryDelay(attempt);
         if (waited() >= STATE_WRITE_RETRY_FOR_MS) return holdLocalEdits(doc);
@@ -478,6 +540,9 @@ window.addEventListener('message', async function (event) {
   const port = event.ports[0];
   let timer, cancelDiscovery;
   let retired = false;
+  // Keep the form attached from discovery through the final receipt.
+  // Unlike an ordinary storage write, an action must never be replayed.
+  pendingActions++;
   try {
     const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
@@ -528,11 +593,15 @@ window.addEventListener('message', async function (event) {
     if (signal.aborted || Date.now() >= d.deadline) return;
     const saved = await apiStateFetch(path, { method: 'POST', headers, body, signal });
     const result = await saved.json();
-    if (saved.ok || result.code === 'state_conflict') resyncState();
+    if (saved.ok || result.code === 'state_conflict') {
+      invalidateGlance();
+      resyncState();
+    }
     port.postMessage(result);
   } catch {
     if (!retired) port.postMessage({ error: msg('detail.actions.unconfirmed') });
   } finally {
+    pendingActions--;
     pendingActionDiscoveries.delete(cancelDiscovery);
     clearTimeout(timer);
     port.close();
@@ -635,11 +704,22 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') resyncState();
 });
 
-const openStateStream = apiStateStream();
-const stateFeed = stateSyncEnabled() && openStateStream
-  ? watchStateChanges({ url: window.JigsmithState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges,
-      onSetup: () => document.dispatchEvent(new CustomEvent('jigsmith:setup-changed')) })
-  : null;
+function followState() {
+  const request = apiStateStream();
+  if (!stateSyncEnabled() || !request) return null;
+  const handlers = {
+    onChange: batchStateChanges,
+    onSetup: () => document.dispatchEvent(new CustomEvent('jigsmith:setup-changed')),
+  };
+  // The trusted host can share a connection. Each viewer still reads
+  // its own data with its own channel, policy and guest handshake.
+  if (window.frameElement && document.body.hasAttribute('data-canvas-window')) {
+    window.frameElement.dispatchEvent(new CustomEvent('jigsmith:canvas-follow', { detail: handlers }));
+    if (handlers.feed) return handlers.feed;
+  }
+  return watchStateChanges({ url: window.JigsmithState.url(ID) + '/events', request, ...handlers });
+}
+const stateFeed = followState();
 
 function startStateResync() {
   if (!stateSyncEnabled() || !SHARED_STATE || stateResyncTimer) return;
@@ -675,6 +755,9 @@ window.addEventListener('message', function (e) {
     resyncState();
     return;
   }
+  // A listening guest updated itself. Its separate glance still needs
+  // fresh state on return, even though the guest needs no reload prompt.
+  if (d.changed > 0) invalidateGlance();
   // An artifact that listens updated itself, so saying "this tool's data
   // changed, reload it" would be noise reporting work already done.
   if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;

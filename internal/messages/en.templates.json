@@ -127,6 +127,158 @@
     "message": "Used by {services}. The artifact can send data to this site and load content from it.",
     "description": "Permission for a site used by one or more services. {services} lists the service names."
   },
+  "templates.canvas.empty": {
+    "message": "Everything is hidden.",
+    "description": "Canvas message when the viewer has hidden all artifacts."
+  },
+  "templates.canvas.showAll": {
+    "message": "Show all artifacts",
+    "description": "Button to bring all hidden artifacts back to the canvas."
+  },
+  "templates.canvas.first": {
+    "message": "Add an artifact to start your canvas.",
+    "description": "Empty canvas invitation for a new viewer."
+  },
+  "templates.canvas.addArtifact": {
+    "message": "Add artifact",
+    "description": "Link to the page for making a new artifact."
+  },
+  "templates.canvas.controls": {
+    "message": "Canvas controls",
+    "description": "Name of the floating control group at the bottom."
+  },
+  "templates.canvas.pan": {
+    "message": "Pan over artifacts",
+    "description": "Toggle that makes a drag over any artifact move the whole canvas."
+  },
+  "templates.canvas.undo": {
+    "message": "Undo layout change",
+    "description": "Undo a move, hide, resize or arrangement."
+  },
+  "templates.canvas.redo": {
+    "message": "Redo layout change",
+    "description": "Redo a layout change."
+  },
+  "templates.canvas.in": {
+    "message": "Zoom in",
+    "description": "Button that brings the canvas closer."
+  },
+  "templates.canvas.out": {
+    "message": "Zoom out",
+    "description": "Button that shows more of the canvas."
+  },
+  "templates.canvas.zoom": {
+    "message": "Reset zoom",
+    "description": "Tooltip for the percentage button that returns to actual size."
+  },
+  "templates.canvas.fit": {
+    "message": "Fit all",
+    "description": "Button that brings every visible artifact into view."
+  },
+  "templates.canvas.open": {
+    "message": "Open full screen",
+    "description": "Tooltip on an artifact glance."
+  },
+  "templates.canvas.keep": {
+    "message": "Leave open",
+    "description": "Button that keeps a running artifact in a window on the canvas."
+  },
+  "templates.canvas.back": {
+    "message": "Back to canvas",
+    "description": "Leaves full screen, returning to the original window or glance."
+  },
+  "templates.canvas.minimize": {
+    "message": "Return to glance",
+    "description": "Collapses a running window into its read-only glance."
+  },
+  "templates.canvas.move": {
+    "message": "Drag to move",
+    "description": "Tooltip on the title of a draggable window."
+  },
+  "templates.canvas.details": {
+    "message": "Open artifact page in a new tab",
+    "description": "Window button to reach the normal artifact page and its actions."
+  },
+  "templates.canvas.expand": {
+    "message": "Enter full screen",
+    "description": "Button on a window title bar."
+  },
+  "templates.canvas.loadError": {
+    "message": "This artifact couldn’t open. Check your connection or access.",
+    "description": "Message in a window when the viewer failed to load."
+  },
+  "templates.canvas.reconnect": {
+    "message": "Your windows are still open. Reconnect to confirm your sign-in.",
+    "description": "Shown while the canvas is hidden after an interrupted login check."
+  },
+  "templates.canvas.resize": {
+    "message": "Resize window",
+    "description": "Drag handle at the bottom right of a window. It also accepts arrow keys."
+  },
+  "templates.canvas.home": {
+    "message": "Swipe up or tap to return to the canvas",
+    "description": "Accessible name for the bottom handle of a full-screen artifact."
+  },
+  "templates.canvas.artifacts": {
+    "message": "Artifacts",
+    "description": "Heading of the canvas finder dialog."
+  },
+  "templates.canvas.none": {
+    "message": "No matching artifacts.",
+    "description": "Empty state in the canvas finder."
+  },
+  "templates.canvas.more": {
+    "message": "Show more",
+    "description": "Button that displays another group of matches in the canvas finder."
+  },
+  "templates.canvas.arrange": {
+    "message": "Arrange",
+    "description": "Button to spread the visible artifacts out without overlap."
+  },
+  "templates.canvas.hide": {
+    "message": "Hide from canvas",
+    "description": "Button that removes the artifact from view without deleting it."
+  },
+  "templates.canvas.add": {
+    "message": "Place on canvas",
+    "description": "Button that restores a hidden artifact to the canvas."
+  },
+  "templates.canvas.guide": {
+    "message": "Using the canvas",
+    "description": "Title of the canvas help dialog."
+  },
+  "templates.canvas.moveHint": {
+    "message": "Drag a glance or window title. Slow down to line up edges or flick to throw. Drag the background to pan, or pinch to zoom.",
+    "description": "Canvas help for moving and zooming."
+  },
+  "templates.canvas.windowHint": {
+    "message": "Tap a glance to fill the screen. Choose Leave open to work in a window alongside other artifacts.",
+    "description": "Canvas help for turning a glance into an interactive window."
+  },
+  "templates.canvas.swipeHint": {
+    "message": "Swipe up from the bottom handle to go back. Use the minus button on a window to return it to a glance.",
+    "description": "Canvas help explaining how to leave full screen and collapse a window."
+  },
+  "templates.canvas.findHint": {
+    "message": "Use Artifacts to find, hide or place anything in your gallery. This browser remembers your layout.",
+    "description": "Canvas help for the finder and local persistence."
+  },
+  "templates.canvas.keyboard": {
+    "message": "Press / to find an artifact or Escape to go back. Move a focused item with the arrow keys. Hold Space to pan.",
+    "description": "Keyboard shortcut help for canvas users."
+  },
+  "templates.canvas.limit": {
+    "message": "Three windows are open. Return one to a glance to make room.",
+    "description": "Limit message when trying to leave another window open on the canvas."
+  },
+  "templates.canvas.saving": {
+    "message": "This window has unsaved changes. Check the artifact before closing it.",
+    "description": "Status when the viewer is still saving or holds an unresolved edit."
+  },
+  "templates.canvas.storage": {
+    "message": "This browser can’t remember the layout. You can still use the canvas.",
+    "description": "Status when saving a canvas arrangement locally fails."
+  },
   "templates.notFound.artifactAccount": {
     "message": "This link may belong to a different account.",
     "description": "Hint on any unavailable artifact link, even if the artifact no longer exists."

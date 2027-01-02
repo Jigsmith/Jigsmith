@@ -71,6 +71,9 @@ import (
 // when it began preferring its new meta name.
 //
 // Only artifact and version carry the bar script that ignores typing (Exh-tmsl).
+//
+// Only the live artifact gained the focused-field acknowledgement for a
+// return to Canvas (Exh-d9ok).
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -86,7 +89,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "5c742d70b5627df21b24276c73321d31c19a50cbe9a1ac8780ea82dc80c98b6b",
+		"artifact-and-direct-open": "23580bef814dc01cc1cbe83642f73850e92ea954d266307d0a5e2295f1852473",
 		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
 		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
 		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
