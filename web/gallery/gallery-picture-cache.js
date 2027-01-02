@@ -244,6 +244,7 @@ function checkLogin(resuming) {
   return checking;
 }
 
+export const managesGallerySession = gallery;
 export const started = checkLogin(false);
 
 function resume() {

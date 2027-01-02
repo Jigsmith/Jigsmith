@@ -87,6 +87,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"components.widgethealth.test.mjs",
 		"gallery-refresh.test.mjs",
 		"gallery-widgets.test.mjs",
+		"canvas-world.test.mjs",
 		"pip-placement.test.mjs",
 		"image-metadata.test.mjs",
 		"complete-payload.test.mjs",

@@ -99,6 +99,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/devices"},
 	{route: "/oauth/authorize"},
 	{route: "/search"},
+	{route: "/canvas"},
 	{route: "/partials/gallery-grid/search"},
 	{route: "/shared"},
 	{route: "/shared-by-me"},

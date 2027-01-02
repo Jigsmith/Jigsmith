@@ -154,6 +154,12 @@ let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
+
+// A canvas window may shrink without losing its browsing context. Don't
+// dispose of a runner while its state bridge still owns unsaved changes.
+document.addEventListener('jigsmith:canvas-release', event => {
+  if (pendingStateWrites || stateWriteBlocked || stateRefusalUnplaced) event.preventDefault();
+});
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
@@ -376,7 +382,10 @@ function sendStateWrite(path, opts, message, doc) {
       const waited = stopwatch();
       for (let attempt = 1; ; attempt++) {
         const outcome = await writeStateOnce(path, opts, message.version);
-        if (outcome === 'saved') return;
+        if (outcome === 'saved') {
+          if (document.body?.dataset?.canvasWindow !== undefined) document.body.dataset.canvasChanged = '';
+          return;
+        }
         if (outcome !== 'failed' || !repeatable) return holdLocalEdits(doc, outcome === 'signedOut');
         await retryDelay(attempt);
         if (waited() >= STATE_WRITE_RETRY_FOR_MS) return holdLocalEdits(doc);

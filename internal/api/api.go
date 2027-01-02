@@ -528,6 +528,7 @@ func (ro *Router) setupRoutes() {
 			w.WriteHeader(http.StatusNoContent)
 		})
 		r.Get("/", ro.galleryIndex)
+		r.Get("/canvas", ro.canvas)
 		r.Get("/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, activityGallery) })
 		r.Get("/partials/gallery-grid/activity", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryGrid(w, r, activityGallery) })
 		r.Get("/search", func(w http.ResponseWriter, r *http.Request) { ro.serveGalleryPage(w, r, searchGallery) })

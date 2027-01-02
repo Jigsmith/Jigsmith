@@ -9,6 +9,15 @@
 {{template "pwaHead" .Theme}}
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
+{{if .CanvasWindow}}
+{{/* Start deep viewer imports alongside their parents. Otherwise a cold
+     open waits for four sequential rounds of module discovery. */}}
+<link rel="modulepreload" href="{{asset "gallery/messages.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/detail.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/complete-payload.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/image-metadata.js"}}">
+<link rel="modulepreload" href="{{asset "gallery/access-review-controller.js"}}">
+{{end}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
@@ -32,7 +41,7 @@
      and it should not carry the library that refreshes them. */}}
 {{if or .Share .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
-<body class="pip-inset" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
+<body {{if .CanvasWindow}}data-canvas-window{{else}}class="pip-inset"{{end}} data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
   {{if or .RelayEnabled (not .ReadOnly)}}data-controller="{{if .RelayEnabled}}relay-host{{if not .ReadOnly}} {{end}}{{end}}{{if not .ReadOnly}}access-review{{end}}"{{end}}
   {{if .RelayEnabled}}data-relay-host-frame-selector-value="#live-artifact-frame"{{end}}
   {{if not .ReadOnly}}data-access-review-id-value="{{.ID}}"{{with .Review}} data-access-review-setup-value="{{.Setup.ID}}"{{end}}{{if .ResumeReview}} data-access-review-resume-value="true"{{end}}{{end}}>
@@ -50,7 +59,7 @@
      read-only shell an explicit conversation link opens on an instance with no
      agent. */}}
 {{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}}{{if .PreviewPeriod}} data-preview-period="{{.PreviewPeriod}}"{{end}}{{if .ModifyPrivate}} data-modify-private="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
-{{template "appHeader" .Header}}
+{{if not .CanvasWindow}}{{template "appHeader" .Header}}{{end}}
 <main>
 <h1 class="sr-only">{{.Title}}</h1>
 <div class="panels"{{if .ModifyChrome}} id="modify-stage"{{end}}>
@@ -59,7 +68,7 @@
        Clipboard read/write is instead proxied through the host via the shim's
        capability bridge, gated by per-artifact first-use approval. Native
        keyboard paste (Ctrl/Cmd+V) is a browser event and works without it. */}}
-  <iframe id="live-artifact-frame" {{if .HoldForReview}}data-review-src{{else if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
+  <iframe id="live-artifact-frame" {{if .HoldForReview}}data-review-src{{else if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="{{if .CanvasWindow}}eager{{else}}lazy{{end}}" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
   {{/* Layers over the frame, never around it (Exh-64uv): the edge glow, the
        ink and the pen's capture surface are siblings of the iframe, so the
        live frame keeps its node and browsing context through every
@@ -348,7 +357,7 @@ let geolocationApproved = {{if .Capability.GeolocationApproved}}true{{else}}fals
 <script src="{{asset "gallery/state-api.js"}}"></script>
 {{/* The runtime network prompt (av-kmwj), shared with the agent chat page
      (av-6xvs). Before detail.js, which installs it at load. */}}
-{{template "componentScripts"}}
+{{if .CanvasWindow}}<script type="module" src="{{asset "gallery/canvas-window.js"}}"></script>{{else}}{{template "componentScripts"}}{{end}}
 {{if .StateWritable}}<script type="module" src="{{asset "gallery/artifact-opened.js"}}" data-artifact-opened="{{.ID}}"></script>{{end}}
 <script type="module" src="{{asset "gallery/detail.js"}}"></script>
 <script type="module" src="{{asset "gallery/direct-open.js"}}"></script>

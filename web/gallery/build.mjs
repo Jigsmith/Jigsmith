@@ -35,6 +35,7 @@ const files = [
   "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "gallery-previews.js", "gallery-picture-cache.js", "gallery-refresh.js", "duplicate.js",
   "themes.css", "page-theme.js",
+  "canvas.css", "canvas.js", "canvas-world.js", "canvas-views.js", "canvas-gestures.js", "canvas-window.js", "canvas-documents.js",
   "theme-picker.css",
   "new.css", "new.js",
   "home-editor-controller.js", "home-editor.css", "home-preview.js", "home-generation.js",

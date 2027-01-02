@@ -509,6 +509,7 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"SetArtifactStarred":               "takes the VIEWER; writes only that viewer's preferences after a readable-artifact check",
 		"RecordArtifactOpened":             "takes the VIEWER; records only that viewer's opening history after checking access",
 		"ListViewerGallery":                "takes the VIEWER; selects owned and explicitly granted artifacts, including personal stars",
+		"ReadableArtifactIndex":            "takes the VIEWER; same indexed ownership and incoming grants as gallery search",
 		"SearchArtifactsReadableBy":        "takes the VIEWER; searches only owned artifacts and explicit incoming grants (Exh-im5m)",
 		"GetArtifactReadableBy":            "takes the VIEWER, deliberately not the owner; read-only by construction (av-lrae)",
 		"ArtifactIDForShareLinkReadableBy": "takes the VIEWER; same predicate as GetArtifactReadableBy, joined through a live link (mct-r8if)",
