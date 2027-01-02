@@ -39,8 +39,7 @@ func TestStorageUsageRingPartial(t *testing.T) {
 	assert.Equal(t, "no-store", ring.Header().Get("Cache-Control"))
 	page := ring.Body.String()
 	for _, want := range []string{
-		`class="gallery-usage-ring"`,
-		`href="/settings#storage"`,
+		`<div class="gallery-usage-ring" role="img"`,
 		`data-usage-level="normal"`,
 		`stroke-dasharray="25 100"`,
 		`>25%</span>`,
@@ -48,13 +47,15 @@ func TestStorageUsageRingPartial(t *testing.T) {
 	} {
 		assert.Contains(t, page, want)
 	}
+	assert.NotContains(t, page, `href="/settings#storage"`,
+		"a no-login instance has no account storage section to link to")
 
 	// The gallery page ships only the placeholder and its desktop-only trigger;
 	// the ring markup arrives from the partial.
 	gallery := getPage(t, r, "/")
 	assert.Contains(t, gallery, `id="gallery-rail-usage"`)
 	assert.Contains(t, gallery, `hx-get="/partials/storage-usage"`)
-	assert.Contains(t, gallery, `hx-trigger="load[window.matchMedia('(min-width: 768px)').matches]"`)
+	assert.Contains(t, gallery, `hx-trigger="revealed"`)
 	assert.NotContains(t, gallery, `class="gallery-usage-ring"`)
 
 	// At 80% the ring takes the high state; over the limit reads full while
@@ -94,9 +95,45 @@ func TestStorageUsageRingIsOwnerScoped(t *testing.T) {
 	ownerOne := getPartial(t, in.ro, "/partials/storage-usage", sessionCookieFor(t, in.ro.cfg.Store, in.ownerOne, "ring-owner-one"))
 	require.Equal(t, http.StatusOK, ownerOne.Code, ownerOne.Body.String())
 	assert.Contains(t, ownerOne.Body.String(), "1,000 B", "owner one resolves their own default ceiling")
+	assert.Contains(t, ownerOne.Body.String(), `href="/settings#storage"`)
 
 	ownerTwo := getPartial(t, in.ro, "/partials/storage-usage", in.cookieTwo)
 	require.Equal(t, http.StatusOK, ownerTwo.Code, ownerTwo.Body.String())
 	assert.Contains(t, ownerTwo.Body.String(), "4.0 KiB", "owner two resolves their own ceiling")
+	assert.Contains(t, ownerTwo.Body.String(), `href="/settings#storage"`)
 	assert.NotContains(t, ownerTwo.Body.String(), "1,000 B")
+}
+
+func TestStorageUsagePercentUsesExactIntegerArithmetic(t *testing.T) {
+	for _, tc := range []struct {
+		used, limit int64
+		want        int
+	}{
+		{0, 1000, 0}, {250, 1000, 25}, {290, 1000, 29}, {250, 300, 83},
+		{999, 1000, 99}, {100, 100, 100}, {101, 100, 100}, {1, 0, 100},
+		{1<<62 - 1, 1 << 62, 99},
+	} {
+		assert.Equal(t, tc.want, storageUsagePercent(tc.used, tc.limit), "%d of %d", tc.used, tc.limit)
+	}
+}
+
+func TestStorageUsageRingHidesUsageFromPublicVisitors(t *testing.T) {
+	r := newPublicModeRouter(t, PublicMode{Enabled: true, OwnerID: defaultOwnerID})
+	r.cfg.Entitlements = enforcing(1000)
+	body := "<html>" + strings.Repeat("x", 237) + "</html>"
+	w := doJSON(t, r, "POST", "/api/artifacts", map[string]any{
+		"title": "Public fixture", "body": body, "network_allowlist": []string{},
+	})
+	require.Equal(t, http.StatusCreated, w.Code)
+
+	anonymous := getPartial(t, r, "/partials/storage-usage", nil)
+	assert.Equal(t, http.StatusNoContent, anonymous.Code)
+	assert.Empty(t, anonymous.Body.String(), "a public visitor must not receive the owner's storage figures")
+
+	req := httptest.NewRequest(http.MethodGet, "/partials/storage-usage", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	operator := httptest.NewRecorder()
+	r.ServeHTTP(operator, req)
+	require.Equal(t, http.StatusOK, operator.Code, operator.Body.String())
+	assert.Contains(t, operator.Body.String(), `class="gallery-usage-ring"`)
 }

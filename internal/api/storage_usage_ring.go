@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math/bits"
 	"net/http"
 
 	"github.com/momja/Jigsmith/internal/messages"
@@ -16,6 +17,9 @@ type storageUsageView struct {
 	Limit   string
 	Percent int
 	Level   string
+	// Href is the Settings storage link, or empty when the instance has no
+	// signed-in account section to land on.
+	Href string
 }
 
 // storageUsagePercent returns the whole percentage of limit used, capped at
@@ -29,11 +33,12 @@ func storageUsagePercent(used, limit int64) int {
 	if limit <= 0 || used >= limit {
 		return 100
 	}
-	percent := int(float64(used) / float64(limit) * 100)
-	if percent > 100 {
-		return 100
-	}
-	return percent
+	// used < limit, so the 128-bit product is below limit<<64 and Div64 cannot
+	// overflow or panic. Keeping the arithmetic integral avoids a float result
+	// such as 28.999999999999996 truncating 290/1000 to 28%.
+	hi, lo := bits.Mul64(uint64(used), 100)
+	percent, _ := bits.Div64(hi, lo, uint64(limit))
+	return int(percent)
 }
 
 // storageUsageRing resolves the ring view for the request's owner. A nil view
@@ -62,12 +67,16 @@ func (ro *Router) storageUsageRing(r *http.Request) (*storageUsageView, error) {
 	case percent >= 80:
 		level = "high"
 	}
-	return &storageUsageView{
+	view := &storageUsageView{
 		Used:    messages.Bytes(loc, used),
 		Limit:   messages.Bytes(loc, allowance.Storage.Bytes),
 		Percent: percent,
 		Level:   level,
-	}, nil
+	}
+	if ro.loginEnabled() {
+		view.Href = "/settings#storage"
+	}
+	return view, nil
 }
 
 // storageUsagePartial serves the ring that the desktop gallery rail swaps in.
@@ -75,6 +84,14 @@ func (ro *Router) storageUsageRing(r *http.Request) (*storageUsageView, error) {
 // request, never a parameter, and the response carries no credential.
 func (ro *Router) storageUsagePartial(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// Same account-access policy as profilePage: without a login, a public
+	// visitor does not get the owner's storage figures or the operator's page
+	// credential. Leave the ring slot empty rather than swapping an error into
+	// the public gallery.
+	if !ro.loginEnabled() && ro.cfg.Public.Enabled && !ro.matchesServiceToken(bearerToken(r)) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	view, err := ro.storageUsageRing(r)
 	if err != nil {
 		fragmentServerError(w, r, "storage usage ring", err)

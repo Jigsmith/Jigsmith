@@ -2785,11 +2785,11 @@
   },
   "templates.galleryUsage.label": {
     "message": "Storage: {used} of {limit} used ({percent}%)",
-    "description": "In the library (gallery). Hover and screen-reader label for the storage usage ring at the bottom right of the desktop side panel; it links to Settings storage. {used} and {limit} are formatted storage sizes such as 1.2 GiB; {percent} is the whole percentage of the storage limit used."
+    "description": "In the gallery. Hover and screen-reader label for the storage usage ring at the bottom right of the desktop side panel; it opens Settings storage when the instance has a signed-in account. {used} and {limit} are formatted storage sizes such as 1.2 GiB; {percent} is the whole percentage of the storage limit used."
   },
   "templates.galleryUsage.percent": {
     "message": "{percent}%",
-    "description": "In the library (gallery). Number shown inside the storage usage ring at the bottom right of the desktop side panel. {percent} is the whole percentage of the storage limit used."
+    "description": "In the gallery. Number shown inside the storage usage ring at the bottom right of the desktop side panel. {percent} is the whole percentage of the storage limit used."
   },
   "templates.inference.addAiKey": {
     "message": "Add an AI key",

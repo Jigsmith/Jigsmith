@@ -64,11 +64,11 @@ func TestStorageUsageRingBrowser(t *testing.T) {
 	check(`document.querySelector('#gallery-rail-usage') !== null && getComputedStyle(document.querySelector('#gallery-rail-usage')).display === 'none' && document.querySelector('.gallery-usage-ring') === null`, "the phone carries no ring and hides the empty desktop slot")
 	require.Zero(t, ringRequests.Load(), "a phone must never request the ring fragment")
 
-	// A desktop gallery fetches the ring through htmx and pins it to the bottom
-	// right of the rail.
+	// Widening the same mobile page into the desktop layout reveals the slot
+	// and loads the ring through htmx, without a reload.
 	setViewport(1280, 800, false)
-	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(`.gallery-usage-ring`))))
-	check(`document.querySelector('.gallery-usage-ring').getAttribute('href') === '/settings#storage' && document.querySelector('.gallery-usage-percent').textContent === '25%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label') === 'Storage: 250 B of 1,000 B used (25%)' && document.querySelector('.gallery-usage-value').getAttribute('stroke-dasharray') === '25 100'`, "the ring shows the storage fraction")
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector('.gallery-usage-ring') !== null`, chromedp.WithPollingTimeout(5*time.Second))))
+	check(`document.querySelector('.gallery-usage-ring').tagName === 'DIV' && document.querySelector('.gallery-usage-percent').textContent === '25%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label') === 'Storage: 250 B of 1,000 B used (25%)' && document.querySelector('.gallery-usage-value').getAttribute('stroke-dasharray') === '25 100'`, "the ring shows the storage fraction")
 	check(`(() => {
   const rail = document.querySelector('.gallery-rail').getBoundingClientRect();
   const ring = document.querySelector('.gallery-usage-ring').getBoundingClientRect();
@@ -80,9 +80,18 @@ func TestStorageUsageRingBrowser(t *testing.T) {
 })()`, "the ring sits at the bottom right of the desktop rail")
 	require.Positive(t, ringRequests.Load(), "desktop loads the ring with htmx")
 
+	// Switching gallery spaces swaps the rail. The newly revealed slot must
+	// fetch the ring again instead of leaving an empty corner on desktop.
+	before := ringRequests.Load()
+	require.NoError(t, chromedp.Do(ctx,
+		chromedp.Evaluate[chromedp.Void](`window.oldRail = document.querySelector('.gallery-rail')`),
+		chromedp.Click(chromedp.CSS(`.gallery-spaces a[href="/search"]`)),
+		chromedp.Poll[chromedp.Void](`location.pathname === "/search" && document.querySelector('.gallery-rail') !== window.oldRail && document.querySelector('.gallery-usage-ring') !== null`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Greater(t, ringRequests.Load(), before, "the swapped-in desktop rail loads the ring again")
+
 	// Resizing back to phone hides it without a fresh request; the markup is
 	// already in this desktop document.
-	before := ringRequests.Load()
+	before = ringRequests.Load()
 	setViewport(390, 844, true)
 	check(`getComputedStyle(document.querySelector('.gallery-rail-usage')).display === 'none'`, "the phone layout hides a ring left by a desktop resize")
 	require.Equal(t, before, ringRequests.Load())
