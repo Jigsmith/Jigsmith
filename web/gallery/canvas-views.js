@@ -25,8 +25,8 @@ function release(view) {
   view.well.classList.remove('has-frame', 'widget-failed');
 }
 
-// Reopen through the viewer endpoint every time a glance returns. An old
-// document may finish after it has left the canvas or been superseded.
+// An old request may finish after a glance leaves the canvas or a second
+// edit supersedes it. Only the current response may replace the preview.
 async function preview(view, image = true) {
   view.request?.abort();
   const request = view.request = new AbortController();
@@ -89,8 +89,13 @@ function createWindow(view, invalidate) {
   const problem = shell.querySelector('.problem');
   function load() {
     if (view.shell !== shell) return;
-    problem.hidden = true;
-    shell.classList.remove('failed');
+    if (view.viewer) {
+      view.viewer.dispose();
+      problem.hidden = true;
+      view.ready = false;
+      shell.classList.remove('ready', 'failed');
+      invalidate();
+    }
     view.viewer = mountViewer(view.item, host, success => {
       if (view.shell !== shell) return;
       problem.hidden = success;
@@ -263,6 +268,10 @@ export class Surface {
   releaseWindow(item) {
     const view = this.views.get(item);
     if (!view?.shell) return;
+    // A save or a change from another device can arrive during the spring,
+    // after we started preparing the glance but before we release the guest.
+    this.prepareGlance(item);
+    view.viewer?.dispose();
     view.shell.remove();
     view.shell = view.host = view.w = view.h = view.viewer = view.launch = null;
     view.ready = false;
@@ -270,7 +279,7 @@ export class Surface {
 
   prepareGlance(item) {
     const view = this.views.get(item);
-    if (view && item.glance && (!view.request || view.viewer?.changed())) preview(view);
+    if (view && item.glance && (view.viewer?.takeChanges() || !view.request)) preview(view);
   }
 
   // During motion keep the last set of live previews. No fetch, document

@@ -56,19 +56,37 @@ export function mountViewer(item, container, ready) {
   const frame = document.createElement('iframe');
   frame.title = item.title;
   frame.src = artifactURL(item) + '?canvas=1';
-  frame.addEventListener('load', () => {
+  let reported;
+  const timeout = setTimeout(() => report(false), 15000);
+  function report(success) {
+    clearTimeout(timeout);
+    if (!frame.isConnected || reported === success) return;
+    reported = success;
+    ready(success);
+  }
+  function checkViewer() {
     if (!frame.isConnected) return;
     const doc = frame.contentDocument;
-    if (!doc?.body?.hasAttribute('data-canvas-window')) return ready(false);
+    if (!doc?.body?.hasAttribute('data-canvas-window')) return report(false);
     if (doc.documentElement.dataset.pictureSession !== session) {
       retire();
       return;
     }
-    ready(true);
-  });
+    report(true);
+  }
+  // A running artifact can answer the viewer's document check before
+  // subresources finish. Load still covers first-use reviews and failures.
+  frame.addEventListener('jigsmith:canvas-ready', checkViewer);
+  frame.addEventListener('load', checkViewer);
   container.replaceChildren(frame);
   return {
+    dispose: () => clearTimeout(timeout),
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
-    changed: () => frame.contentDocument?.body?.hasAttribute('data-canvas-changed'),
+    takeChanges() {
+      const body = frame.contentDocument?.body;
+      if (!body?.hasAttribute('data-canvas-changed')) return false;
+      body.removeAttribute('data-canvas-changed');
+      return true;
+    },
   };
 }

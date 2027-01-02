@@ -10,6 +10,9 @@
 {{template "fontsHead"}}
 {{template "clerkScripts" .Clerk}}
 {{if .CanvasWindow}}
+{{/* Settings and account links, including rows swapped into a running
+     review, must never navigate the enclosing canvas window away. */}}
+<base target="_blank">
 {{/* Start deep viewer imports alongside their parents. Otherwise a cold
      open waits for four sequential rounds of module discovery. */}}
 <link rel="modulepreload" href="{{asset "gallery/messages.js"}}">

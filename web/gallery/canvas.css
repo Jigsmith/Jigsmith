@@ -129,6 +129,7 @@ i.ph{pointer-events:none}
   height:max(calc(100% + var(--travel-crop)),100% / var(--travel-scale));
   transform-origin:top center;transform:translateX(-50%) scale(var(--travel-scale))}
 .ready .runner iframe{opacity:1}
+.failed .runner{visibility:hidden}
 .window.moving .runner,.window:not(.ready) .runner,.held .runner{pointer-events:none}
 .window:not(.ready) .runner{background:color-mix(in srgb,var(--color-panel) 28%,transparent)}
 .window:not(.ready) .runner::after{content:"";position:absolute;top:0;left:0;width:30%;height:3px;background:var(--brand-blue);animation:loading 1s ease-in-out infinite alternate}

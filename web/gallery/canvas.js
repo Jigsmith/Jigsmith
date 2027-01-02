@@ -126,8 +126,24 @@ function land() {
 }
 
 const navigable = window.self === window.top && location.protocol.startsWith('http');
+// Browser history includes the navigation of every nested guest. Traversing
+// it to dismiss a window could rewind a form or route inside that document.
+// Reuse one canvas entry and leave traversal to the browser's Back button.
+let atHomeEntry = false;
+function focusHistory(item) {
+  if (!navigable || history.state?.canvas === item.id) return;
+  atHomeEntry = false;
+  const state = { canvas: item.id };
+  if (history.state?.canvasHome || history.state?.canvas) history.replaceState(state, '');
+  else {
+    history.replaceState({ canvasRoot: true }, '');
+    history.pushState(state, '');
+  }
+}
 function homeHistory() {
-  if (navigable && history.state?.canvas) history.back();
+  if (!navigable) return;
+  if (history.state?.canvas) history.replaceState({ canvasHome: true }, '');
+  atHomeEntry = !!history.state?.canvasHome;
 }
 
 // The return destination belongs to the item, never to a grid slot.
@@ -172,9 +188,7 @@ function change(item, to, fromHistory = false) {
   if (to === 'focus') {
     controls.setHand(false);
     flight.full = true;
-    if (navigable && !fromHistory && history.state?.canvas !== item.id) {
-      history.pushState({ canvas: item.id }, '');
-    }
+    if (!fromHistory) focusHistory(item);
     // A live window's Back button becomes visible partway through the
     // expansion. An earlier focus attempt on that hidden control is lost.
     focusAfterPaint = () => {
@@ -376,6 +390,11 @@ document.addEventListener('keydown', event => {
 });
 
 window.addEventListener('popstate', event => {
+  // After a manual dismissal, native Back would otherwise land on an
+  // identical board. Only skip the root when leaving that reused entry.
+  const leavingHome = atHomeEntry && event.state?.canvasRoot;
+  atHomeEntry = !!event.state?.canvasHome;
+  if (leavingHome && !focused()) return history.back();
   const item = world.byID.get(event.state?.canvas);
   if (item && !item.hidden) change(item, 'focus', true);
   else if (flight?.to === 'focus') back(true);
@@ -403,5 +422,5 @@ document.addEventListener('visibilitychange', () => {
   else wake();
 });
 window.addEventListener('pagehide', save);
-if (navigable && history.state?.canvas) history.replaceState(null, '');
+homeHistory();
 wake();

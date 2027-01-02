@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { expect, login, test } from '../fixtures';
 
 test.use({ hasTouch: true });
 
 const counter = readFileSync(new URL('../fixtures/counter.html', import.meta.url), 'utf8');
+const counterGlance = '<output></output><script>document.querySelector("output").textContent=localStorage.getItem("counter")||"0"</script>';
 const piece = (page: Page, name: string) => page.getByRole('article', { name, exact: true });
 const tool = (item: Locator) => item.frameLocator('.runner iframe').frameLocator('#live-artifact-frame');
 const full = '.window.ready.full:not(.moving)';
@@ -133,6 +134,9 @@ test('a held swipe follows the finger, cancels or lands at the exact start witho
   await expect(item.locator('.window')).toHaveCount(0);
   expect(await face.boundingBox()).toEqual(initial);
   expect(requests).toBe(1);
+  // Browsers can suppress the synthesized click on the first tap after
+  // a flick. Only the touch and pointer events are guaranteed.
+  await page.evaluate(() => document.addEventListener('touchend', e => e.preventDefault(), { once: true, passive: false }));
   await face.tap();
   await expect(item.locator(full)).toBeVisible();
   await page.goBack();
@@ -193,7 +197,88 @@ test('Leave open, expand and return preserve running guests and their unsaved in
   await expect(page.locator('.launch:visible')).toHaveCount(6);
 });
 
-test('the returning document can be caught in flight or give way to a different launch', async ({ page, artifacts }) => {
+test('returning to the canvas preserves a live form’s own navigation without growing history', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await artifacts.create('<input aria-label="Draft"><a href="#step-2">Next</a>', 'Form');
+  await page.goto('/canvas');
+  const item = piece(page, 'Form');
+  const draft = tool(item).getByLabel('Draft');
+  await item.locator('.keep').tap();
+  await expect(item.locator(open)).toBeVisible();
+  await item.locator('.expand').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await draft.fill('half-finished');
+  await tool(item).getByText('Next').tap();
+  const step = () => draft.evaluate(() => location.hash);
+  await expect.poll(step).toBe('#step-2');
+  const length = await page.evaluate(() => history.length);
+  for (const control of ['.back', '.home']) {
+    await item.locator(control).tap();
+    await expect(item.locator(open)).toBeVisible();
+    expect(await step()).toBe('#step-2');
+    await expect(draft).toHaveValue('half-finished');
+    expect(await page.evaluate(() => history.state?.canvas)).toBeFalsy();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    if (control === '.back') {
+      await item.locator('.expand').tap();
+      await expect(item.locator(full)).toBeVisible();
+    }
+  }
+});
+
+test('browser Back after a manual dismissal returns to the previous page', async ({ page, artifacts }) => {
+  await artifacts.create('<p>Ready</p>', 'Tides');
+  await page.goto('/');
+  const previous = page.url();
+  await page.goto('/canvas');
+  const item = piece(page, 'Tides');
+  await item.locator('.launch').click();
+  await expect(item.locator(full)).toBeVisible();
+  await page.goBack();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await page.goForward();
+  await expect(item.locator(full)).toBeVisible();
+  await item.locator('.back').click();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(previous);
+  await page.goForward();
+  await expect(item.locator('.launch')).toBeVisible();
+});
+
+test('key setup links leave the running viewer and draft intact, including newly inserted links', async ({ page, context, artifacts }) => {
+  await artifacts.create('<input aria-label="Draft">', 'Notebook');
+  await page.goto('/canvas');
+  const item = piece(page, 'Notebook');
+  await item.locator('.launch').click();
+  await expect(item.locator(full)).toBeVisible();
+  const draft = tool(item).getByLabel('Draft');
+  await draft.fill('half-finished');
+  const viewer = item.frameLocator('.runner iframe');
+  // Exercise the runtime banner and a plain link like the ones swapped
+  // into the review. Neither should need a handler on the link itself.
+  await viewer.locator('#ai-banner').evaluate(banner => {
+    banner.hidden = false;
+    banner.querySelector<HTMLElement>('#ai-banner-action')!.hidden = false;
+    const link = document.createElement('a');
+    link.href = '/settings#agent';
+    link.id = 'added-key-link';
+    link.textContent = 'Add key';
+    banner.append(link);
+  });
+  for (const selector of ['#ai-banner-action', '#added-key-link']) {
+    const opened = context.waitForEvent('page');
+    await viewer.locator(selector).click();
+    const settings = await opened;
+    await expect(settings).toHaveURL(/\/settings#agent$/);
+    expect(await settings.evaluate(() => window.opener === null)).toBeTruthy();
+    await settings.close();
+    await expect(item.locator('.problem')).toBeHidden();
+    await expect(draft).toHaveValue('half-finished');
+  }
+});
+
+async function installFlightControls(page: Page) {
   // Step only canvas frames. The real page, pointer events, history and guest
   // keep running, including on hosts that drop frames during browser tests.
   await page.addInitScript(() => {
@@ -219,6 +304,10 @@ test('the returning document can be caught in flight or give way to a different 
       resumeFlight() { stopped = false; if (tick) raf(tick); tick = undefined; },
     });
   });
+}
+
+test('the returning document can be caught in flight or give way to a different launch', async ({ page, artifacts }) => {
+  await installFlightControls(page);
   await artifacts.create('<input aria-label="Title">', 'Paper');
   await artifacts.create('<p>Hello</p>', 'Pen');
   await page.goto('/canvas');
@@ -252,8 +341,7 @@ test('the returning document can be caught in flight or give way to a different 
 
 test('pending saves pin a viewer and a successful save is in the next real glance and launch', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create(counter, 'Counter');
-  const body = '<output></output><script>document.querySelector("output").textContent=localStorage.getItem("counter")||"0"</script>';
-  expect((await api.put('/api/artifacts/' + id + '/widget', { data: { body } })).ok()).toBeTruthy();
+  expect((await api.put('/api/artifacts/' + id + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
   await page.goto('/canvas');
   const item = piece(page, 'Counter');
   await expect(item.locator('.widget-ready')).toBeAttached();
@@ -284,6 +372,47 @@ test('pending saves pin a viewer and a successful save is in the next real glanc
   await expect(item.frameLocator('.widget-ready').last().locator('output')).toHaveText('1');
   await item.locator('.launch').click();
   await expect(tool(item).getByLabel('Startup counter')).toHaveText('1');
+});
+
+test('an edit from another tab reaches both the live storage listener and its returning glance', async ({ page, context, artifacts, api }) => {
+  await installFlightControls(page);
+  const body = counter.replace('</script>', `
+    addEventListener('storage', () => { current.textContent = localStorage.getItem('counter'); });
+  </script>`);
+  const { id } = await artifacts.create(body, 'Shared');
+  const path = '/api/artifacts/' + id;
+  expect((await api.put(path + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
+  await page.goto('/canvas');
+  const item = piece(page, 'Shared');
+  const displayed = item.frameLocator('.widget-ready').last().locator('output');
+  await expect(displayed).toHaveText('0');
+  await item.locator('.launch').click();
+  await expect(item.locator(full)).toBeVisible();
+  const current = tool(item).getByLabel('Current counter');
+  await expect(current).toHaveText('0');
+  const second = await context.newPage();
+  await second.goto('/artifacts/' + id);
+  const increment = second.frameLocator('#live-artifact-frame').getByRole('button', { name: 'Increment' });
+  await increment.click();
+  await expect.poll(async () => (await api.get(path + '/state')).json()).toEqual({ counter: '1' });
+  await page.bringToFront();
+  await expect(current).toHaveText('1');
+  await page.evaluate(() => (window as any).pauseFlight());
+  await item.locator('.back').click();
+  await page.evaluate(() => (window as any).advanceFlight());
+  await expect(item.locator('.window.moving')).toBeVisible();
+  // Chromium defers paints inside a hidden iframe until the closing
+  // window uncovers it. Inspect the new document before its paint signal.
+  await expect(item.frameLocator('.card-widget iframe').last().locator('output')).toHaveText('1');
+  // Another update lands between preparing the glance and releasing the guest.
+  await increment.click();
+  await expect.poll(async () => (await api.get(path + '/state')).json()).toEqual({ counter: '2' });
+  await second.close();
+  await page.bringToFront();
+  await expect(current).toHaveText('2');
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(item.locator('.window')).toHaveCount(0);
+  await expect(displayed).toHaveText('2');
 });
 
 test('placing a glance near a row shows the aligned edge and Alt releases it', async ({ page, artifacts }) => {
@@ -354,6 +483,49 @@ test('move, resize, undo, hide and find persist without deleting library items',
   await page.locator('#undo').click();
   expect((await window.boundingBox())!.width).toBeCloseTo(width, 0);
   await expect(tool(scissors).getByText('Ready')).toBeVisible();
+});
+
+test('a working guest is interactive while an image is still loading', async ({ page, api, artifacts }) => {
+  const origin = 'https://assets.example.org';
+  const { id } = await artifacts.create('<input aria-label="Draft"><img alt="" src="' + origin + '/slow.png">', 'Album');
+  expect((await api.patch('/api/artifacts/' + id, { data: { network_allowlist: [origin] } })).ok()).toBeTruthy();
+  const waiting: Route[] = [];
+  await page.route(origin + '/**', route => void waiting.push(route));
+  await page.goto('/canvas');
+  const item = piece(page, 'Album');
+  try {
+    await item.locator('.launch').click();
+    await expect.poll(() => waiting.length).toBe(1);
+    await expect(item.locator(full)).toBeVisible();
+    const draft = tool(item).getByLabel('Draft');
+    await draft.click();
+    await page.keyboard.type('Working');
+    await expect(draft).toHaveValue('Working');
+    expect(await draft.evaluate(() => document.readyState)).not.toBe('complete');
+  } finally {
+    await waiting[0]?.abort();
+  }
+});
+
+test('a stalled viewer offers retry and ignores its late response', async ({ page, artifacts }) => {
+  const { id } = await artifacts.create('<p>Recovered</p>', 'Reading');
+  const requests: Route[] = [];
+  await page.route('**/artifacts/' + id + '?canvas=1', route => void requests.push(route));
+  await page.clock.install();
+  await page.goto('/canvas');
+  const item = piece(page, 'Reading');
+  await item.locator('.launch').click();
+  await expect.poll(() => requests.length).toBe(1);
+  await page.clock.fastForward(16000);
+  await expect(item.locator('.problem')).toBeVisible();
+  await item.locator('.retry').click();
+  await expect.poll(() => requests.length).toBe(2);
+  await requests[0].continue();
+  await expect(item.locator('.problem')).toBeHidden();
+  await expect(item.locator('.window.ready')).toHaveCount(0);
+  await requests[1].continue();
+  await expect(item.locator(full)).toBeVisible();
+  await expect(tool(item).getByText('Recovered')).toBeVisible();
 });
 
 test('an interrupted load cannot resurrect a dismissed window, and a missing document can retry', async ({ page, artifacts }) => {

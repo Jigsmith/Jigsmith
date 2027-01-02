@@ -296,6 +296,12 @@ window.addEventListener('message', e => {
 
 function showStateDocument(doc) {
   liveStateDocument = doc;
+  // This answer identifies a running guest even when an image or font is
+  // still holding up both iframe load events. Only the trusted viewer can
+  // signal the enclosing canvas directly.
+  if (document.body?.dataset?.canvasWindow !== undefined) {
+    window.frameElement?.dispatchEvent(new Event('jigsmith:canvas-ready'));
+  }
   placeStateRefusals();
   if (refusedStateDocuments.has(doc)) showHeldEdits();
   // The load's own resync waited for the hold that a new document lifts.
@@ -695,6 +701,9 @@ window.addEventListener('message', function (e) {
     resyncState();
     return;
   }
+  // A listening guest updated itself. Its separate glance still needs
+  // fresh state on return, even though the guest needs no reload prompt.
+  if (d.changed > 0) invalidateGlance();
   // An artifact that listens updated itself, so saying "this tool's data
   // changed, reload it" would be noise reporting work already done.
   if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;

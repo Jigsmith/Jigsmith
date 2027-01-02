@@ -59,6 +59,11 @@ export function gestures(world, surface, app) {
       return;
     }
     const home = app.focused() && !!target.closest('.home,.handle');
+    if (app.focused() && !home && !pointers.size && event.pointerType === 'touch' && action?.matches('button')) {
+      action.setPointerCapture(event.pointerId);
+      begin('control', record(event));
+      return;
+    }
     if (app.focused() && (!home || pointers.size)) return;
     const pan = hand || space;
     const button = action && !action.matches('.launch,.name,.handle,.resize,.magnify');
@@ -101,6 +106,7 @@ export function gestures(world, surface, app) {
     if (!g.moved && Math.hypot(dx, dy) < (event.pointerType === 'touch' ? 6 : 3)) return;
     g.moved = true;
     suppressClick = true;
+    if (g.kind === 'control') return;
     const dt = p.at - g.last.at;
     if (dt > 0 && (p.x !== g.last.x || p.y !== g.last.y)) {
       const blend = 1 - Math.exp(-dt / 24);
@@ -143,7 +149,7 @@ export function gestures(world, surface, app) {
     else if (g.kind === 'home') {
       const close = g.moved && shouldDismiss(event.clientY - g.start.y, g.vy, g.direction, world.height);
       app.returnHome(close, g.vx, g.vy);
-    } else if (g.moved) {
+    } else if (g.moved && g.kind !== 'control') {
       if (g.item) world.remember([g.before]);
       if (g.kind !== 'resize') {
         world.toss(g.item || world.camera, g.guides?.vertical ? 0 : g.vx, g.guides?.horizontal ? 0 : g.vy);
@@ -155,6 +161,16 @@ export function gestures(world, surface, app) {
       if (hit) app.locate(hit);
     }
     gesture = null;
+    // Some browsers consume the compatibility click immediately after a
+    // flick. Act on the actual release and ignore a duplicate mouse click.
+    // Links, mouse input and keyboard activation keep native behavior.
+    if (!cancelled && event.pointerType === 'touch' && !suppressClick && !hand && !space) {
+      const button = event.target.closest('button');
+      if (button) {
+        suppressClick = true;
+        button.click();
+      }
+    }
     app.wake();
   }
 
