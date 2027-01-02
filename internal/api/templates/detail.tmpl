@@ -36,13 +36,10 @@
 <link rel="stylesheet" href="{{asset "gallery/modify-conversation.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">{{end}}
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
-{{/* htmx swaps the share panel's body after a grant, a revoke or a link
-     change (av-6m3e), and the posture mark and receipt after an origin
-     approval (av-mf1x); self-hosted from the app origin like every other
-     asset, never a CDN. Loaded only for the owner: a recipient's page has no
-     share controls and cannot approve an origin, so nothing on it changes
-     and it should not carry the library that refreshes them. */}}
-{{if or .Share .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{/* Every owner can receive a runtime network prompt. Its scanner warnings
+     use htmx even in a window without a share panel or a declared review.
+     Defer in Canvas so parsing the guest does not wait on this download. */}}
+{{if or (not .ReadOnly) .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"{{if .CanvasWindow}} defer{{end}}></script>{{end}}
 </head>
 <body {{if .CanvasWindow}}data-canvas-window data-canvas-glance="{{if .HasGlance}}true{{else}}false{{end}}" data-canvas-revision="{{.GlanceVersion}}"{{else}}class="pip-inset"{{end}} data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
   {{if or .RelayEnabled (not .ReadOnly)}}data-controller="{{if .RelayEnabled}}relay-host{{if not .ReadOnly}} {{end}}{{end}}{{if not .ReadOnly}}access-review{{end}}"{{end}}

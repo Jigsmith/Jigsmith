@@ -44,6 +44,7 @@ export default class extends Controller {
     this.events.on(this.dialog, 'modal:before-close', event => this.beforeClose(event));
     this.events.on(this.dialog, 'modal:closed', () => this.finish());
     this.events.on(document, 'prerenderingchange', () => this.present());
+    if (this.inCanvas) this.events.on(document, 'jigsmith:canvas-settled', () => this.present(!this.held));
     // Linking the final suggestion can leave nothing to reopen.
     if (!this.held) this.clearReviewURL();
     if (!this.held || this.inCanvas) {
@@ -86,7 +87,11 @@ export default class extends Controller {
   canPresent() {
     if (reviewActive(this.dialog) || this.stale || document.prerendering || document.visibilityState !== 'visible') return false;
     this.waiting = !this.held && !!document.querySelector('dialog[open]');
-    return !this.waiting;
+    if (this.waiting) return false;
+    // A window may leave the viewport while the approval check is in
+    // flight. Ask again immediately before acknowledging a first review.
+    return !this.inCanvas || !window.frameElement ||
+      window.frameElement.dispatchEvent(new Event('jigsmith:canvas-review', { cancelable: true }));
   }
 
   newRequests() {

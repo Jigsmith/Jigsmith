@@ -80,6 +80,11 @@ function makeView(item, plane) {
   return { item, root, face, caption, well, button };
 }
 
+function onScreen(item, { camera, width, height }) {
+  return Math.abs(item.x - camera.x) < (item.w + width / camera.zoom) / 2 &&
+    Math.abs(item.y - camera.y) < (item.h + height / camera.zoom) / 2;
+}
+
 function createWindow(view, invalidate) {
   const shell = view.shell = clone('window');
   const host = view.host = shell.querySelector('.runner');
@@ -400,10 +405,14 @@ export class Surface {
       if (active) paintFlight(view, world, flight);
       else if (!view.painted || view.active || view.live !== item.live || view.loaded !== view.ready ||
           view.w !== item.w && item.live || view.h !== item.h && item.live) paintRest(view);
-      if (view.launch && launch) {
+      // A restored window owns its place immediately. Wait to load its
+      // document until it enters the viewport. Once running it survives
+      // every pan, including one that takes it completely out of sight.
+      if (view.launch && launch && (active || (!moving && !inert && onScreen(item, world)))) {
         setTimeout(view.launch, 0);
         view.launch = null;
       }
+      if (view.ready) view.viewer.setForeground(!moving && !inert);
       view.painted = true;
       view.live = item.live;
       view.loaded = view.ready;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -15,6 +16,57 @@ import (
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/momja/Jigsmith/internal/store"
 )
+
+func TestCanvasNetworkWarningsBrowser(t *testing.T) {
+	t.Parallel()
+	ro := newTestRouter(t)
+	app := serveInferenceBrowser(t, ro, 0)
+	id := createArtifact(t, ro, map[string]any{
+		"title": "Weather", "body": `<script>fetch("https://weather.example.test", {mode:"no-cors"}).catch(() => {})</script>`,
+	})
+	b := newModalBrowser(t, 390)
+	const warning = `!!viewer.querySelector('#net-modal[open] #net-warning-list [data-network-warning=no_cors]')`
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.eval("window.viewer = document")
+	b.wait(warning)
+	b.run(chromedp.Navigate(app.URL+"/canvas"), chromedp.Click(chromedp.CSS(".launch")))
+	b.wait(`!!document.querySelector('.window.full.ready:not(.moving) .runner iframe')`)
+	b.eval("window.viewer = document.querySelector('.runner iframe').contentDocument")
+	b.wait(warning)
+}
+
+func TestCanvasRestoredReviewBrowser(t *testing.T) {
+	t.Parallel()
+	ro := newTestRouter(t)
+	withPlatformInference(t, ro)
+	app := serveInferenceBrowser(t, ro, 0)
+	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", libraryGrantForSave(t, ro), map[string]any{
+		"title": "Notes", "body": "<p>Draft</p>", "setup": map[string]any{"ai": map[string]string{"reason": "Summarize."}},
+	}), http.StatusCreated)
+	id := saved.Artifact.ID
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/canvas"))
+	// Simulate a saved layout with this window well outside the viewport.
+	b.eval(fmt.Sprintf(`localStorage.setItem('jigsmith.canvas.v1.' + (document.documentElement.dataset.pictureSession || 'local'),
+		JSON.stringify({items:[{id:%q, x:0, y:0, live:true}], fitted:false, camera:{x:0,y:1600,zoom:1}}))`, id))
+	b.run(chromedp.Reload())
+	b.wait(`document.querySelector('.window')?.getBoundingClientRect().bottom < 0`)
+	b.check(`!document.querySelector('.runner iframe')`)
+	// Framing a window under a modal must not consume the first review.
+	b.eval(`document.getElementById('canvas-help').click(); document.getElementById('fit').click()`)
+	b.wait(`!!document.querySelector('.window.ready .runner iframe')`)
+	b.eval("window.viewer = document.querySelector('.runner iframe').contentDocument")
+	b.wait(`!!viewer.querySelector('#live-artifact-frame[data-review-src]') && viewer.readyState === 'complete'`)
+	b.check(`document.querySelector('#guide[open]') && !viewer.querySelector('dialog[open]')`)
+	require.True(t, ownerReview(t, ro, id).NeedsReview())
+	b.eval(`document.getElementById('guide').close()`)
+	b.wait(`!!viewer.querySelector('#access-review[open] [data-kind=ai]') && !viewer.querySelector('#access-review [data-new]')`)
+	require.False(t, ownerReview(t, ro, id).NeedsReview())
+	// Panning a running document out of view must not unload or restart it.
+	b.eval(`document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', {deltaY:1600}))`)
+	b.wait(`document.querySelector('.window').getBoundingClientRect().bottom < 0`)
+	b.check(`document.querySelector('.runner iframe').contentDocument === viewer`)
+}
 
 // Run a real action, including discovery, worker and commit. The viewer
 // must outlive an attempted return while the POST is still in flight.

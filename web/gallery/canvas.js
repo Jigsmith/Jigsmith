@@ -419,6 +419,13 @@ function resize() {
   wake();
 }
 new ResizeObserver(resize).observe(stage);
+// A first-use review may become visible when a dialog closes, the hand
+// tool is released or a foreground login check reveals the canvas.
+document.addEventListener('close', wake, true);
+const visibility = new MutationObserver(wake);
+for (const node of [document.body, document.documentElement]) {
+  visibility.observe(node, { attributes: true, attributeFilter: ['class'] });
+}
 reduced.addEventListener('change', () => { world.reduced = reduced.matches; wake(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { controls.cancel(); save(); }

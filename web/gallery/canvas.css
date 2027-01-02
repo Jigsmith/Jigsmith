@@ -135,7 +135,7 @@ i.ph{pointer-events:none}
 .failed .runner{visibility:hidden}
 .window.moving .runner,.window:not(.ready) .runner,.held .runner{pointer-events:none}
 .window:not(.ready) .runner{background:color-mix(in srgb,var(--color-panel) 28%,transparent)}
-.window:not(.ready) .runner::after{content:"";position:absolute;top:0;left:0;width:30%;height:3px;background:var(--brand-blue);animation:loading 1s ease-in-out infinite alternate}
+.window:not(.ready) .runner:has(iframe)::after{content:"";position:absolute;top:0;left:0;width:30%;height:3px;background:var(--brand-blue);animation:loading 1s ease-in-out infinite alternate}
 @keyframes loading{to{transform:translateX(235%)}}
 .problem{position:absolute;inset:48px 0 0;padding:24px;background:var(--color-panel);text-align:center}
 .problem p{margin:16px auto;font-size:15px}

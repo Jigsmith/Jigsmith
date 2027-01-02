@@ -57,9 +57,27 @@ export function mountViewer(item, container, ready) {
   // subresources finish. Load still covers first-use reviews and failures.
   frame.addEventListener('jigsmith:canvas-ready', checkViewer);
   frame.addEventListener('load', checkViewer);
+  // A visible tab can still contain a covered, tiny or offscreen window.
+  // Hit-test only when a review is about to be shown, and retry only
+  // after the surface settles. A running guest never needs polling.
+  let foreground = false, waiting = false;
+  frame.addEventListener('jigsmith:canvas-review', event => {
+    waiting = !foreground;
+    if (foreground) {
+      const { x, y, width, height } = frame.getBoundingClientRect();
+      waiting = document.elementFromPoint(x + width / 2, y + height / 2) !== frame;
+    }
+    if (waiting) event.preventDefault();
+  });
   container.replaceChildren(frame);
   return {
     get hasGlance() { return hasGlance; },
+    setForeground(value) {
+      foreground = value;
+      if (!foreground || !waiting) return;
+      waiting = false;
+      frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-settled'));
+    },
     dispose: () => clearTimeout(timeout),
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
     takeChanges(preview) {
