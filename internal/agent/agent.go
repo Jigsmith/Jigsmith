@@ -147,6 +147,7 @@ type Manager struct {
 	startingThemes map[string]bool   // artifacts whose theme update is starting
 	previewPeriods map[string]string // continuity of the artifact's privacy default
 	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
+	devices        deviceClaims      // whose sign-out ends which work
 }
 
 // New materializes the extension and its relative imports
@@ -253,10 +254,18 @@ type CreateOpts struct {
 	IdleQuestionStream string
 	// MobileDeviceID is set by the foreground authorization layer only.
 	MobileDeviceID string
-	OwnerID        int64
-	Provider       string
-	Model          string
-	APIKey         string // decrypted, handed to the subprocess env only
+	// PageDeviceID is the device whose web view started the session. It runs
+	// as a browser's does, and ends when the device is revoked.
+	PageDeviceID string
+	// restart is the turn a paused phone conversation continues with.
+	restart *mobileRestart
+	// MobileThemes is whether the app that started this session can show a
+	// theme card. Builds from before the card cannot answer one.
+	MobileThemes bool
+	OwnerID      int64
+	Provider     string
+	Model        string
+	APIKey       string // decrypted, handed to the subprocess env only
 	// ThinkingLevel is the BYOK owner's preference; empty uses the instance
 	// baseline. Platform-paid sessions always use the instance baseline.
 	ThinkingLevel string
@@ -299,6 +308,13 @@ type CreateOpts struct {
 	// Everything else about the session is as for any other: a fresh
 	// credential, the owner's current key, the artifact as it is now.
 	ResumeSessionID string
+}
+
+// offersThemes reports whether the agent can ask the person for a theme: a
+// conversation about an existing artifact whose client can show the card.
+func (o CreateOpts) offersThemes() bool {
+	oneShot := o.WidgetOnly || o.HomeOnly || o.ThemeUpdate
+	return o.ArtifactID != "" && !oneShot && (o.MobileDeviceID == "" || o.MobileThemes)
 }
 
 // ErrSessionLive means a resume named a conversation that already has a live
@@ -531,8 +547,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if grant.Scope().Modify {
 		cmd.Env = append(cmd.Env, "JIGSMITH_MODIFY=1")
 	}
-	if opts.MobileDeviceID != "" {
-		cmd.Env = append(cmd.Env, "JIGSMITH_MOBILE=1")
+	if opts.offersThemes() {
+		cmd.Env = append(cmd.Env, "JIGSMITH_THEME_CARD=1")
 	}
 	if widget {
 		cmd.Env = append(cmd.Env, "JIGSMITH_WIDGET_ONLY=1", "JIGSMITH_WIDGET_DOCUMENT="+document)
@@ -572,6 +588,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}
 	spawned = true
 
+	mobile := newMobileObserver(opts, streamID, baseline)
+	if interrupted.phone != nil {
+		mobile = interrupted.phone.resumed(opts.restart)
+	}
 	s := &Session{
 		ID:                id,
 		OwnerID:           opts.OwnerID,
@@ -600,7 +620,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		prepared:          true,
 
 		transcriptBaseline: baseline,
-		mobile:             newMobileObserver(opts.MobileDeviceID, baseline),
+		mobile:             mobile,
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -620,7 +640,23 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		s.kill()
 		return nil, ErrSessionLive
 	}
-	delete(m.idleQuestions, id)
+	// The device may have been signed out while Pi started, before CloseDevice
+	// could see this session.
+	if err := m.devices.claim(grant, opts.PageDeviceID); err != nil {
+		m.mu.Unlock()
+		s.kill()
+		return nil, err
+	}
+	// Stop or signing out can drop the question while Pi starts. Then there is
+	// nothing left to restart.
+	if interrupted.stream != "" && m.idleQuestions[id].stream != interrupted.stream {
+		m.mu.Unlock()
+		s.kill()
+		return nil, ErrSessionLive
+	}
+	if opts.restart == nil { // AnswerPausedMobile keeps it until its reply is sent
+		delete(m.idleQuestions, id)
+	}
 	m.sessions[id] = s
 	m.mu.Unlock()
 	slog.InfoContext(ctx, "agent session started",
@@ -795,6 +831,7 @@ func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, 
 			affected = append(affected, s)
 		}
 	}
+	m.refreshPausedPhones(ownerID, artifactID)
 	m.mu.Unlock()
 	for _, s := range affected {
 		s.artifactStatePrivateChanged(artifactDefault)
@@ -1455,8 +1492,6 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	}
 	s.mu.Lock()
 	steer := s.streaming
-	s.lastActive = time.Now()
-	s.guardBlocked = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
 	// with it (api.versionProvenance reads it off the grant). Published as the
@@ -1495,6 +1530,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 				return err
 			}
 		}
+		if err := s.claimFor(ctx); err != nil {
+			return err
+		}
 		if err := publish(); err != nil {
 			return err
 		}
@@ -1507,6 +1545,8 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 			return ErrPromptWhileRunning
 		}
 		s.interactionsStopped = false
+		s.guardBlocked = false
+		s.lastActive = time.Now()
 		return nil
 	})
 	resp := response.line
@@ -1657,6 +1697,9 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
+// errNotWritten marks a command Pi certainly did not receive.
+var errNotWritten = errors.New("write to pi")
+
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
@@ -1680,8 +1723,11 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 		return rpcResponse{}, err
 	}
 	err = s.writePi(ctx, append(line, '\n'), admit)
-	if err != nil {
+	if errors.Is(err, errPartialWrite) {
 		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
+	}
+	if err != nil {
+		return rpcResponse{}, fmt.Errorf("%w: %w", errNotWritten, err)
 	}
 
 	timeout := time.NewTimer(2 * time.Minute)
@@ -1843,6 +1889,9 @@ func (s *Session) handleLine(line []byte) {
 		s.flushInFlightUsage()
 		go s.reconcileUsage()
 	case "tool_execution_end":
+		if !probe.IsError {
+			s.noteReplyReceived(probe.ToolCallID, probe.Result)
+		}
 		if probe.ToolCallID != "" {
 			s.expireInteractions(probe.ToolCallID)
 		}
@@ -1855,13 +1904,11 @@ func (s *Session) handleLine(line []byte) {
 				if res.Details["blocked"] == true {
 					requestID, _ := res.Details["requestId"].(string)
 					s.blockQuestionReply(requestID, probe.ToolCallID)
-				} else if id, ok := res.Details["requestId"].(string); ok {
-					s.mu.Lock()
-					if s.interactions[id].ToolCallID == probe.ToolCallID {
-						s.historyReplies = append(s.historyReplies, id)
-					}
-					s.mu.Unlock()
+				} else {
+					s.recordOutcome(InteractionQuestions, probe.ToolCallID)
 				}
+			case "theme_chosen":
+				s.recordOutcome(InteractionTheme, probe.ToolCallID)
 			case "artifact_saved":
 				s.noteArtifactSaved(res.Details)
 			case "state_changed":
@@ -2201,11 +2248,15 @@ func (s *Session) kill() {
 
 func (s *Session) markStopping() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.markStoppingLocked()
+}
+
+func (s *Session) markStoppingLocked() {
 	s.stopping = true
 	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
-	s.mu.Unlock()
 }
 
 func truncate(s string, n int) string {

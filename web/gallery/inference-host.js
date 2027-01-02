@@ -46,6 +46,7 @@ export function connectInferenceHost({ artifactId, title }) {
   // a loop, is refused without raising the dialog again. Reloading the page,
   // or allowing it under Edit → Permissions or Settings, asks afresh.
   const declined = new Set();
+  const refusedByApp = new Set(); // documents the iPhone app's own question was declined for
 
   function stateFor(id, sender, headers, fresh = false) {
     // A preview can reuse the channel. A live edit can also reuse the
@@ -210,6 +211,7 @@ export function connectInferenceHost({ artifactId, title }) {
       if (declined.has(channel)) { fail('not_approved', msg('inference.notAllowed')); return; }
       if (!(await ask(id, channel, headers, st, frame))) { fail('not_approved', msg('inference.notAllowed')); return; }
     }
+    if (refusedByApp.has(channel)) { fail('not_approved', msg('gallery.aiNotAllowed')); return; }
     let payload = d.payload ?? null;
     if (d.op === 'complete') {
       const checked = prepareCompletePayload(payload);
@@ -236,6 +238,12 @@ export function connectInferenceHost({ artifactId, title }) {
     }
     const body = await res.json().catch(() => ({}));
     if (res.ok) { reply({ ok: true, value: body.value }); return; }
+    if (res.status === 403 && typeof body.error === 'string') {
+      // The app refused before anything was sent (api.js). Ask once a visit.
+      refusedByApp.add(channel);
+      fail('not_approved', body.error);
+      return;
+    }
     const err = body.error && typeof body.error === 'object' ? body.error : { code: 'provider_error' };
     if (err.code === 'limit_reached') showBanner('limit', err.message || msg('inference.limitReached'));
     if (err.code === 'no_key') showBanner('no_key', msg('inference.noKeyBanner'), true);

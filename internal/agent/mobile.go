@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -27,12 +26,24 @@ type MobileChat struct {
 	Partial     string              `json:"partial,omitempty"`
 	Omitted     bool                `json:"omitted,omitempty"`
 	Pending     *MobileQuestions    `json:"pending,omitempty"`
+	Theme       *MobileTheme        `json:"theme,omitempty"`
+	// PrivateState is the artifact's saved-data setting as this view is
+	// delivered. The API reads it from the library then.
+	PrivateState bool `json:"private_state"`
 }
 
 type MobileQuestions struct {
 	ID        string     `json:"id"`
 	Revision  uint64     `json:"revision"`
 	Questions []Question `json:"questions"`
+}
+
+// MobileTheme is an open theme card. Look is set once the choice is saved but
+// its result still has to reach the agent.
+type MobileTheme struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
+	Look     string `json:"look,omitempty"`
 }
 
 type promptRecord struct {
@@ -44,19 +55,42 @@ type promptRecord struct {
 // A short wait returns a complete, bounded replacement. Background suspension
 // or losing a response can neither duplicate a delta nor send a prompt.
 type mobileObserver struct {
-	device  string
+	device string
+	// stream names the view the app is reading. It outlives a process that is
+	// replaced after an idle question, so the app never has to switch streams.
+	stream string
+	// themes is whether this build of the app can show a theme card.
+	themes  bool
 	chat    MobileChat
 	wake    chan struct{}
 	prompts map[string]promptRecord
+	// turn is the latest request, kept to restart it if its process ends
+	// while a question waits.
+	turn mobileTurn
+	// reply stands in for the next user message: a restarted turn repeats the
+	// request to the model, and the app shows only the answer that was new.
+	reply *TranscriptMessage
+}
+
+type mobileTurn struct{ message, zone string }
+
+// mobileRestart is a turn that repeats an earlier request. The app shows reply,
+// the part it has not seen.
+type mobileRestart struct {
+	turn  mobileTurn
+	reply *TranscriptMessage
 }
 
 var ErrMobilePrompt = errors.New("check this conversation before sending another request")
 
-func newMobileObserver(device string, baseline []TranscriptMessage) *mobileObserver {
-	if device == "" {
+// mobileWait bounds one poll, so the HTTP layer can recheck enrollment.
+const mobileWait = 7 * time.Second
+
+func newMobileObserver(opts CreateOpts, stream string, baseline []TranscriptMessage) *mobileObserver {
+	if opts.MobileDeviceID == "" {
 		return nil
 	}
-	o := &mobileObserver{device: device, prompts: map[string]promptRecord{}}
+	o := &mobileObserver{device: opts.MobileDeviceID, stream: stream, themes: opts.MobileThemes, prompts: map[string]promptRecord{}}
 	o.chat.Phase = "ready"
 	o.chat.Revision = 1
 	o.chat.Messages = []TranscriptMessage{}
@@ -68,6 +102,17 @@ func newMobileObserver(device string, baseline []TranscriptMessage) *mobileObser
 
 func (s *Session) OnDevice(device string) bool {
 	return device != "" && s.mobile != nil && s.mobile.device == device
+}
+
+// ServesStream reports whether this process is the one behind the view the
+// device is reading.
+func (s *Session) ServesStream(device, stream string) bool {
+	return s.OnDevice(device) && s.mobile.stream == stream
+}
+
+// MobileRef names this conversation as its device reads it.
+func (s *Session) MobileRef() MobileRef {
+	return MobileRef{OwnerID: s.OwnerID, DeviceID: s.mobile.device, SessionID: s.ID, StreamID: s.mobile.stream}
 }
 
 // OnAnyDevice reports whether the session was started from the native app.
@@ -86,35 +131,80 @@ func clip(text string, n int) string {
 }
 
 func (o *mobileObserver) add(row TranscriptMessage) {
-	if row.Theme != nil {
-		// The iPhone app has no theme-choice card; omit that transcript row.
+	if row.Theme != nil && !o.themes {
 		return
 	}
-	if row.Questions != nil {
-		for _, q := range row.Questions.Questions {
-			o.add(TranscriptMessage{Role: "assistant", Text: q.Question})
-		}
-		for _, answer := range row.Questions.Answers {
-			o.add(TranscriptMessage{Role: "user", Text: strings.TrimSpace(strings.Join(answer.Selected, ", ") + " " + answer.Text)})
-		}
-		if row.Questions.Message != "" {
-			o.add(TranscriptMessage{Role: "user", Text: row.Questions.Message})
-		}
-		return
-	}
+	row = compact(row)
 	rows := o.chat.Messages
-	row.Text = clip(row.Text, 12<<10)
-	size := len(row.Text)
+	size := row.size()
 	first := len(rows)
-	for first > 0 && len(rows)-first < 63 && size+len(rows[first-1].Text) <= 64<<10 {
+	for first > 0 && len(rows)-first < 63 && size+rows[first-1].size() <= 64<<10 {
 		first--
-		size += len(rows[first].Text)
+		size += rows[first].size()
 	}
 	if first > 0 {
 		o.chat.Omitted = true
 		rows = slices.Clone(rows[first:])
 	}
 	o.chat.Messages = append(rows, row)
+}
+
+// compact bounds one row. An answered question keeps its words and drops the
+// choices the person did not pick.
+func compact(row TranscriptMessage) TranscriptMessage {
+	row.Text = clip(row.Text, 12<<10)
+	if row.Questions == nil {
+		return row
+	}
+	asked := cloneQuestionRequest(row.Questions)
+	asked.ID, asked.ToolCallID = "", ""
+	asked.Message = clip(asked.Message, 8<<10)
+	for i := range asked.Questions {
+		asked.Questions[i].Options = nil
+		asked.Questions[i].Question = clip(asked.Questions[i].Question, 3<<10)
+	}
+	for i := range asked.Answers {
+		asked.Answers[i].Text = clip(asked.Answers[i].Text, 6<<10)
+	}
+	row.Questions = asked
+	return row
+}
+
+func (row TranscriptMessage) size() int {
+	size := len(row.Text)
+	if row.Questions == nil {
+		return size
+	}
+	size += len(row.Questions.Message)
+	for _, question := range row.Questions.Questions {
+		size += len(question.Question)
+	}
+	for _, answer := range row.Questions.Answers {
+		size += len(answer.Text)
+		for _, choice := range answer.Selected {
+			size += len(choice)
+		}
+	}
+	return size
+}
+
+// settled records what the person decided once the agent has received it. A
+// reply the usage policy refused never gets here, so it is never shown as sent.
+func (o *mobileObserver) settled(interaction Interaction) {
+	interaction = interactionSnapshot(interaction)
+	switch {
+	case interaction.Pending():
+		return
+	case interaction.Questions != nil:
+		o.add(TranscriptMessage{Role: "questions", Questions: interaction.Questions})
+	case interaction.Theme != nil:
+		o.add(TranscriptMessage{Role: "theme", Theme: &ThemeRequest{
+			Look: interaction.Theme.Look, Cancelled: interaction.Theme.Cancelled, Expired: interaction.Theme.Expired,
+		}})
+	default:
+		return
+	}
+	o.notify()
 }
 
 func (o *mobileObserver) notify() {
@@ -154,8 +244,14 @@ func (o *mobileObserver) observe(line []byte) {
 			return
 		}
 		o.chat.Partial = ""
+		if msg.Role == "user" && o.reply != nil {
+			o.add(*o.reply)
+			o.reply = nil
+			break
+		}
 		for _, row := range project([]piMessage{{Role: msg.Role, Content: msg.Content}}, nil) {
-			if row.Questions == nil {
+			// Both are recorded with their outcome (settled).
+			if row.Questions == nil && row.Theme == nil {
 				o.add(row)
 			}
 		}
@@ -180,8 +276,8 @@ func (o *mobileObserver) observe(line []byte) {
 		o.chat.Phase = "blocked"
 	case "jigsmith_spend_cap":
 		o.chat.Phase = "allowance"
-	case "jigsmith_interaction":
-		// Read the current interaction under the same lock at delivery.
+	case "jigsmith_interaction", "jigsmith_privacy":
+		// Both are read again at delivery.
 	case "agent_settled":
 		if o.chat.Phase == "working" || o.chat.Phase == "sending" {
 			o.chat.Phase = "ready"
@@ -208,7 +304,7 @@ func (s *Session) MobileUpdates(ctx context.Context, since uint64) (MobileChat, 
 		}
 		wake := o.wake
 		s.mu.Unlock()
-		timer := time.NewTimer(7 * time.Second)
+		timer := time.NewTimer(mobileWait)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -224,27 +320,41 @@ func (s *Session) MobileUpdates(ctx context.Context, since uint64) (MobileChat, 
 	if s.closed || s.stopping {
 		return MobileChat{}, ErrMobilePrompt
 	}
-	out := o.chat
+	return s.mobileChatLocked(), nil
+}
+
+// mobileChatLocked is the complete view the app shows. The caller holds mu.
+func (s *Session) mobileChatLocked() MobileChat {
+	out := s.mobile.chat
 	out.SessionID = s.ID
-	out.StreamID = s.StreamID
+	out.StreamID = s.mobile.stream
 	out.ArtifactID = s.ArtifactID()
 	out.Messages = slices.Clone(out.Messages)
 	if out.Messages == nil {
 		out.Messages = []TranscriptMessage{}
 	}
+	// One card at a time, in the order the agent opened them.
+	var next *Interaction
 	for _, q := range s.interactions {
-		if q.Pending() && q.Kind == InteractionQuestions && q.Questions != nil {
-			out.Pending = &MobileQuestions{ID: q.ID, Revision: q.Revision, Questions: cloneQuestionRequest(q.Questions).Questions}
-			break
+		if q.Pending() && (q.Questions != nil || q.Theme != nil) && (next == nil || q.order < next.order) {
+			next = &q
 		}
 	}
-	return out, nil
+	switch {
+	case next == nil:
+	case next.Questions != nil:
+		out.Pending = &MobileQuestions{ID: next.ID, Revision: next.Revision, Questions: cloneQuestionRequest(next.Questions).Questions}
+	default:
+		out.Theme = &MobileTheme{ID: next.ID, Revision: next.Revision, Look: next.Theme.Look}
+	}
+	return out
 }
 
 // MobilePrompt reserves the request ID before writing Pi's stdin. A repeated
 // accepted ID is a read, including after settlement. An uncertain admission
 // cannot be submitted again. The process ID is separately checked by the API.
-func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string) error {
+// held is checked as the prompt is written; a prompt it refuses was never sent.
+func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string, held func() error) error {
 	digest := sha256.Sum256([]byte(zone + "\x00" + message))
 	s.mu.Lock()
 	o := s.mobile
@@ -264,32 +374,57 @@ func (s *Session) MobilePrompt(ctx context.Context, id, message, zone string) er
 		return ErrMobilePrompt
 	}
 	o.prompts[id] = promptRecord{digest: digest}
-	o.chat.Phase = "sending"
-	o.notify()
+	o.begin(mobileTurn{message, zone}, nil)
 	s.mu.Unlock()
-	err := s.PromptIdle(ctx, message, nil, nil, zone)
+	err := s.prompt(ctx, message, nil, nil, zone, true, held)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {
 		o.prompts[id] = promptRecord{digest: digest, accepted: true}
 		o.chat.LastRequest = id
-	} else if o.chat.Phase == "sending" {
-		o.chat.Phase = "failed"
+	}
+	if errors.Is(err, ErrPrivacyChanged) {
+		delete(o.prompts, id)
+	}
+	o.sent(err)
+	return err
+}
+
+func (o *mobileObserver) begin(turn mobileTurn, reply *TranscriptMessage) {
+	o.turn, o.reply = turn, reply
+	o.chat.Phase = "sending"
+	o.notify()
+}
+
+func (o *mobileObserver) sent(err error) {
+	if err != nil && o.chat.Phase == "sending" {
+		switch {
+		case errors.Is(err, ErrPrivacyChanged):
+			o.chat.Phase = "ready"
+		case errors.Is(err, ErrInteractionStopping):
+			o.chat.Phase = "stopped"
+		default:
+			o.chat.Phase = "failed"
+		}
 	}
 	o.notify()
-	return err
 }
 
 // Revoke the sidecar credential as well as disconnecting waiting readers.
 func (m *Manager) CloseDevice(owner int64, device string) {
+	if device == "" {
+		return
+	}
+	m.devices.end(device)
 	var closing []*Session
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if s.OwnerID == owner && s.OnDevice(device) {
+		if s.OwnerID == owner && slices.Contains(s.grant.Devices(), device) {
 			s.markStopping()
 			closing = append(closing, s)
 		}
 	}
+	m.forgetPausedDevice(owner, device)
 	m.mu.Unlock()
 	for _, s := range closing {
 		m.cfg.Credentials.Revoke(s.grant)

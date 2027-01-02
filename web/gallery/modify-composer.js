@@ -21,7 +21,9 @@
 // outside.
 
 import { msg } from './messages.js';
+import { askToUseAI } from './api-module.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
+import { keepUnsent, unsent } from './unsent.js';
 
 const SEND_LABEL = msg("modify.composer.send");
 const QUEUE_LABEL = msg("modify.composer.queueChange");
@@ -37,7 +39,7 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 
 // pulseMark points the person's eye at the mark in the artifact (the shell's
 // light); marks.highlight asks the pen to outline it in the frame.
-export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
+export function connectModifyComposer({ root, artifactId, marks, setPen, submit, openComposer, pulseMark }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
   const requestHint = request?.placeholder;
@@ -71,6 +73,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   // The draft: the words and the run's identity. The marks themselves belong to
   // the mark service; this module only shows them.
+  const unsentName = 'request ' + artifactId;
   let draftId = nextDraftId();
   let connectionId = connection?.dataset.connectionId;
   let connectionField = null;
@@ -165,6 +168,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     cleanups.push(() => observer.disconnect());
   }
 
+  if (request && !request.value) request.value = unsent(unsentName) ?? '';
   setMarks(marks.getState?.() ?? null);
   autoGrow();
   paint();
@@ -229,10 +233,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     marks.hold?.(carried);
     sending = true;
     notice = '';
-    paint();
     let result;
     try {
-      result = await submit(submitted);
+      result = await submitAllowed(submitted);
     } catch {
       result = { kind: 'rejected', message: msg("modify.sendFailed") };
     }
@@ -266,6 +269,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     }
     paint();
     return result;
+  }
+
+  // In the iPhone app the person may first be asked to allow AI, and until they
+  // answer nothing says the request is being sent.
+  async function submitAllowed(submitted) {
+    const allowed = askToUseAI();
+    if (allowed && !await allowed) return { kind: 'rejected', message: msg('gallery.aiNotAllowed') };
+    paint();
+    return submit(submitted);
   }
 
   // Clear only what the send carried away: text that is still exactly what was
@@ -541,6 +553,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     syncConnection();
     syncHint();
     const snapshot = draft();
+    if (request) keepUnsent(unsentName, request.value);
     const ready = sendable(snapshot);
     if (replySend) replySend.disabled = run.phase !== 'asking' && !ready;
     const working = run.phase === 'working' || run.phase === 'asking';
@@ -609,6 +622,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function restoreDraft(incoming) {
     if (!incoming || typeof incoming !== 'object') return false;
+    // After a reload the page may have kept the same words itself (unsent.js).
+    if (incoming.text && incoming.text === request?.value && !incoming.marks?.length && !incoming.connectionId) return true;
     // Never overwrite a draft the person is writing; restoring is for a draft
     // this composer itself lost (a held request, a failure, a surface swap).
     if (!draftIsEmpty() && incoming.id !== draftId) return false;

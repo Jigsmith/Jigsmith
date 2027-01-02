@@ -37,7 +37,7 @@ func TestRunningSessionsMarkTheNativeAppsRuns(t *testing.T) {
 	for id, device := range map[string]string{"browser": "", "native": "device-1"} {
 		grant, err := registry.IssueSession(1, "artifact-"+id, id, "", device)
 		require.NoError(t, err)
-		manager.sessions[id] = &Session{ID: id, OwnerID: 1, grant: grant, streaming: true, mobile: newMobileObserver(device, nil)}
+		manager.sessions[id] = &Session{ID: id, OwnerID: 1, grant: grant, streaming: true, mobile: newMobileObserver(CreateOpts{MobileDeviceID: device}, "", nil)}
 	}
 	native := map[string]bool{}
 	for _, run := range manager.RunningSessions(1) {

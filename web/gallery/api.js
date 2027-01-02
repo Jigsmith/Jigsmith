@@ -109,7 +109,7 @@
     if (opts.body !== undefined && opts.body !== null && !hasContentType) {
       opts.headers['Content-Type'] = 'application/json';
     }
-    return fetchRenewingSession(path, opts);
+    return window.fetchInApp(path, opts, function() { return fetchRenewingSession(path, opts); });
   }
 
   // A hosted session token lives about a minute, and ClerkJS renews it on a
@@ -247,6 +247,31 @@
     });
   }
 
+
+  // Inside the iPhone app (WebLibrary.swift) a request needs two things a
+  // browser's does not. The app asks once before anything goes to an AI
+  // provider, and remembers the answer. And it holds the only credential that
+  // can renew this page's session: the server refuses an ended one before any
+  // handler runs, so the same request may go once more after a renewal.
+  // Artifact frames can reach these handlers, which answer only this page.
+  var AI_REQUEST = /^\/api\/(?:agent\/sessions\/[^/]+\/(?:prompt|(?:interactions|questions)\/[^/]+)|artifacts\/[^/]+\/(?:(?:home-)?widget\/generate|themes\/update|inference))(?:\?|$)/;
+
+  // Whether the app lets this account use AI, or null where nothing asks.
+  window.askToUseAI = function() {
+    var app = window.webkit?.messageHandlers?.jigsmithAI;
+    return app ? app.postMessage('ask') : null;
+  };
+
+  window.fetchInApp = async function(path, opts, go) {
+    var method = (opts?.method || 'GET').toUpperCase();
+    var asked = method === 'POST' && AI_REQUEST.test(path) ? window.askToUseAI() : null;
+    if (asked && !await asked) return refused(msg('gallery.aiNotAllowed'));
+    var response = await go();
+    var app = window.webkit?.messageHandlers?.jigsmithSession;
+    if (response.status !== 401 || !app || !await app.postMessage('renew')) return response;
+    if (opts?.signal?.aborted) throw opts.signal.reason;
+    return go();
+  };
 
   // apiFetch is fetch against this app's API, credentialed for this visitor.
   // A JSON body gets its Content-Type here so callers stop repeating it.

@@ -490,6 +490,7 @@ func (s *SQLiteStore) DeleteSession(ctx context.Context, id string) error {
 func (s *SQLiteStore) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM home_receipts WHERE expires<=unixepoch();
         DELETE FROM mobile_devices WHERE expires<=unixepoch();
+        DELETE FROM mobile_web_sessions WHERE expires<=unixepoch();
         DELETE FROM mobile_pairing WHERE expires<=unixepoch();
         DELETE FROM mobile_tokens WHERE refresh_until<=unixepoch()`); err != nil {
 		return 0, err

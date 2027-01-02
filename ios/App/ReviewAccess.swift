@@ -19,8 +19,7 @@ struct ReviewAccess: View {
                     } description: {
                         Text(invalidated)
                     } actions: {
-                        Button("Back to preview") { dismiss() }
-                            .buttonStyle(.borderedProminent)
+                        Button("Back to preview") { dismiss() }.buttonStyle(PrimaryButton())
                     }
                     .accessibilityIdentifier("review-invalidated")
                 } else {
@@ -41,41 +40,45 @@ struct ReviewAccess: View {
     }
 
     private var rules: some View {
-        List {
+        SheetPage {
             Section {
-                Text(verbatim: review.projection.title).font(.title2.bold())
+                Text(verbatim: review.projection.title).font(.headline(size: 24))
                 if let account = session.account {
-                    Text(account.name)
-                    if let server = session.accountServer {
-                        Text(verbatim: server).font(.callout).foregroundStyle(.secondary)
-                    }
+                    AccountRow(name: account.name, server: session.accountServer)
                 }
                 if review.review.mode == "shared" {
                     Label("Everyone who shares this data can see your changes.", systemImage: "person.2")
-                        .font(.callout.bold())
+                        .font(.brand(.callout, .semibold))
                 } else {
-                    Text("Uses your own saved data for this artifact.").font(.callout)
+                    Text("Uses your own saved data for this artifact.").font(.brand(.callout))
                 }
             }
-            Section("Visible or used to calculate the preview") {
+            Section {
                 ForEach(review.review.access.reads, id: \.self) { rule in AccessRule(rule: rule) }
+            } header: {
+                SheetHeading("What this widget reads")
             }
-            Section("Changes you can make") {
+            Section {
                 if review.review.access.writes.isEmpty { Text("None. This widget is read-only.") }
                 ForEach(review.review.access.writes, id: \.self) { rule in AccessRule(rule: rule) }
+            } header: {
+                SheetHeading("Changes you can make")
             }
-            Section("On this device") {
-                Text("iOS can show widgets while locked, in StandBy and in other system views. Jigsmith marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
-                Text("Allowing this widget won’t add it to your Home Screen, run an agent or connect a service.")
-            }.font(.callout)
-            if let problem { Text(problem).font(.callout).accessibilityIdentifier("approval-error") }
+            Section {
+                TitledRow("Locked device", "iOS can show widgets while locked, in StandBy and in other system views. You must unlock it to make changes. To hide all details, use Settings.")
+                TitledRow("What allowing does", "Lets this device show the widget. It won’t add it to your Home Screen, run an agent or connect a service.")
+            } header: {
+                SheetHeading("On this device")
+            }
+            if let problem { Text(problem).font(.brand(.callout)).accessibilityIdentifier("approval-error") }
             Section {
                 Button {
                     Task { await approve() }
                 } label: {
                     if working { ProgressView("Allowing widget") }
-                    else { Text("Allow on this device").fontWeight(.semibold) }
+                    else { Text("Allow on this device") }
                 }
+                .buttonStyle(PrimaryButton()).fillsRow()
                 .accessibilityIdentifier("allow-widget")
                 .disabled(working)
             }
@@ -166,21 +169,21 @@ struct AccessRule: View {
             Text(verbatim: rule).font(.caption.monospaced()).textSelection(.enabled)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: title).font(.subheadline.weight(.semibold))
+                Text(verbatim: title).font(.brand(.subheadline, .semibold))
                 if let spec {
                     if !spec.location.isEmpty {
-                        Text(verbatim: spec.location).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: spec.location).font(.brand(.caption)).foregroundStyle(.mutedInk)
                     }
-                    if let filter = spec.filter { Text("Matches \(filter)").font(.caption) }
+                    if let filter = spec.filter { Text("Matches \(filter)").font(.brand(.caption)) }
                     if let fields = spec.addedFields {
-                        Text("Adds \(fields)").font(.caption)
-                        if let limit = spec.limit { Text("Entry limit · \(limit)").font(.caption) }
+                        Text("Adds \(fields)").font(.brand(.caption))
+                        if let limit = spec.limit { Text("Entry limit · \(limit)").font(.brand(.caption)) }
                     }
                     if let limit = spec.limitBy {
-                        Text("Cannot exceed the value of “\(limit)”.").font(.caption)
+                        Text("Cannot exceed the value of “\(limit)”.").font(.brand(.caption))
                     }
                     if let min = spec.min, let max = spec.max {
-                        Text("Range \(min) to \(max)").font(.caption)
+                        Text("Range \(min) to \(max)").font(.brand(.caption))
                     }
                 }
             }

@@ -279,7 +279,6 @@ export default function (pi: ExtensionAPI) {
 	// The server independently enforces this allowlist on the grant.
 	const themeUpdate = process.env.JIGSMITH_THEME_UPDATE === "1";
 	const oneShot = themeUpdate || process.env.JIGSMITH_WIDGET_ONLY === "1";
-	const mobile = process.env.JIGSMITH_MOBILE === "1";
 	const hostedActions = !oneShot && process.env.JIGSMITH_HOSTED_ACTIONS === "1";
 	const document = process.env.JIGSMITH_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
 	const permitted = new Set(themeUpdate
@@ -319,14 +318,14 @@ export default function (pi: ExtensionAPI) {
 			widgetSnapshot = { body: null, revision: a.widget_revision };
 		}
 	}
-	// A background action has no chat surface to answer a dialog. The iPhone
-	// app has its own transcript and no theme-choice card yet.
+	// A background action has no chat surface to answer a dialog.
 	if (!oneShot) registerQuestions(pi);
 	const browserModify = !oneShot && process.env.JIGSMITH_MODIFY === "1" && !!boundArtifactId;
 	if (browserModify) {
 		registerPermissions(pi, api, requireBoundArtifact);
 	}
-	if (browserModify && !mobile) registerTheme(pi);
+	// The server knows which clients can show the card.
+	if (process.env.JIGSMITH_THEME_CARD === "1") registerTheme(pi);
 	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC

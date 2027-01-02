@@ -43,7 +43,7 @@ func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
 	assert.Empty(t, interaction.Theme.Look)
 
 	require.ErrorIs(t, s.Prompt(context.Background(), "change it instead", nil, nil, ""), ErrThemePending)
-	require.ErrorIs(t, s.AnswerQuestions("theme-1", QuestionResponse{Cancelled: true}), ErrQuestionExpired)
+	require.ErrorIs(t, s.AnswerQuestions(t.Context(), "theme-1", QuestionResponse{Cancelled: true}), ErrQuestionExpired)
 	assert.Empty(t, input.String())
 
 	require.NoError(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,

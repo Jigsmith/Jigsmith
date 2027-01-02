@@ -114,7 +114,8 @@ export function parseModifyEntry(search, { liveSession = '', reloadSession = fal
   }
   if (params.get('modify') !== '1') return { kind: 'none' };
   if (params.get('build') === '1') return { kind: 'build' };
-  return { kind: 'modify' };
+  const suggestion = params.get('suggest');
+  return suggestion ? { kind: 'modify', suggestion } : { kind: 'modify' };
 }
 
 /* The address left after the transient entry flags are spent: `modify` and
@@ -125,6 +126,7 @@ export function modifyEntryURL(location, entry) {
   const params = new URLSearchParams(location?.search || '');
   params.delete('modify');
   params.delete('build');
+  params.delete('suggest');
   params.delete('connection');
   // A saved_session that is now only a transcript is named as one, so the
   // address keeps reading it and stops asking to reattach.
@@ -209,6 +211,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // The conversation on a phone. On a wide window it is never shown, and does
   // nothing.
+  const isEmpty = () => !elements.messages?.children?.length;
   let sheetSize;
   let sheetStill = false;
   let hasOpened = false;
@@ -219,7 +222,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     ground: elements.conversationGround,
     scroller: elements.transcript,
     inUse: () => !isWide(),
-    hangs: () => root.dataset.modifyReadingHistory === 'true',
+    // History and the guide in an empty conversation are read from their start.
+    hangs: () => root.dataset.modifyReadingHistory === 'true' || isEmpty(),
     barTop: () => elements.bar?.getBoundingClientRect?.().top ?? viewport().height,
     // The strip over a full sheet pads itself by the window's unusable top.
     safeTop: () => parseFloat(window.getComputedStyle?.(elements.float)?.paddingTop) || 0,
@@ -360,7 +364,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         coveringBar = stageFrame().top + size.height - bar.top;
       }
       if (coveringBar !== null && scale > 0) {
-        const barTop = size.height - coveringBar;
+        const barTop = stageFrame().top + size.height - coveringBar;
         cover = Math.max(0, Math.round((box.y + box.height - barTop + BAR_CLEARANCE_GAP_PX) / scale));
       }
     }
@@ -375,19 +379,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.setUnseen(isTucked() || Boolean(root.classList?.contains?.('modify-float-dragging')));
   }
 
-  // The stage's own box, before any transform: the light is laid over the same
-  // area, outside it in the page, and the artifact's box is relative to it.
+  // The stage's own box, before any transform. It keeps clear of a phone's
+  // status bar and camera, so it need not start at the window's corner.
   function stageFrame() {
     const stage = elements.stage;
     const size = stageSize();
     return { left: stage?.offsetLeft || 0, top: stage?.offsetTop || 0, width: size.width, height: size.height };
-  }
-
-  // The light's canvas runs from the stage's corner to the window's foot: the
-  // floating picture can sit lower than the stage's own area reaches.
-  function lightFrame() {
-    const frame = stageFrame();
-    return { ...frame, height: Math.max(frame.height, viewport().height - frame.top) };
   }
 
   function fitInto(space, size) {
@@ -427,11 +424,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function floatArea() {
     const size = viewport();
     const margin = size.width >= WIDE_MIN_WIDTH_PX ? FLOAT_MARGIN_WIDE_PX : FLOAT_MARGIN_PX;
+    const { left, width } = stageFrame();
     const head = elements.conversationHead?.getBoundingClientRect?.();
     const foot = elements.conversationFoot?.getBoundingClientRect?.();
     const top = (head && head.height ? head.bottom : 0) + margin;
     const bottom = (foot && foot.height ? foot.top : size.height) - margin;
-    return { x: margin, y: top, width: Math.max(1, size.width - 2 * margin), height: Math.max(1, bottom - top) };
+    return { x: left + margin, y: top, width: Math.max(1, width - 2 * margin), height: Math.max(1, bottom - top) };
   }
 
   function floatBox(size, shown = shownPlacement()) {
@@ -612,6 +610,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   function artifactBox(size) {
     const wide = isWide();
+    const frame = stageFrame();
     if (isThumbnail()) return conversationBox(size);
     // Modifying, the artifact is set back a little on every side.
     if (state.intent === 'modify') {
@@ -626,13 +625,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         bottom = Math.min(bottom, height - restingBar);
       }
       return fitInto({
-        x: inset,
-        y: inset,
+        x: frame.left + inset,
+        y: frame.top + inset,
         width: Math.max(1, width - 2 * inset),
         height: Math.max(1, bottom - inset)
       }, size);
     }
-    return { x: 0, y: 0, width: size.width, height: size.height };
+    return { x: frame.left, y: frame.top, width: size.width, height: size.height };
   }
 
   function isWide() {
@@ -653,10 +652,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const stage = elements.stage;
     if (!stage) return;
     const scale = size.width > 0 ? box.width / size.width : 1;
-    const identity = Math.abs(scale - 1) < 0.001 && Math.abs(box.x) < 0.5 && Math.abs(box.y) < 0.5;
+    const frame = stageFrame();
+    const x = box.x - frame.left;
+    const y = box.y - frame.top;
+    const identity = Math.abs(scale - 1) < 0.001 && Math.abs(x) < 0.5 && Math.abs(y) < 0.5;
     if (stage.style) {
       stage.style.transformOrigin = '0 0';
-      stage.style.transform = identity ? '' : `translate(${round(box.x)}px, ${round(box.y)}px) scale(${scale.toFixed(4)})`;
+      stage.style.transform = identity ? '' : `translate(${round(x)}px, ${round(y)}px) scale(${scale.toFixed(4)})`;
     }
     // The thumbnail is a picture of the artifact, not a second copy of it: it is
     // out of the tab order and inert, and the handle laid over it is the way back.
@@ -780,7 +782,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     drawStage(box, size);
     reportBarCover(box, size);
     syncGlowSeen();
-    glow.surround(lightFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
+    // The picture floats outside the stage's own area, so the light has the window.
+    glow.surround(viewport(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
     sheet.layout();
     syncWaysBack();
@@ -868,8 +871,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // 120; the entrance, a pulse and a working agent get every frame.
     const IDLE_FRAME_MS = 30;
 
-    // The light's canvas covers an area of the page and draws around the
-    // artifact's box (target, relative to the area's corner).
+    // The light's canvas covers the window and draws around the artifact's box.
     let extent = null;
     const bounds = () => extent || stageSize();
     let target = null;
@@ -879,8 +881,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       target = box;
       corner = radius;
       if (container?.style && area) {
-        container.style.left = round(area.left) + 'px';
-        container.style.top = round(area.top) + 'px';
         container.style.width = round(area.width) + 'px';
         container.style.height = round(area.height) + 'px';
       }
@@ -1191,9 +1191,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // A question, a connection to decide on, or a turn to read from its start
     // gets all the room there is, and can be scrolled to before the sheet lands.
     // One with nothing in it yet needs no more than half.
-    const empty = !elements.messages?.children?.length;
     const shown = anchor || source === 'question' || source === 'connection';
-    sheetSize = shown ? 'full' : empty ? 'half' : undefined;
+    sheetSize = shown ? 'full' : isEmpty() ? 'half' : undefined;
     sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
     hasOpened = true;
     // The expanded state and the reply row's own lines first, so the layout
@@ -1214,11 +1213,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The live conversation and History share one scroller. Follow the live
   // content only if the reader was at its previous end, or just sent a reply.
   // Measure after layout so replay, streamed Markdown and a growing reply field
-  // all use the final height. A question positions its own card.
+  // all use the final height. A question positions its own card, and the guide
+  // in an empty conversation is read from its start.
   let previousTranscriptEnd = 0;
   function followTranscript({ sent = false } = {}) {
     const area = elements.transcript;
-    if (!area || !elements.currentConversation?.clientHeight) return;
+    if (!area || isEmpty() || !elements.currentConversation?.clientHeight) return;
     const atEnd = Math.abs(area.scrollTop - previousTranscriptEnd) <= 1;
     previousTranscriptEnd = area.scrollHeight - area.clientHeight;
     if ((sent || atEnd) && state.run !== 'asking') area.scrollTop = previousTranscriptEnd;
@@ -1302,7 +1302,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         reply.value = asking ? '' : (carriedDraft = sharedDraft());
         fitReply();
       }
-      const started = (elements.messages?.children?.length ?? 0) > 0;
+      const started = !isEmpty();
       const prompt = asking ? msg("modify.shell.typeYourAnswer") : started ? msg("modify.shell.reply") : msg("modify.shell.describeTheChange");
       reply.setAttribute?.('placeholder', prompt);
     }
@@ -1864,7 +1864,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The lift is only for the field that is open in front of the keyboard, so a
   // focus change has to re-measure as much as a viewport change does.
   listen(elements.request, 'focus', applyKeyboardInset);
-  listen(elements.request, 'blur', applyKeyboardInset);
+  // A tap on Send takes the focus first. The pill waits for that tap to land
+  // before it drops, or the tap would miss the button.
+  listen(elements.request, 'blur', () => setTimeout(applyKeyboardInset));
   // Typing makes the field taller, which moves the queue row with it.
   listen(elements.request, 'input', measureBar);
   // The first message turns "Describe the change" into "Reply", and anything

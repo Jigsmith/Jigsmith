@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -19,6 +22,7 @@ func (ro *Router) mobileAgentRoutes(app chi.Router) {
 	app.Get("/sessions/{sessionID}/events", ro.mobileEvents)
 	app.Post("/sessions/{sessionID}/prompt", ro.mobilePrompt)
 	app.Post("/sessions/{sessionID}/answer", ro.mobileAnswer)
+	app.Post("/sessions/{sessionID}/theme", ro.mobileTheme)
 	app.Post("/sessions/{sessionID}/abort", ro.mobileAbort)
 	app.Delete("/sessions/{sessionID}", ro.mobileCloseChat)
 }
@@ -62,12 +66,22 @@ func (ro *Router) mobileTranscripts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, transcriptListResponse{HeadSeq: head, Transcripts: rows})
 }
 
+// mobileRef names the conversation this request is about, as the calling
+// device reads it.
+func mobileRef(r *http.Request) agent.MobileRef {
+	return agent.MobileRef{
+		OwnerID: ownerIDFromCtx(r.Context()), DeviceID: principalFromCtx(r.Context()).Mobile.DeviceID,
+		SessionID: urlParamID(r, "sessionID"), StreamID: r.URL.Query().Get("stream_id"),
+	}
+}
+
 func (ro *Router) mobileSession(w http.ResponseWriter, r *http.Request) *agent.Session {
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return nil
 	}
-	if !s.OnDevice(principalFromCtx(r.Context()).Mobile.DeviceID) || r.URL.Query().Get("stream_id") != s.StreamID {
+	ref := mobileRef(r)
+	if !s.ServesStream(ref.DeviceID, ref.StreamID) {
 		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.notActive"))
 		return nil
 	}
@@ -78,18 +92,17 @@ func (ro *Router) mobileSession(w http.ResponseWriter, r *http.Request) *agent.S
 // request. It is independent of the cookie-based EventSource and its ticket
 // exchange. No bearer token or question answer is placed in a URL.
 func (ro *Router) mobileEvents(w http.ResponseWriter, r *http.Request) {
-	s := ro.mobileSession(w, r)
-	if s == nil {
+	if ro.cfg.Agent == nil {
+		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabled"))
 		return
 	}
-	since, ok := agentStreamCursor(w, r, s)
-	if ok {
-		ro.sendMobileChat(w, r, s, 200, since)
+	if since, ok := streamSince(w, r); ok {
+		ro.sendMobileChat(w, r, mobileRef(r), 200, since)
 	}
 }
 
-func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agent.Session, status int, since uint64) bool {
-	chat, err := s.MobileUpdates(r.Context(), since)
+func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, ref agent.MobileRef, status int, since uint64) bool {
+	chat, err := ro.cfg.Agent.MobileUpdates(r.Context(), ref, since)
 	if err != nil {
 		if r.Context().Err() == nil {
 			writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.ended"))
@@ -103,23 +116,57 @@ func (ro *Router) sendMobileChat(w http.ResponseWriter, r *http.Request, s *agen
 		mobileError(w, r, err)
 		return false
 	}
-	if !s.OnDevice(id.DeviceID) || id.OwnerID != s.OwnerID || id.Audience != store.MobileApp {
+	if id.DeviceID != ref.DeviceID || id.OwnerID != ref.OwnerID || id.Audience != store.MobileApp {
 		mobileError(w, r, store.ErrMobileDenied)
 		return false
 	}
-	if chat.ArtifactID != "" {
-		tool, err := ro.cfg.Store.GetArtifact(r.Context(), s.OwnerID, chat.ArtifactID)
-		if err != nil {
-			mobileError(w, r, err)
-			return false
-		}
-		if tool == nil {
-			mobileError(w, r, store.ErrNotFound)
-			return false
-		}
+	tool, ok := ro.mobileChatArtifact(w, r, chat)
+	if !ok {
+		return false
 	}
+	chat.PrivateState = tool != nil && tool.AgentStatePrivate
 	writeJSON(w, status, chat)
 	return true
+}
+
+// mobileChatArtifact reads the artifact the chat is about, nil until it has
+// one. When it has left the caller's library, the refusal is already written.
+func (ro *Router) mobileChatArtifact(w http.ResponseWriter, r *http.Request, chat agent.MobileChat) (*store.Artifact, bool) {
+	if chat.ArtifactID == "" {
+		return nil, true
+	}
+	tool, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), chat.ArtifactID)
+	if err == nil && tool == nil {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		mobileError(w, r, err)
+	}
+	return tool, err == nil
+}
+
+// savedDataAsShown checks that the agent's access to saved data is still what
+// the app showed when the person sent this request. The app names it in the
+// query, which servers from before the setting ignore; one that names nothing
+// is not held to it.
+func (ro *Router) savedDataAsShown(r *http.Request, artifactID func() string) func() error {
+	shown := r.URL.Query().Get("saved_data")
+	return func() error {
+		if shown == "" {
+			return nil
+		}
+		// The phone's connection can end while its reply is being delivered.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		private, err := ro.cfg.Store.AgentStatePrivate(ctx, ownerIDFromCtx(ctx), artifactID())
+		if err != nil {
+			return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
+		}
+		if private != (shown == "private") {
+			return agent.ErrPrivacyChanged
+		}
+		return nil
+	}
 }
 
 func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
@@ -144,11 +191,20 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	err := s.MobilePrompt(r.Context(), in.RequestID, in.Message, in.Zone)
+	if err := s.MobilePrompt(r.Context(), in.RequestID, in.Message, in.Zone, ro.savedDataAsShown(r, s.ArtifactID)); err != nil {
+		writeMobilePromptError(w, r, err)
+		return
+	}
+	writeJSON(w, 202, map[string]bool{"accepted": true})
+}
+
+func writeMobilePromptError(w http.ResponseWriter, r *http.Request, err error) {
 	var limit *agent.CapRefusal
 	switch {
-	case err == nil:
-		writeJSON(w, 202, map[string]bool{"accepted": true})
+	case errors.Is(err, agent.ErrPrivacyUnknown):
+		serverError(w, r, "read agent saved-data privacy", err)
+	case errors.Is(err, agent.ErrPrivacyChanged):
+		writePrivacyChanged(w, r, r.URL.Query().Get("saved_data") != "private", 0)
 	case errors.As(err, &limit):
 		writeError(w, 429, limit.Message())
 	case errors.Is(err, agent.ErrMobilePrompt), errors.Is(err, agent.ErrQuestionPending), errors.Is(err, agent.ErrThemePending), errors.Is(err, agent.ErrPromptWhileRunning), errors.Is(err, agent.ErrInteractionStopping):
@@ -159,11 +215,15 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
-	s := ro.mobileSession(w, r)
-	if s == nil {
-		return
+	paused, waiting := ro.pausedMobileChat(r)
+	var s *agent.Session
+	if !waiting {
+		if s = ro.mobileSession(w, r); s == nil {
+			return
+		}
 	}
-	narrowBody(w, r, 64<<10)
+	// Four answers of 8,000 characters each, whatever the script.
+	narrowBody(w, r, 160<<10)
 	var in struct {
 		ID       string                 `json:"id"`
 		Revision uint64                 `json:"revision"`
@@ -175,14 +235,72 @@ func (ro *Router) mobileAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := agent.QuestionAction{Revision: in.Revision, Action: in.Action, Response: agent.QuestionResponse{Answers: in.Answers, Message: in.Message}}
+	if waiting {
+		if _, ok := ro.mobileChatArtifact(w, r, paused); ok {
+			ro.answerPausedMobile(w, r, paused, in.ID, action)
+		}
+		return
+	}
+	if err := ro.savedDataAsShown(r, s.ArtifactID)(); err != nil {
+		writeMobilePromptError(w, r, err)
+		return
+	}
 	err := s.RespondQuestions(r.Context(), in.ID, action)
 	if !writeInteractionResult(w, r, err) {
 		writeError(w, 502, messages.Text(requestLocale(r), "server.api.mobileagent.checkQuestion"))
 	}
 }
 
-func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
+func (ro *Router) pausedMobileChat(r *http.Request) (agent.MobileChat, bool) {
+	if ro.cfg.Agent == nil {
+		return agent.MobileChat{}, false
+	}
+	return ro.cfg.Agent.MobilePaused(mobileRef(r))
+}
+
+// answerPausedMobile answers a question whose process reached the idle limit.
+// The request restarts under the owner's current key and allowance.
+func (ro *Router) answerPausedMobile(w http.ResponseWriter, r *http.Request, paused agent.MobileChat, id string, action agent.QuestionAction) {
+	account, ok := ro.agentSessionOpts(w, r)
+	if !ok {
+		return
+	}
+	held := ro.savedDataAsShown(r, func() string { return paused.ArtifactID })
+	err := ro.cfg.Agent.AnswerPausedMobile(r.Context(), mobileRef(r), id, action, account, held)
+	switch {
+	case errors.Is(err, agent.ErrSessionLive):
+		err = agent.ErrInteractionBusy
+	case errors.Is(err, agent.ErrSessionLimit), errors.Is(err, agent.ErrInstanceSessionLimit):
+		writeAgentCreateError(w, r, "restart paused conversation", err)
+		return
+	}
+	if !writeInteractionResult(w, r, err) {
+		writeMobilePromptError(w, r, err)
+	}
+}
+
+func (ro *Router) mobileTheme(w http.ResponseWriter, r *http.Request) {
 	s := ro.mobileSession(w, r)
+	if s == nil {
+		return
+	}
+	narrowBody(w, r, 2048)
+	var in struct {
+		ID string `json:"id"`
+		themeAction
+	}
+	if !decodeStrictJSON(w, r, &in) {
+		return
+	}
+	if err := ro.savedDataAsShown(r, s.ArtifactID)(); err != nil {
+		writeMobilePromptError(w, r, err)
+		return
+	}
+	ro.applyThemeAction(w, r, s, in.ID, in.themeAction)
+}
+
+func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
+	s := ro.stopMobileChat(w, r)
 	if s == nil {
 		return
 	}
@@ -194,11 +312,28 @@ func (ro *Router) mobileAbort(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ro *Router) mobileCloseChat(w http.ResponseWriter, r *http.Request) {
-	s := ro.mobileSession(w, r)
+	s := ro.stopMobileChat(w, r)
 	if s == nil {
 		return
 	}
 	ro.cfg.Agent.CloseProcess(s)
 	ro.sseTickets.Forget(s.ID)
 	w.WriteHeader(204)
+}
+
+// stopMobileChat returns the process still to be stopped. When there is none,
+// it has answered the request.
+func (ro *Router) stopMobileChat(w http.ResponseWriter, r *http.Request) *agent.Session {
+	if ro.cfg.Agent == nil {
+		return ro.mobileSession(w, r)
+	}
+	s, found := ro.cfg.Agent.StopMobile(mobileRef(r))
+	switch {
+	case s != nil:
+	case found:
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeError(w, 404, messages.Text(requestLocale(r), "server.api.mobileagent.notActive"))
+	}
+	return s
 }

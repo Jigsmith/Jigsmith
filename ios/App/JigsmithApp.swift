@@ -6,31 +6,27 @@ struct JigsmithApp: App {
     @UIApplicationDelegateAdaptor(JigsmithDelegate.self) private var delegate
     @State private var session = LibrarySession.forLaunch()
     @Environment(\.scenePhase) private var phase
-    @Environment(\.openURL) private var openURL
+
+    init() { BrandType.useInNavigationTitles() }
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if !session.ready {
                     ProgressView("Opening Jigsmith")
-                } else if session.client == nil {
-                    ConnectView()
+                } else if let web = session.web {
+                    LibraryView(web: web).id(ObjectIdentifier(web))
                 } else {
-                    LibraryView()
+                    ConnectView()
                 }
             }
             .environment(session)
             .tint(.ink)
             .task { await session.start() }
             .onOpenURL { url in session.open(url) }
-            .onChange(of: session.browserRequest) { _, destination in
-                if let destination {
-                    session.browserRequest = nil
-                    openURL(destination)
-                }
-            }
             .onChange(of: phase) { _, phase in
-                if phase == .active && session.ready { Task { await session.refresh() } }
+                if phase == .active && session.ready { Task { await session.resume() } }
+                if phase == .background { session.pause() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
                 JigsmithHome.reload()
@@ -55,6 +51,19 @@ struct Tool: Identifiable, Hashable, Decodable, Sendable {
     let hasHomeWidget: Bool
 }
 
+/// A native screen over the web gallery.
+enum LibrarySheet: Identifiable, Equatable {
+    case homeScreen(Tool), templates, settings
+
+    var id: String {
+        switch self {
+        case .homeScreen(let tool): "home/" + tool.id
+        case .templates: "templates"
+        case .settings: "settings"
+        }
+    }
+}
+
 private struct LibraryPage: Decodable {
     let account: String
     let tools: [Tool]
@@ -66,10 +75,11 @@ final class LibrarySession {
     private(set) var account: Account?
     private(set) var home: HomeManager?
     var client: DeviceClient? { home?.client }
-    var browserRequest: URL?
+    /// The pages of the signed-in gallery.
+    private(set) var web: WebLibrary?
+    var sheet: LibrarySheet?
     private var pendingLink: (id: String, destination: JigsmithRoute.Destination)?
     private(set) var tools: [Tool] = []
-    var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
     // Server entry is opt-in, including on builds without hosted sign-in.
     enum SignIn: Equatable {
@@ -144,8 +154,40 @@ final class LibrarySession {
     }
 
     private func resume(_ enrollment: Enrollment?, in vault: DeviceVault) {
-        AuthorDrafts.purge(except: enrollment)
         home = enrollment.map { HomeManager(DeviceClient(enrollment: $0, audience: .app, vault: vault)) }
+        web = client.flatMap { WebLibrary($0, library: self) }
+        // Earlier versions kept unsent messages here. Pages keep their own now.
+        try? FileManager.default.removeItem(at: .applicationSupportDirectory.appending(path: "Author drafts"))
+        Task { await WebLibrary.forget(except: enrollment) }
+    }
+
+    /// The app came to the front.
+    func resume() async {
+        async let page: Void? = web?.resume()
+        await refresh()
+        await page
+    }
+
+    /// The app is leaving. Widgets should show what was just changed.
+    func pause() {
+        Task { await web?.refreshWidgets() }
+    }
+
+    func showHomeScreen(_ id: String) {
+        Task {
+            // A page may have just created the artifact or its widget.
+            var problem: Error?
+            if tools.first(where: { $0.id == id })?.hasHomeWidget != true { problem = await refresh() }
+            if let tool = tools.first(where: { $0.id == id }) { sheet = .homeScreen(tool) }
+            else if client != nil { message = (problem ?? MobileError.missing).localizedDescription }
+        }
+    }
+
+    /// Leaves any native screen for a page.
+    func openPage(_ path: String) {
+        sheet = nil
+        web?.popup = nil
+        Task { await web?.open(path) }
     }
 
     func start() async {
@@ -196,10 +238,14 @@ final class LibrarySession {
         } catch { message = error.localizedDescription }
     }
 
-    func refresh(editedTool: String? = nil) async {
-        guard let client, !busy else { return }
+    /// Reads what this device needs to know about the gallery. The page on
+    /// screen doesn’t depend on it, so a failure is the caller’s to mention.
+    @discardableResult
+    func refresh(editedTool: String? = nil) async -> Error? {
+        guard let client, !busy else { return nil }
         busy = true
         let expected = generation
+        var problem: Error?
         active = Task {
             defer { if generation == expected { busy = false } }
             do {
@@ -218,7 +264,7 @@ final class LibrarySession {
                 guard generation == expected else { return }
                 account = Account(origin: try client.enrollment.api.origin, name: name)
                 tools = library.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-                if let current = path.last, !tools.contains(where: { $0.id == current.id }) { path = [] }
+                if case .homeScreen(let current) = sheet, !tools.contains(where: { $0.id == current.id }) { sheet = nil }
                 message = nil
                 if let home, try await home.sync(), generation == expected {
                     resolveLink(using: home)
@@ -232,10 +278,12 @@ final class LibrarySession {
             } catch {
                 guard generation == expected else { return }
                 handleExpiration(error, from: client)
-                message = error.localizedDescription
+                problem = error
+                if pendingLink != nil { message = error.localizedDescription }
             }
         }
         await active?.value
+        return problem
     }
 
     func didEdit(_ id: String, using source: DeviceClient) async {
@@ -248,14 +296,14 @@ final class LibrarySession {
     }
 
     private func reset() {
-        AuthorDrafts.purge()
         generation = UUID()
         active?.cancel()
         home = nil
+        web?.close()
+        web = nil
         account = nil
         pendingLink = nil
-        browserRequest = nil
-        path = []
+        sheet = nil
         tools = []
         edits = [:]
         busy = false
@@ -285,7 +333,7 @@ final class LibrarySession {
         guard let route = JigsmithRoute(url: url) else { return }
         switch route {
         case .setup:
-            path = []
+            sheet = nil
             pendingLink = nil
         case .binding(let id, let destination):
             pendingLink = (id, destination)
@@ -314,17 +362,18 @@ final class LibrarySession {
         guard let enrollment = client?.enrollment,
               let binding = home.bindings.first(where: { enrollment.placementID(for: $0.id) == id }),
               let tool = tools.first(where: { $0.id == binding.artifactId }) else {
-            path = []
+            sheet = nil
             message = String(localized: "That widget is no longer available. Review your artifacts or change the selection in Edit Widget.")
             return
         }
-        path = [tool]
         // A system setting may have changed while both processes were gone.
         // A cached arrow always opens this tool. Redraw only on a mismatch.
         let appControls = JigsmithHome.useAppControls
         if (destination == .tool) != appControls { JigsmithHome.reload() }
         if destination == .browser && !appControls && binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
-            browserRequest = account?.origin.widgetDestination(binding.id)
+            openPage("/artifacts/" + tool.id)
+        } else {
+            sheet = .homeScreen(tool)
         }
     }
 }

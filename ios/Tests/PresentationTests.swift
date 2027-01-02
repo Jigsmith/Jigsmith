@@ -99,11 +99,10 @@ final class PresentationTests: XCTestCase {
             HomeItem(kind: .metric, unit: "miles", number: 1_234_567.89, total: 5_000_000, digits: 2),
             HomeItem(kind: .button, control: .init(op: .increment, label: "Log another mile", preview: 1))
         ])
-        let summary = try XCTUnwrap(LibrarySample(value))
-        XCTAssertTrue(summary.text.contains(1_234_567.89.formatted(.number.precision(.fractionLength(2)))))
-        XCTAssertTrue(summary.text.contains(5_000_000.formatted()))
-        XCTAssertTrue(summary.text.hasSuffix(" miles"))
-        XCTAssertEqual(summary.text, value.layouts["small"]?.first?.metricLabel)
+        let summary = try XCTUnwrap(value.layouts["small"]?.first?.metricLabel)
+        XCTAssertTrue(summary.contains(1_234_567.89.formatted(.number.precision(.fractionLength(2)))))
+        XCTAssertTrue(summary.contains(5_000_000.formatted()))
+        XCTAssertTrue(summary.hasSuffix(" miles"))
         for size in [HomeSize.small, .medium] {
             let card = HomePanel(value: value, size: size, stale: true)
                 .padding(15)

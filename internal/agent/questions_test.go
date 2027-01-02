@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,7 +33,7 @@ func (w *questionStdin) Write(p []byte) (int, error) {
 func newQuestionSession(t *testing.T) (*Session, *questionStdin) {
 	t.Helper()
 	input := &questionStdin{}
-	s := &Session{stdin: input, mgr: &Manager{}, subs: map[*eventSubscriber]struct{}{}, streaming: true}
+	s := &Session{grant: &agentscope.Grant{}, stdin: input, mgr: &Manager{cfg: Config{Credentials: agentscope.NewRegistry()}}, subs: map[*eventSubscriber]struct{}{}, streaming: true}
 	questions := []Question{
 		{ID: "view", Question: "How would you like to see your plans?", Options: []QuestionOption{{Label: "Weekly"}, {Label: "List"}}},
 		{ID: "goal", Question: "What should this help you do?"},
@@ -50,7 +51,7 @@ func TestQuestionAnswersReachTheWaitingToolOnce(t *testing.T) {
 	assert.True(t, request.Pending)
 	assert.Contains(t, string(s.backlog[0].Data), "jigsmith_interaction")
 	answers := []QuestionAnswer{{ID: "view", Selected: []string{"Weekly"}}, {ID: "goal", Text: "Plan meals"}}
-	require.NoError(t, s.AnswerQuestions(request.ID, QuestionResponse{Answers: answers}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), request.ID, QuestionResponse{Answers: answers}))
 	var response struct {
 		Type, ID, Value string
 		Cancelled       bool
@@ -61,7 +62,7 @@ func TestQuestionAnswersReachTheWaitingToolOnce(t *testing.T) {
 	assert.False(t, response.Cancelled)
 	encoded, _ := json.Marshal(map[string]any{"requestId": request.ID, "answers": answers})
 	assert.JSONEq(t, string(encoded), response.Value)
-	assert.ErrorIs(t, s.AnswerQuestions(request.ID, QuestionResponse{Answers: answers}), ErrQuestionExpired)
+	assert.ErrorIs(t, s.AnswerQuestions(t.Context(), request.ID, QuestionResponse{Answers: answers}), ErrQuestionExpired)
 	assert.Equal(t, 1, bytes.Count(input.Bytes(), []byte("\n")))
 }
 
@@ -74,7 +75,7 @@ func TestInvalidQuestionAnswersLeaveTheFormOpen(t *testing.T) {
 		{{ID: "view", Text: "a"}, {ID: "view", Text: "b"}},
 	} {
 		s, input := newQuestionSession(t)
-		assert.ErrorIs(t, s.AnswerQuestions("request-1", QuestionResponse{Answers: answers}), ErrInvalidAnswer)
+		assert.ErrorIs(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Answers: answers}), ErrInvalidAnswer)
 		request, _ := s.Questions("request-1")
 		assert.True(t, request.Pending)
 		assert.Empty(t, input.String())
@@ -84,7 +85,7 @@ func TestInvalidQuestionAnswersLeaveTheFormOpen(t *testing.T) {
 func TestQuestionMessageCanRedirectTheWholeBatch(t *testing.T) {
 	s, input := newQuestionSession(t)
 	message := "Actually, make a shopping list instead."
-	require.NoError(t, s.AnswerQuestions("request-1", QuestionResponse{Message: message}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: message}))
 	request, _ := s.Questions("request-1")
 	assert.False(t, request.Pending)
 	assert.False(t, request.Cancelled)
@@ -93,7 +94,7 @@ func TestQuestionMessageCanRedirectTheWholeBatch(t *testing.T) {
 	var response struct{ Value string }
 	require.NoError(t, json.Unmarshal(input.Bytes(), &response))
 	assert.JSONEq(t, `{"message":"Actually, make a shopping list instead.","requestId":"request-1"}`, response.Value)
-	assert.ErrorIs(t, s.AnswerQuestions("request-1", QuestionResponse{Message: message}), ErrQuestionExpired)
+	assert.ErrorIs(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: message}), ErrQuestionExpired)
 }
 
 func TestInvalidQuestionMessagesLeaveTheRequestOpen(t *testing.T) {
@@ -104,7 +105,7 @@ func TestInvalidQuestionMessagesLeaveTheRequestOpen(t *testing.T) {
 		{Message: "A new direction", Cancelled: true},
 	} {
 		s, input := newQuestionSession(t)
-		assert.ErrorIs(t, s.AnswerQuestions("request-1", response), ErrInvalidAnswer)
+		assert.ErrorIs(t, s.AnswerQuestions(t.Context(), "request-1", response), ErrInvalidAnswer)
 		request, _ := s.Questions("request-1")
 		assert.True(t, request.Pending)
 		assert.Empty(t, input.String())
@@ -141,7 +142,7 @@ func TestQuestionReplyPreservesAttachmentsAndSelectionFile(t *testing.T) {
 	s, input := newQuestionSession(t)
 	s.workDir = t.TempDir()
 	reply := QuestionResponse{Message: "Make this larger", Images: []ImageContent{{Type: "image", Data: "base64", MimeType: "image/png"}}, Snippets: []string{"<button>Selected</button>"}}
-	require.NoError(t, s.AnswerQuestions("request-1", reply))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-1", reply))
 	var wire struct{ Value string }
 	require.NoError(t, json.Unmarshal(input.Bytes(), &wire))
 	var delivered QuestionResponse
@@ -154,7 +155,7 @@ func TestQuestionReplyPreservesAttachmentsAndSelectionFile(t *testing.T) {
 
 func TestRefusedQuestionReplyIsRemovedFromTheLiveSummary(t *testing.T) {
 	s, _ := newQuestionSession(t)
-	require.NoError(t, s.AnswerQuestions("request-1", QuestionResponse{Message: "refused text"}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "refused text"}))
 	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"tool-1","toolName":"ask_user","result":{"details":{"jigsmith":"questions_answered","requestId":"request-1","blocked":true}}}`))
 	request, _ := s.Questions("request-1")
 	assert.True(t, request.Blocked)
@@ -177,11 +178,11 @@ func TestUnfinishedQuestionArgumentsCannotInventAUserReply(t *testing.T) {
 func TestQuestionWriteFailureCanBeRetried(t *testing.T) {
 	s, input := newQuestionSession(t)
 	input.fail = true
-	assert.Error(t, s.AnswerQuestions("request-1", QuestionResponse{Cancelled: true}))
+	assert.Error(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Cancelled: true}))
 	request, _ := s.Questions("request-1")
 	assert.True(t, request.Pending)
 	input.fail = false
-	require.NoError(t, s.AnswerQuestions("request-1", QuestionResponse{Cancelled: true}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Cancelled: true}))
 	request, _ = s.Questions("request-1")
 	assert.True(t, request.Cancelled)
 	assert.Empty(t, request.Answers)
@@ -193,7 +194,10 @@ func TestConcurrentQuestionResponsesHaveOneWinner(t *testing.T) {
 	results := make(chan error, 2)
 	for range 2 {
 		wg.Add(1)
-		go func() { defer wg.Done(); results <- s.AnswerQuestions("request-1", QuestionResponse{Cancelled: true}) }()
+		go func() {
+			defer wg.Done()
+			results <- s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Cancelled: true})
+		}()
 	}
 	wg.Wait()
 	first, second := <-results, <-results
@@ -210,7 +214,7 @@ func TestToolCompletionCancelsAnUnansweredQuestion(t *testing.T) {
 	request, _ := s.Questions("request-1")
 	assert.False(t, request.Pending)
 	assert.True(t, request.Cancelled)
-	assert.ErrorIs(t, s.AnswerQuestions("request-1", QuestionResponse{Cancelled: true}), ErrQuestionExpired)
+	assert.ErrorIs(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Cancelled: true}), ErrQuestionExpired)
 }
 
 func TestQuestionAllowsMultipleSelectionsAndCustomDetails(t *testing.T) {
@@ -221,7 +225,7 @@ func TestQuestionAllowsMultipleSelectionsAndCustomDetails(t *testing.T) {
 	interaction.Questions = &request
 	s.interactions[request.ID] = interaction
 	answers := []QuestionAnswer{{ID: "view", Selected: []string{"Weekly", "List"}, Text: "Show both together"}, {ID: "goal", Text: "Planning meals"}}
-	require.NoError(t, s.AnswerQuestions(request.ID, QuestionResponse{Answers: answers}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), request.ID, QuestionResponse{Answers: answers}))
 	request, _ = s.Questions(request.ID)
 	assert.Equal(t, answers, request.Answers)
 }
@@ -240,7 +244,7 @@ func TestQuestionWaitDoesNotSpendTheRunawayTurnAllowance(t *testing.T) {
 	line, _ := json.Marshal(map[string]string{"type": "extension_ui_request", "id": "r", "method": "input", "title": questionDialogTitle, "placeholder": string(payload)})
 	s.handleLine(line)
 	assert.Nil(t, s.turnTimer)
-	require.NoError(t, s.AnswerQuestions("r", QuestionResponse{Answers: []QuestionAnswer{{ID: "q", Text: "A list"}}}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "r", QuestionResponse{Answers: []QuestionAnswer{{ID: "q", Text: "A list"}}}))
 	assert.NotNil(t, s.turnTimer)
 	s.clearTurnClock()
 }
@@ -252,10 +256,10 @@ func TestQuestionClockWaitsForEveryReplyAndCannotRearmAfterSettle(t *testing.T) 
 	second := s.interactions["request-1"]
 	second.ID = "request-2"
 	s.interactions[second.ID] = second
-	require.NoError(t, s.AnswerQuestions("request-1", QuestionResponse{Cancelled: true}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Cancelled: true}))
 	assert.Nil(t, s.turnTimer, "another question is still waiting on the person")
 	s.streaming = false
-	require.NoError(t, s.AnswerQuestions("request-2", QuestionResponse{Cancelled: true}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "request-2", QuestionResponse{Cancelled: true}))
 	assert.Nil(t, s.turnTimer, "a racing final reply must not restart the clock after settle")
 }
 
@@ -323,7 +327,7 @@ func TestPausedTurnHistoryIsScopedAndStopTargetsOneStream(t *testing.T) {
 	s.RememberModifyPrompt(json.RawMessage(`{"message":"Change the title"}`), 7)
 	questions := []Question{{ID: "format", Question: "Which format?"}}
 	require.True(t, s.addInteraction(Interaction{ID: "first", Kind: InteractionQuestions, ToolCallID: "tool-a", Blocking: true, Questions: &QuestionRequest{ID: "first", Questions: questions}}))
-	require.NoError(t, s.AnswerQuestions("first", QuestionResponse{Message: "A list"}))
+	require.NoError(t, s.AnswerQuestions(t.Context(), "first", QuestionResponse{Message: "A list"}))
 	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"tool-a","result":{"details":{"jigsmith":"questions_answered","requestId":"first"}}}`))
 	require.True(t, s.addInteraction(Interaction{ID: "second", Kind: InteractionQuestions, ToolCallID: "tool-b", Blocking: true, Questions: &QuestionRequest{ID: "second", Questions: questions}}))
 	m.ReapIdleBefore(time.Now().Add(time.Minute))

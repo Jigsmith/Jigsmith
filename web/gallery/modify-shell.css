@@ -286,10 +286,9 @@
   inset: 0;
   pointer-events: none;
 }
-/* The light is laid over the stage's own area (the shell keeps its box on the
-   stage's untransformed one) and draws only in the margin around the artifact.
-   While the artifact is moving between places it steps aside, and comes back
-   around it once it has arrived. */
+/* The light is laid over the window and draws only in the margin around the
+   artifact. While the artifact is moving between places it steps aside, and
+   comes back around it once it has arrived. */
 #modify-glow {
   position: fixed;
   left: 0;
@@ -354,6 +353,14 @@
 }
 #modify-mode[data-surface="conversation"] .modify-conversation {
   display: flex;
+}
+@media (min-width: 760px) {
+  /* Around a tablet's status bar and home indicator the browser shows the
+     page's color, so the conversation reaches the screen's edges. A phone's
+     sheet leaves the artifact showing above it instead. */
+  body:has(#modify-mode[data-surface="conversation"]) {
+    background: var(--color-panel);
+  }
 }
 
 /* No bar: the header is a layer over the top of the transcript, and only its
@@ -1076,7 +1083,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-transcript-window {
   display: contents;
 }
-.modify-empty,
 .modify-grabber,
 .modify-conversation-ground,
 .modify-conversation-close .ph-caret-down {
@@ -1309,18 +1315,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   }
   #modify-mode.modify-sheet-covers:is(:not([data-run="idle"]), [data-modify-reading-history="true"]) .modify-grabber {
     height: 16px;
-  }
-
-  .modify-empty {
-    display: none;
-    margin: auto;
-    color: var(--color-ink-mid);
-    font-size: var(--text-secondary);
-    text-align: center;
-  }
-  /* With only History there is no reply to start one in. */
-  #modify-mode:not([data-modify-history="true"]) #messages:empty ~ .modify-empty {
-    display: block;
   }
 }
 @keyframes modify-strip-dims {

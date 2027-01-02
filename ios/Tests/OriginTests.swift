@@ -2,10 +2,10 @@ import XCTest
 @testable import Jigsmith
 
 final class OriginTests: XCTestCase {
-    func testCanonicalOrigin() {
+    func testCanonicalOrigin() throws {
         XCTAssertEqual(Origin(" HTTPS://EXAMPLE.org:443/ ")?.address, "https://example.org")
-        XCTAssertEqual(Origin("https://localhost:8123")?.artifact("ab-2")?.absoluteString,
-                       "https://localhost:8123/artifacts/ab-2")
+        XCTAssertEqual(Origin.of(try XCTUnwrap(URL(string: "https://localhost:8123/a?b#c"))), Origin("https://localhost:8123"))
+        XCTAssertNil(Origin.of(try XCTUnwrap(URL(string: "http://example.org/"))))
         for invalid in ["http://example.org", "https://host:0", "https://host:65536",
                         "https://user@host", "https://host/path", "https://host/#",
                         "https://host?query", "https://host/%2F", "https://host:"] {

@@ -22,7 +22,7 @@ The [configured website](../ios/README.md#default-sign-in-website) is used
 automatically. **Advanced** offers private sign-in with **Use another
 account** and separate self-hosted setup. The system can show the domain.
 The confirmation page shows the account, device and permissions. Expand
-**Connection details** to check the verified issuer. Always check the
+**Server address** to check the verified issuer. Always check the
 account before consenting. The browser that opens a full tool may still
 be signed in to a different account.
 `GET /mobile/authorize` requires a real session and a query containing
@@ -84,6 +84,74 @@ browser handoff, `/mobile/open/{bindingID}` rechecks the web viewer, live
 device, current approval and tool access before redirecting to the exact
 artifact page. A single-user server uses the same owner as its other pages.
 An invalid or mismatched link returns 404 without naming the target.
+
+## Pages in the app
+
+The app shows the gallery, artifact, editor and **New** pages of this server in
+a web view. `POST /api/mobile/v1/web-session` trades the app credential for a
+page session: the cookie name, a value that works for 24 hours, and the render
+origin. The app places the cookie in a web view store kept for this enrollment
+and asks for a new one halfway through its life, when the app returns after an
+hour, or when a page is refused. `fetchInApp` in `api.js` then sends the refused
+request once more, so nothing typed is lost.
+
+The session belongs to the device. Revoking the device, signing out or disabling
+the account ends it. It reaches only what `appPageAllows` in
+`internal/api/appsession.go` lists. Settings, provider keys, connections, outside
+agents, devices and administration need a login in a browser. See
+[the threat model](security.md#native-app-and-home-screen). A new page or a route
+those pages load must be added there; `TestAppSessionReach` walks every route.
+
+Pages know they are in the app from `InApp` on `pageCredentials`. It changes
+links that only the app can follow: `/mobile/home-screen/{id}` and
+`/mobile/templates` open native screens, and no server route answers them.
+It also gives the page the whole screen (`viewport-fit=cover`), so the page keeps
+its own content clear of the status bar, camera and Home indicator.
+`api.js` asks the app before a request that makes a model read something. The
+app remembers a yes for that sign-in.
+
+## Conversations
+
+Versions of the app before it showed the web pages use these endpoints. Keep them
+while those versions are supported.
+
+`POST /api/mobile/v1/sessions` starts or resumes a chat. The app then reads
+`GET /sessions/{id}/events?stream_id=…&since=…`, a complete, bounded snapshot
+that waits up to seven seconds for a newer `revision`. It never carries tool
+arguments, results or provider details.
+
+A snapshot can hold one card the agent is waiting on. `pending` is a set of
+questions, answered at `/answer`. `theme` is a theme choice, answered at `/theme`
+with `{"id","revision","action","look"}`: `choose`, `cancel`, or `reconcile` when
+`theme.look` shows a saved choice whose result has not reached the agent. An app
+that cannot show a card would leave the agent waiting, so it names the cards it
+can: `POST /sessions?cards=theme`. Without it the agent has no `choose_theme`.
+Permission and connector cards remain browser-only.
+
+A waiting question outlasts the 30-minute idle limit for up to 24 hours. The
+server ends the process and keeps the app's snapshot and the request behind it
+in memory. Polls read that copy, under the same `stream_id`. An answer restarts
+the request in a new process with the replies so far; if the agent never
+received it, as when a spending limit refuses the restart, the question stays
+open. Stop, sign-out or a server restart discards it, and so does continuing the
+conversation from the web or another device: a forgotten question must not lock
+the person out of their own conversation. Waiting questions share a 64 MiB limit;
+the oldest go first. A conversation still ends at the idle limit when more than
+one card is open, or when repeating its request would take over 256 KiB. Only the
+device that asked can see the question.
+
+`private_state` in a snapshot is the artifact's saved-data setting. The app adds
+the setting it last showed, `saved_data=private` or `shared`, to `/prompt`,
+`/answer` and `/theme`. If it has changed, the server sends nothing to the agent
+and answers 409 with `code: "privacy_changed"` and the current `private_state`.
+The app then asks for consent again, with the new access. It is a query parameter
+because older servers ignore those but reject unknown body fields.
+
+`GET` and `PATCH /library/{id}/settings` are for the owner. They hold the
+artifact's theme (`library` follows the gallery), the themes to choose from with
+their colors, and `agent_state_private`. A new theme appears in the picker without
+an app update. Only the line a choice leaves in the chat uses names built into the
+app; for a theme it does not know, that line says “Theme saved.”
 
 Responses use 400 for invalid fields, 401 for missing or expired credentials,
 403 for wrong scope, 404 for inaccessible resources, 409 for the device

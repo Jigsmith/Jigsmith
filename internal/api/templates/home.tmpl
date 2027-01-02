@@ -108,7 +108,7 @@
       <p class="form-help">{{msg "templates.home.restoreHelp"}}</p>
     </details>
     <details><summary>{{template "panelCaret"}} {{msg "templates.home.installRemove"}}</summary>
-      {{template "homeGuide"}}
+      {{if .InApp}}<a class="btn btn-sec" href="/mobile/home-screen/{{.ID}}">{{msg "templates.common.homeAdd"}}</a>{{else}}{{template "homeGuide"}}{{end}}
       <p>{{msg "templates.home.removeHelp"}}</p>
       {{if .RelayEnabled}}<a class="home-manage-link" href="/connections?advanced=1&amp;artifact={{.ID}}">{{msg "templates.home.manageSchedules"}}</a>{{end}}
     </details>

@@ -69,6 +69,9 @@ type Principal struct {
 	// only when Kind is PrincipalAgentGrant.
 	Grant  *agentscope.Grant
 	Mobile *store.MobileIdentity
+	// AppDevice is the device whose app shows this page in its web view, or ""
+	// for an ordinary browser. appPageAllows limits where such a session goes.
+	AppDevice string
 }
 
 const principalKey contextKey = "principal"

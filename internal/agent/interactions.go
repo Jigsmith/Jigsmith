@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -22,6 +23,8 @@ type Interaction struct {
 	Theme             *ThemeRequest    `json:"theme,omitempty"`
 	resolving         bool
 	claim             uint64
+	order             int               // position among the session's requests
+	recorded          bool              // its outcome reached the agent (recordOutcome)
 	ProposalID        string            `json:"proposalId,omitempty"`
 	Permission        PermissionRequest `json:"-"`
 	DecisionCommitted bool              `json:"-"`
@@ -52,6 +55,7 @@ var (
 	// distinct on the common, revision-checked interface.
 	ErrInteractionExpired        = ErrInteractionClosed
 	errInteractionDeliveryFailed = errors.New("could not send your response; please try again")
+	errPartialWrite              = fmt.Errorf("%w: part of it was sent", ErrInteractionClosed)
 )
 
 func (interaction Interaction) Pending() bool { return interaction.State == InteractionPending }
@@ -138,6 +142,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 		return false
 	}
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
+	interaction.order = len(s.interactions) // none is ever removed
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
 	interaction.Theme = cloneThemeRequest(interaction.Theme)
 	s.interactions[interaction.ID] = interaction
@@ -224,6 +229,11 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		s.mu.Unlock()
 	}()
 
+	// The turn resumes for whoever answers, even if a saved decision is only
+	// delivered later.
+	if err := s.claimFor(ctx); err != nil {
+		return err
+	}
 	completion, err := resolve(ctx, interactionSnapshot(interaction))
 	if err != nil {
 		return err // The owning HTTP adapter maps allowlisted domain errors.
@@ -297,7 +307,9 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		delivered := interaction
 		s.mu.Lock()
 		updated, updateErr := s.currentInteractionLocked(id, revision, expectedKind)
-		if updateErr == nil {
+		if noted := s.interactions[id]; noted.claim == claim && noted.State == completion.state {
+			interaction, updateErr = noted, nil // noteReplyReceived came first
+		} else if updateErr == nil {
 			updated.State = completion.state
 			updated.DeliveryPending = false
 			updated.resolving = false
@@ -415,7 +427,7 @@ func (s *Session) writePi(ctx context.Context, line []byte, admit func() error) 
 	if err != nil || n != len(line) {
 		if n != 0 {
 			s.kill()
-			return ErrInteractionClosed
+			return errPartialWrite
 		}
 		return errInteractionDeliveryFailed
 	}
@@ -440,6 +452,65 @@ func (s *Session) expireInteractions(toolCallID string) {
 	s.mu.Unlock()
 	for _, id := range changed {
 		s.interactionChanged(id)
+	}
+}
+
+// recordOutcome notes that the tool call which opened a card has finished with
+// the person's decision, for History and the app. A skipped card's result does
+// not name its request, so the call identifies it. A provider can reuse a tool
+// call ID: the newest card not yet recorded is the one that finished.
+func (s *Session) recordOutcome(kind, toolCallID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var finished *Interaction
+	for _, i := range s.interactions {
+		if i.Kind == kind && i.ToolCallID == toolCallID && !i.recorded && !i.Pending() && i.State != InteractionBlocked &&
+			(finished == nil || i.order > finished.order) {
+			finished = &i
+		}
+	}
+	if finished == nil {
+		return
+	}
+	finished.recorded = true
+	s.interactions[finished.ID] = *finished
+	if kind == InteractionQuestions && finished.State != InteractionExpired {
+		s.historyReplies = append(s.historyReplies, finished.ID)
+	}
+	if s.mobile != nil {
+		s.mobile.settled(*finished)
+	}
+}
+
+// noteReplyReceived settles a question whose tool finished before the writer of
+// its reply could note the delivery. The tool's result says what it received.
+func (s *Session) noteReplyReceived(toolCallID string, result json.RawMessage) {
+	var received struct {
+		Details struct {
+			Jigsmith                    string
+			Answers                     []QuestionAnswer
+			Message                     string
+			Cancelled, Expired, Blocked bool
+		}
+	}
+	if json.Unmarshal(result, &received) != nil || received.Details.Jigsmith != "questions_answered" ||
+		received.Details.Expired || received.Details.Blocked {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, i := range s.interactions {
+		if i.Kind != InteractionQuestions || i.ToolCallID != toolCallID || !i.Pending() || !i.resolving {
+			continue
+		}
+		i.State = InteractionCompleted
+		if received.Details.Cancelled {
+			i.State = InteractionCancelled
+		}
+		i.Questions = cloneQuestionRequest(i.Questions)
+		i.Questions.Answers, i.Questions.Message = received.Details.Answers, received.Details.Message
+		i.Revision++
+		s.interactions[id] = i
 	}
 }
 

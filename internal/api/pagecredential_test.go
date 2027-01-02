@@ -63,6 +63,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/mobile/v1/templates", path: "/api/mobile/v1/templates"},
 	{route: "/api/mobile/v1/library/{artifactID}/home-widget", path: "/api/mobile/v1/library/{id}/home-widget"},
 	{route: "/api/mobile/v1/library/{artifactID}/versions", path: "/api/mobile/v1/library/{id}/versions"},
+	{route: "/api/mobile/v1/library/{artifactID}/settings", path: "/api/mobile/v1/library/{id}/settings"},
 	{route: "/mobile/open/{bindingID}", path: "/mobile/open/none"},
 	{route: "/api/artifacts/{artifactID}/home-widget", path: "/api/artifacts/{id}/home-widget"},
 	{route: "/api/mobile/v1/library/{artifactID}/review", path: "/api/mobile/v1/library/{id}/review"},
@@ -488,7 +489,7 @@ func TestEventStreamAcceptsTheSessionCookie(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code,
 		"the service token is not a stream credential: a URL reaches logs and history")
 
-	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID)
+	ticket, err := ro.sseTickets.Issue("none", defaultOwnerID, false)
 	require.NoError(t, err)
 	req = httptest.NewRequest("GET", "/api/agent/sessions/none/events?ticket="+url.QueryEscape(ticket), nil)
 	w = httptest.NewRecorder()

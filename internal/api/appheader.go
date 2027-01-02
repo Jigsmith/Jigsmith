@@ -111,6 +111,7 @@ type floatingHeaderView struct {
 	ConnectionProtected bool
 	CanReview           bool
 	ReviewAccess        bool
+	InApp               bool
 	Capability          capabilityView
 }
 

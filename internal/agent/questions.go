@@ -52,7 +52,7 @@ type QuestionResponse struct {
 // Questions never change; a response replaces the pending state once.
 type QuestionRequest struct {
 	ID         string           `json:"id"`
-	ToolCallID string           `json:"toolCallId"`
+	ToolCallID string           `json:"toolCallId,omitempty"`
 	Questions  []Question       `json:"questions"`
 	Answers    []QuestionAnswer `json:"answers,omitempty"`
 	Message    string           `json:"message,omitempty"`
@@ -164,7 +164,7 @@ type QuestionAction struct {
 
 // AnswerQuestions is the compatibility-only unversioned question interface.
 // It still claims the revision it observed; it cannot bypass common admission.
-func (s *Session) AnswerQuestions(id string, response QuestionResponse) error {
+func (s *Session) AnswerQuestions(ctx context.Context, id string, response QuestionResponse) error {
 	interaction, ok := s.Interaction(id)
 	if !ok || interaction.Kind != InteractionQuestions {
 		return ErrQuestionExpired
@@ -175,7 +175,7 @@ func (s *Session) AnswerQuestions(id string, response QuestionResponse) error {
 	} else if response.Message != "" {
 		action = "message"
 	}
-	err := s.RespondQuestions(context.Background(), id, QuestionAction{Revision: interaction.Revision, Action: action, Response: response})
+	err := s.RespondQuestions(context.WithoutCancel(ctx), id, QuestionAction{Revision: interaction.Revision, Action: action, Response: response})
 	if errors.Is(err, ErrInvalidInteractionAction) {
 		return ErrInvalidAnswer
 	}
@@ -192,26 +192,32 @@ func (s *Session) RespondQuestions(ctx context.Context, id string, action Questi
 		})
 }
 
-func (s *Session) questionCompletion(interaction Interaction, action QuestionAction) (InteractionCompletion, error) {
+// checked returns the response an action carries, if it fits the questions.
+func (action QuestionAction) checked(questions []Question) (QuestionResponse, error) {
 	response := action.Response
 	switch action.Action {
 	case "answer":
 		if response.Cancelled || response.Message != "" {
-			return InteractionCompletion{}, ErrInvalidInteractionAction
+			return QuestionResponse{}, ErrInvalidInteractionAction
 		}
 	case "skip":
 		if len(response.Answers) != 0 || response.Message != "" || len(response.Images) != 0 || len(response.Snippets) != 0 {
-			return InteractionCompletion{}, ErrInvalidInteractionAction
+			return QuestionResponse{}, ErrInvalidInteractionAction
 		}
 		response.Cancelled = true
 	case "message":
 		if response.Message == "" || response.Cancelled || len(response.Answers) != 0 {
-			return InteractionCompletion{}, ErrInvalidInteractionAction
+			return QuestionResponse{}, ErrInvalidInteractionAction
 		}
 	default:
-		return InteractionCompletion{}, ErrInvalidInteractionAction
+		return QuestionResponse{}, ErrInvalidInteractionAction
 	}
-	if err := validateQuestionResponse(interaction.Questions.Questions, response); err != nil {
+	return response, validateQuestionResponse(questions, response)
+}
+
+func (s *Session) questionCompletion(interaction Interaction, action QuestionAction) (InteractionCompletion, error) {
+	response, err := action.checked(interaction.Questions.Questions)
+	if err != nil {
 		return InteractionCompletion{}, err
 	}
 	if len(response.Snippets) != 0 {

@@ -7,7 +7,7 @@
  * to its own page (av-qo0j); the library sheet keeps search, grid and tags. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
-main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
+main{padding:var(--page-top) max(var(--page-gutter),env(safe-area-inset-right)) max(var(--page-top),env(safe-area-inset-bottom)) max(var(--page-gutter),env(safe-area-inset-left));max-width:900px;margin:0 auto}
 
 /* --- lede -------------------------------------------------------------- */
 /* The page states its premise before offering controls: three routes, one
@@ -21,6 +21,8 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
 .routes{--route-tint:var(--color-accent-tint);display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-5);margin:26px 0 var(--space-8)}
 .route{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3);padding:var(--space-6);border:1px solid var(--color-hairline);border-radius:var(--radius-lg);background:var(--color-panel);color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 .route-label-compact,.route-description{display:none}
+.new-templates{display:flex;align-items:center;gap:var(--space-3);min-height:52px;margin-bottom:var(--space-5);padding:var(--space-3) var(--space-4);border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-panel);color:var(--color-ink);text-decoration:none;line-height:1.4}
+.new-templates>span{flex:1}.new-templates>span>*{display:block}.new-templates b{font-weight:600}.new-templates .muted{font-size:var(--text-helper)}
 .route:focus-visible{outline:2px solid var(--color-ink);outline-offset:4px}
 .route:hover{border-color:var(--color-border)}
 /* A persistent tint and inset ring distinguish the selected method from focus. */
@@ -88,7 +90,6 @@ a.btn{text-decoration:none}
 
 /* --- responsive: compact choices, then the selected method and form ----- */
 @media (max-width:640px){
-  main{padding:var(--page-top) var(--page-gutter);padding-bottom:max(var(--page-top),env(safe-area-inset-bottom))}
   .lede h2{font-size:var(--page-title-size)}
   .routes{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);margin:var(--space-6) 0 var(--space-3)}
   .route{min-width:0;min-height:44px;padding:10px 6px;align-items:center;justify-content:center;text-align:center}

@@ -6,7 +6,7 @@ import { loadPageScript } from './testdom.mjs';
 const script = fileURLToPath(new URL('../../internal/api/assets/gallery/agent-questions-controller.js', import.meta.url));
 const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
 
-async function fixture({ responses = [json(204)], count = 1, multiSelect = false, getResponse = () => json(200), beforeSwap = async () => {} } = {}) {
+async function fixture({ responses = [json(204)], count = 1, multiSelect = false, getResponse = () => json(200), beforeSwap = async () => {}, sessionStorage } = {}) {
   const calls = [], swaps = [], cards = new Map(), fields = [];
   let activeElement = null;
   const status = { textContent: '' }, retry = { hidden: true }, progress = { textContent: '', scrollIntoView() {} };
@@ -45,7 +45,7 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
     if (next instanceof Error) throw next;
     return typeof next === 'function' ? next() : next || json(204);
   };
-  const page = loadPageScript([], { apiFetch, AbortController,
+  const page = loadPageScript([], { apiFetch, AbortController, sessionStorage,
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     htmx: { async ajax(verb, path, options) {
       swaps.push({ verb, path, ...options });
@@ -422,4 +422,27 @@ test('a paused question sends the complete draft to Modify on submission', async
   assert.equal(reply.responseBody.answers[0].selected[0], 'List');
   assert.equal(reply.responseBody.answers[1].text, 'My family');
   assert.equal(p.card.dataset.pending, 'false');
+});
+
+test('answers not yet sent come back in place after a reload', async () => {
+  const held = new Map();
+  const sessionStorage = { getItem: key => held.get(key) ?? null, setItem: (key, value) => held.set(key, value) };
+  const before = await fixture({ count: 2, sessionStorage });
+  await before.choose(0, 1);
+  await before.submit();
+  await before.type('Plan meals', 1);
+
+  const after = await fixture({ count: 2, sessionStorage });
+  after.controller.connect();
+  assert.deepEqual(after.questions.map(question => question.hidden), [true, false]);
+  assert.equal(after.document.activeElement, null, 'a restore takes no focus');
+  assert.equal(after.questions[1].text.value, 'Plan meals');
+  await after.submit();
+  assert.deepEqual(JSON.parse(after.calls[0].body).answers, [
+    { id: 'q0', selected: ['List'], text: '' }, { id: 'q1', selected: [], text: 'Plan meals' }
+  ]);
+
+  const later = await fixture({ count: 2, sessionStorage });
+  later.controller.connect();
+  assert.equal(later.questions[1].text.value, '', 'sent answers are forgotten');
 });

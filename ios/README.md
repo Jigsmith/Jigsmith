@@ -1,8 +1,8 @@
 # Jigsmith on iPhone and iPad
 
-Jigsmith connects to your existing gallery. A Home Screen widget reads the
-same saved data as its tool in the browser. Use **Settings** in the app to
-check which account you’re using. For a local build see the
+Jigsmith shows your existing gallery, with the same pages as in a browser. A Home
+Screen widget reads the same saved data as its artifact. Use **Settings** in the
+app to check which account you’re using. For a local build see the
 [Simulator guide](Testing.md) and [signing and release checks](Release.md).
 
 ## Connect to your gallery
@@ -11,9 +11,9 @@ check which account you’re using. For a local build see the
 2. Check the account, device and permissions before connecting. If you
    need a different account, cancel, open **Advanced**, turn on **Use
    another account** and sign in again.
-3. Open a tool in **Gallery**. Use **Open tool in browser** for the full
-   interactive experience. Website sign-in is separate. If the browser
-   asks, use the same account.
+3. Your gallery opens. Artifacts, **Modify**, the editor, sharing and history
+   work as on the web. Provider keys, connections and account settings open in
+   your browser, which has its own sign-in. Use the same account there.
 
 ### Self-hosted accounts
 
@@ -23,27 +23,25 @@ field. Enter the HTTPS site root, leaving out paths, queries and fragments.
 Tap **Sign in to Jigsmith**. For a site on your local network, allow Local
 Network access when iOS asks. Jigsmith doesn’t scan for servers.
 
-Expand **Connection details** on the confirmation page to verify the
+Expand **Server address** on the confirmation page to verify the
 address. On a server without login, ask the operator for a short-lived
 [pairing code](../docs/mobile.md). **Back** clears the address and any
 code. After you sign in, **Settings** shows your self-hosted address.
 
 ## Make a widget
 
-- **With chat** use **+** in the Gallery. Try “Make me a water tracker with
+- **With the agent** use **+** in the gallery. Try “Make me a water tracker with
   a goal of eight glasses and a one-tap button. Show today on my Home
-  Screen.” Read the sharing notice before **Allow and send**. Jigsmith
-  may send your chat, tool and saved data to its AI provider. Charges may
-  apply. **Hide** leaves a running turn alone. Use **Stop** to interrupt it.
-- **Without an AI key** use **+** → **Choose a template**. Choose Water,
+  Screen.” The first time, the app asks before anything goes to an AI provider.
+  Charges may apply.
+- **Without an AI key** use **+** → **Start from a template**. Choose Water,
   Checklist, Reading or Run Log. Pick a name and any options, then
-  **Create and preview**. This creates the full tool and its widget.
-- **For an existing tool you own** use **Ask for a widget**. Specify what
-  to show and what a tap should change. Or choose **Create Home Screen
-  widget** and check the suggested fields against the tool. A layout on
-  its own can’t teach an existing tool a different way to save data.
-  On the web use the editor’s **Home Screen** section. The gallery tile
-  is separate.
+  **Create and preview**. This creates the full artifact and its widget.
+- **For an existing artifact you own** open its menu and tap **Home Screen**.
+  **Create it with the agent** opens **Modify**: say what to show and what a tap
+  should change. **Start from a layout** opens the editor. Check the suggested
+  fields against the artifact. A layout on its own can’t teach an artifact a
+  different way to save data. The gallery tile is separate.
 - Choose a size. Try a control in the preview to see what it would do.
   **Reset preview** returns to saved values. Previews never save taps.
   Verify the units, relevant item, date and account before allowing access.
@@ -64,16 +62,14 @@ code. After you sign in, **Settings** shows your self-hosted address.
    to the size you want. Tap **Add Widget**. Tap the new placement while
    arranging icons, or hold it later and choose **Edit Widget**. Tap **Choose**
    next to Tool. Match the eight-character code under **Allowed on this
-   device** in the chat result or tool screen. The picker shows names too
+   device** in the artifact’s **Home Screen** screen. The picker shows names too
    unless you hide widget details. iOS can keep this code on the back of
    the widget. Each placement has its own selection.
    Supported iPads offer extra large. On iOS 27, look for the
    [portrait size](https://developer.apple.com/documentation/widgetkit/widgetfamily/systemextralargeportrait)
    on iPhone. Both use the same extra-large layout. Select **Portrait layout**
    under **Extra large** to check the tall version on current devices.
-4. Tap the background to open the tool. Sign in to the same account in
-   the browser if prompted. Jigsmith checks the current browser
-   account and device before redirecting to the tool. A control performs
+4. Tap the background to open the artifact in the app. A control performs
    just its displayed action. Some changes require unlocking. With
    VoiceOver, follow [the confirmation steps](#using-voiceover).
 5. To keep a placement but turn off access use **Pause on this device**.
@@ -93,8 +89,8 @@ Activate a control marked with an arrow to open the tool in Jigsmith.
 Under **Widget controls**, choose a size if the choices differ by size.
 Select the change, listen to its name, then choose **Save change** or
 **Cancel**. Check the updated value. Controls in the separate **Home
-Screen** preview only simulate changes. To open the full tool, choose
-**Open tool in browser**.
+Screen** preview only simulate changes. Tap **Done** and open the artifact to
+use all of it.
 
 If you just turned VoiceOver on, an old control may refresh without
 saving. Activate the refreshed link, or open the tool in Jigsmith.
@@ -103,23 +99,14 @@ before the ordinary controls return.
 
 ## Change or undo a widget
 
-Open its tool in **Gallery**. Use **Modify** and ask “Make the goal ten
-and show this week. Keep the existing data.” Or use **Edit Home Screen**
-to change labels and appearance. **Check and preview** reads current
-data. **Save** updates the definition used by existing placements. When
-a change affects what’s visible or writable, review it again. If a
-different editor saved first, compare both copies before continuing.
-**Keep editing my draft** preserves your work. Reconcile the changes
-before saving again.
+Open the artifact. Use **Modify** and ask “Make the goal ten and show this week.
+Keep the existing data.” Or use **Edit artifact** → **Home Screen** to change the
+definition. When a change affects what’s visible or writable, review it again from
+**Home Screen** in the artifact’s menu.
 
-Use **History** to read conversations or compare versions. Continuing a
-conversation uses today’s tool and saved data. **Restore widget only**
-is available for compatible versions and preserves your data. **Restore
-entire version** also replaces the tool, gallery tile and your saved data,
-including shared data where applicable. Restoring cannot reinstate revoked
-access. To remove just the definition, use **Edit Home Screen** → **Delete
-Home Screen definition**. All devices lose access to that widget. The
-tool, tile, data and schedules remain.
+**Edit artifact** → **Versions** compares and restores versions. Restoring cannot
+reinstate revoked access. Deleting the Home Screen definition removes that widget
+from every device. The artifact, tile, data and schedules remain.
 
 For connected tools, check **Your scheduled sources** for the last
 successful save or a failed attempt. The widget shows the local date and
@@ -153,12 +140,12 @@ send a message or make purchases. Use the full tool for external actions.
   the new layout in the preview before returning to the Home Screen.
 - **The control or value looks wrong.** Open the tool, use **Refresh
   widget** and compare with the browser. Check that the saved data and
-  definition match. Correct the definition or use **Fix with agent** when
-  available. For an uncertain save, check the result before tapping again.
-- **Chat is unavailable.** Follow the status in **New tool**. Configure
-  access or check allowance on the web, then **Check again**. Templates
-  work without the agent. If delivery is unconfirmed, use **Check delivery**
-  and inspect history before resending. A repeat can incur a second charge.
+  definition match. Correct the definition, or ask in **Modify** for a fix. For an uncertain save, check the result before tapping again.
+- **The agent is unavailable.** Follow the message in **Modify**. Add a key or
+  check your allowance in Settings on the web. Templates work without the agent.
+- **Couldn’t open your gallery.** Check your connection, then tap **Try again**.
+  **Settings** still works, so you can check the account or sign out. A message
+  about an old server means its operator needs to update Jigsmith.
 - **A VoiceOver choice is missing or has changed.** Check **Allowed on
   this device** and **Hide widget details**, then use **Refresh widget**.
   Review the new label and saved value before confirming a change.
@@ -166,7 +153,7 @@ send a message or make purchases. Use the full tool for external actions.
 **Settings** → **Sign out** clears local data and disconnects this
 installation. If offline or if a device is lost, revoke it in web
 Settings too. Signing out leaves the website session and account intact.
-Use **Settings** → **Privacy and account** → **Manage account on the web**.
+Use **Settings** → **Privacy** → **Manage account on the web**.
 Confirm the browser account before using **Delete account** on servers
 that offer it. For servers without accounts, contact the operator.
 
@@ -233,6 +220,12 @@ and `ios/generate.sh`. Edit `project.yml` and regenerate in the same commit.
 Build products, simulator captures and test results belong outside the checkout.
 The icon and logo follow the [brand guide](../docs/brand/BRANDING.md). Paper,
 ink and panel colors follow `web/gallery/tokens.css`.
+
+The gallery is the server’s own pages. `WebLibrary` holds the web view,
+`WebRoute` decides what stays in it, and `Theme.swift` gives the native screens
+the same type. Improve a page in `web/gallery`; add a native screen only for what
+a page cannot do. The fonts in `Resources/Fonts` are the files `web/fonts` builds,
+saved as TTF with fontTools. The painting comes from `web/hero-art`.
 
 Override `JIGSMITH_BUNDLE_ID`, `JIGSMITH_APP_GROUP` and `DEVELOPMENT_TEAM`
 in the ignored `ios/Local.xcconfig` or in a build invocation. Register a

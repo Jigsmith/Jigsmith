@@ -348,6 +348,8 @@ test('the whole bar lifts by the keyboard while the field has focus', async () =
 
   request.blur();
   request.fire('blur');
+  assert.equal(page.root.style.values['--modify-keyboard-lift'], '300px', 'a tap on Send that took the focus still lands on Send');
+  await new Promise(resolve => setTimeout(resolve));
   assert.equal(page.root.style.values['--modify-keyboard-lift'], '0px', 'a bar with no keyboard under it stays put');
 });
 
@@ -703,7 +705,7 @@ test('a phone raises the conversation over the artifact, which stays where it is
 
 // The scale and position a stage transform draws: {x, y, scale}.
 function drawn(stage) {
-  const match = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(stage.style.transform);
+  const match = /translate\(([-\d.]+)px, ([-\d.]+)px\)(?: scale\(([\d.]+)\))?/.exec(stage.style.transform);
   return match ? { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) } : null;
 }
 
@@ -845,6 +847,7 @@ test('the URL entry is one decision, and a live id is only live once the server 
     ['?foo=1', {}, { kind: 'none' }],
     ['?modify=1', {}, { kind: 'modify' }],
     ['?modify=1&build=1', {}, { kind: 'build' }],
+    ['?modify=1&suggest=look', {}, { kind: 'modify', suggestion: 'look' }],
     ['?build=1', {}, { kind: 'none' }, 'build alone enters nothing'],
     ['?conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
     ['?modify=1&conversation=sess-1', {}, { kind: 'conversation', sessionId: 'sess-1' }],
@@ -879,6 +882,7 @@ test('the transient entry flags are dropped and the conversation stays bookmarka
   assert.equal(modifyEntryURL(at('?modify=1'), {}), '/artifacts/one', 'a reload in Use stays in Use');
   assert.equal(modifyEntryURL(at('?modify=1&connection=one'), {}), '/artifacts/one', 'a linked account starts only one draft');
   assert.equal(modifyEntryURL(at('?modify=1&build=1'), {}), '/artifacts/one', 'a build sends once');
+  assert.equal(modifyEntryURL(at('?modify=1&suggest=look'), {}), '/artifacts/one', 'a suggestion is written once');
   assert.equal(modifyEntryURL(at('?modify=1&live=s'), {}), '/artifacts/one?live=s', 'a live link is bookmarkable');
   assert.equal(modifyEntryURL(at('?conversation=s'), {}), '/artifacts/one?conversation=s');
   assert.equal(modifyEntryURL(at('?conversation=s', '#turn-4'), {}), '/artifacts/one?conversation=s#turn-4',
@@ -1120,6 +1124,23 @@ test('while the conversation covers the notice, its buttons leave the tab order 
   assert.equal(actions.getAttribute('inert'), null, 'and nothing is left inert on disconnect');
 });
 
+test('an empty conversation opens at the start of its guide, and follows the first message', async () => {
+  const observers = [];
+  const page = await loadShell({ observers });
+  seatBar(page);
+  const area = page.byId('modify-transcript');
+  const live = page.byId('modify-current-conversation');
+  Object.assign(area, { scrollTop: 0, clientHeight: 220, scrollHeight: 400 });
+  live.clientHeight = 400;
+  page.shell.openConversation({ source: 'manual' });
+  assert.equal(area.scrollTop, 0);
+  page.byId('messages').children.push({});
+  area.scrollHeight = 600;
+  observers.find(item => item.targets.includes(live)).callback();
+  assert.equal(area.scrollTop, 380);
+  page.shell.dispose();
+});
+
 test('a growing conversation follows the end until the reader scrolls away', async () => {
   const observers = [];
   const page = await loadShell({ observers });
@@ -1127,6 +1148,7 @@ test('a growing conversation follows the end until the reader scrolls away', asy
   const live = page.byId('modify-current-conversation');
   Object.assign(area, { scrollTop: 0, clientHeight: 500, scrollHeight: 900 });
   live.clientHeight = 900;
+  page.byId('messages').children.push({});
   page.shell.openConversation({ source: 'live' });
   assert.equal(area.scrollTop, 400, 'open at the latest message');
   const observer = observers.find(item => item.targets.includes(live));
@@ -1168,6 +1190,22 @@ test('the picture follows the reply row when it grows', async () => {
   foot.rect = { left: 0, top: 700 - 140, width: WIDE, height: 140, right: WIDE, bottom: 700 };
   bounds.callback([]);
   assert.equal(drawn(stage).y, before.y - 60, 'up by exactly what the row grew');
+});
+
+test('an artifact kept clear of the camera is pictured inside the window, under its handle', async () => {
+  const page = await loadShell({ width: WIDE });
+  const stage = page.byId('modify-stage');
+  Object.assign(stage, { offsetLeft: 62, offsetTop: 20, offsetWidth: WIDE - 124 });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  const picture = drawn(stage);
+  const handle = drawn(page.byId('modify-float'));
+  assert.deepEqual([picture.x + 62, picture.y + 20], [handle.x, handle.y], 'the handle lies on the picture');
+  assert.ok(handle.x + parseFloat(page.byId('modify-float').style.width) <= WIDE - 62, 'clear of the camera');
+  await page.byId('modify-float').fire('click');
+  await page.byId('modify-done').fire('click');
+  assert.equal(stage.style.transform, '', 'back in place, it is not moved at all');
+  page.shell.dispose();
 });
 
 test('under reduced motion the light is drawn still, and follows the setting', async () => {

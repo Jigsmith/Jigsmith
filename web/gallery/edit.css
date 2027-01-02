@@ -7,7 +7,7 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 /* Fragment landings and focus scrolls must clear both the pinned header
  * and the sticky saved-data bar, so a focused control is never under one. */
 html{scroll-padding-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4));scroll-padding-bottom:6rem}
-main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
+main{padding:var(--page-top) max(var(--page-gutter),env(safe-area-inset-right)) max(var(--page-top),env(safe-area-inset-bottom)) max(var(--page-gutter),env(safe-area-inset-left));max-width:1120px;margin:0 auto}
 /* --- settings shell: index + one section at a time -----------------------
  * Without JavaScript the controller never stamps .settings-nav-on on the
  * layout, so the index and every section simply stack and read top to
@@ -216,7 +216,6 @@ input.state-input{max-width:340px}
 
 /* --- responsive: single column, stacked security body, full-width actions */
 @media (max-width:640px){
-  main{padding:var(--page-top) var(--page-gutter)}
   /* Narrow enough that a label, its control and its remove button can't share
    * a line: keep the label paired with the button it applies to, and drop the
    * control to its own full-width line beneath them. */

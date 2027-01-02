@@ -31,6 +31,10 @@ const (
 type sseTicket struct {
 	value   string
 	ownerID int64
+	// app marks one given to a page in the iPhone app. Its cookie opens the
+	// stream, and has to be live for as long as that stays open, so the ticket
+	// opens nothing by itself.
+	app     bool
 	expires time.Time
 }
 
@@ -54,7 +58,7 @@ func newSSETicketStore(ttl time.Duration) *sseTicketStore {
 }
 
 // Issue mints a single-use ticket for one session's event stream.
-func (s *sseTicketStore) Issue(sessionID string, ownerID int64) (string, error) {
+func (s *sseTicketStore) Issue(sessionID string, ownerID int64, app bool) (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -67,6 +71,7 @@ func (s *sseTicketStore) Issue(sessionID string, ownerID int64) (string, error) 
 	live := append(s.liveLocked(sessionID, now), sseTicket{
 		value:   value,
 		ownerID: ownerID,
+		app:     app,
 		expires: now.Add(s.ttl),
 	})
 	if len(live) > maxTicketsPerSession {
@@ -92,7 +97,7 @@ func (s *sseTicketStore) Redeem(sessionID, value string) (int64, bool) {
 			continue
 		}
 		s.storeLocked(sessionID, append(live[:i:i], live[i+1:]...))
-		return t.ownerID, true
+		return t.ownerID, !t.app
 	}
 	s.storeLocked(sessionID, live)
 	return 0, false

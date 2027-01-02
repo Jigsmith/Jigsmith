@@ -9,7 +9,7 @@ enum MobileError: LocalizedError, Equatable {
         case .incompatible: String(localized: "This version of Jigsmith couldn’t connect. Check for an app update or try again later.")
         case .badCallback: String(localized: "Sign-in couldn’t be verified. Connect again.")
         case .unavailable: String(localized: "Jigsmith is unavailable. Try again shortly.")
-        case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
+        case .expired: String(localized: "Access on this device has ended. Sign in again to open your gallery.")
         case .denied: String(localized: "This request wasn’t allowed. Check access in Settings.")
         case .missing: String(localized: "This artifact or widget is no longer available. Refresh your gallery.")
         case .conflict: String(localized: "This changed elsewhere. Refresh before continuing.")
@@ -57,7 +57,19 @@ enum Wire {
     }
 }
 
-private struct Refusal: Decodable { let error: String }
+private struct Refusal: Decodable {
+    let error: String
+
+    init?(_ bytes: URLSession.AsyncBytes) async throws {
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < 8192 else { break }
+            body.append(byte)
+        }
+        guard let refusal = try? Wire.decode(Self.self, from: body) else { return nil }
+        self = refusal
+    }
+}
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -141,26 +153,14 @@ struct MobileAPI: Sendable {
             case 403: throw MobileError.denied
             case 404: throw MobileError.missing
             case 409 where http.value(forHTTPHeaderField: "Jigsmith-Widget-Status") == "review": throw MobileError.review
-            case 412 where path == "/sessions":
-                throw MobileError.invalid(String(localized: "Add an agent key in Settings on the web to use chat. Templates do not need a key."))
-            case 429 where path.hasPrefix("/sessions"):
-                throw MobileError.invalid(String(localized: "The agent has reached its allowance or session limit. Check Usage in Jigsmith or try again later."))
-            case 503 where path.hasPrefix("/sessions"):
-                throw MobileError.invalid(String(localized: "The agent is unavailable. You can still use a template or edit the widget."))
             case 409, 410, 412, 428: throw MobileError.conflict
             case 429: throw MobileError.throttled(max(1, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
             case 300...399: throw MobileError.incompatible
-            case 422 where path.contains("/home-widget") || path == "/templates":
-                var reason = Data()
-                for try await byte in bytes {
-                    guard reason.count < 8192 else { break }
-                    reason.append(byte)
-                }
-                if let refusal = try? Wire.decode(Refusal.self, from: reason), !refusal.error.isEmpty {
+            case 400, 422:
+                if path == "/templates", let refusal = try await Refusal(bytes), !refusal.error.isEmpty {
                     throw MobileError.invalid(String(refusal.error.prefix(600)))
                 }
-                throw MobileError.invalid(String(localized: "Check the widget definition and try again."))
-            case 400, 422: throw MobileError.invalid(String(localized: "Check your request and try again."))
+                throw MobileError.invalid(String(localized: "Check your request and try again."))
             default: throw MobileError.unavailable
             }
             guard response.expectedContentLength <= limit else { throw MobileError.incompatible }

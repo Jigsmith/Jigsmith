@@ -95,6 +95,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/mobile/v1/templates", why: "Templates are server-authored constants. A device reads definitions and history only for owned tools, tested in home_templates_test.go"},
 	{route: "/api/mobile/v1/library/{artifactID}/home-widget", why: "Templates are server-authored constants. A device reads definitions and history only for owned tools, tested in home_templates_test.go"},
 	{route: "/api/mobile/v1/library/{artifactID}/versions", why: "Templates are server-authored constants. A device reads definitions and history only for owned tools, tested in home_templates_test.go"},
+	{route: "/api/mobile/v1/library/{artifactID}/settings", why: "Foreground device and owned artifacts only, tested in mobile_settings_test.go"},
 	{route: "/api/mobile/v1/agent", why: "Foreground device, owner-scoped chat and conversation history only"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts", why: "Foreground device, owner-scoped chat and conversation history only"},
 	{route: "/api/mobile/v1/library/{artifactID}/transcripts/{sessionID}", why: "Foreground device, owner-scoped chat and conversation history only"},

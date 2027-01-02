@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/stretchr/testify/assert"
@@ -62,4 +63,27 @@ func TestAgentInteractionsArePrivateToSessionOwner(t *testing.T) {
 	w = doAs(t, h.router, http.MethodPost, path, h.ownerCookie, map[string]any{"revision": 1, "action": "skip"})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	settles(t, events, 1)
+}
+
+// Answering from the app is asking for the work that follows, in a
+// conversation that a browser started too.
+func TestRevokingAPhoneEndsTheTurnItAnswered(t *testing.T) {
+	h := newAgentOwnerHarness(t)
+	h.router.cfg.AppOrigin = "https://jigsmith.example.org" // which the app requires
+	app := &homeFixture{t: t, twoOwnerInstance: twoOwnerInstance{ro: h.router}}
+	for name, route := range map[string]string{"card": "/interactions/", "earlier form": "/questions/"} {
+		t.Run(name, func(t *testing.T) {
+			session, _, requestID, _, unsubscribe := askMockQuestions(t, h.piHarness)
+			defer unsubscribe()
+			device := app.pair(defaultOwnerID)
+			body := map[string]any{"revision": 1, "action": "message", "message": "A shopping list"}
+			if route == "/questions/" {
+				body = map[string]any{"message": "A shopping list"}
+			}
+			w := app.appPage(app.appCookie(device), http.MethodPost, "/api/agent/sessions/"+session+route+requestID, body)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			h.router.cfg.Agent.CloseDevice(defaultOwnerID, device.Device.ID)
+			require.Eventually(t, func() bool { return h.router.cfg.Agent.Get(defaultOwnerID, session) == nil }, 10*time.Second, 10*time.Millisecond)
+		})
+	}
 }

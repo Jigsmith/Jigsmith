@@ -1,6 +1,7 @@
 import { formatNumber, locale, msg, msgFragment } from './messages.js';
 import { apiFetch } from './api-module.js';
 import { storeBuildBrief } from './modify-build.js';
+import { keepUnsent, unsent } from './unsent.js';
 
 /* Add-artifact (ingest) page script. Served from the app origin at
  * /assets/gallery/new.js. The page's inline bootstrap <script> defines the
@@ -175,6 +176,7 @@ async function startBuild(event) {
     }
     setBuildStatus(msg("new.openingYourArtifact"), false);
     buildComplete = true;
+    keepUnsent('brief', null);
     location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;
   } finally {
     lockBuild(false);
@@ -585,3 +587,13 @@ document.getElementById('ingest-panel').addEventListener('submit', event => {
 for (const field of document.querySelectorAll('#agent-description,#body,#url-input')) {
   field.addEventListener('input', () => { if (!ingestPending && !buildPending && !createdArtifactId) clearFeedback(); });
 }
+
+const briefFields = ['agent-title', 'agent-description'].map(id => document.getElementById(id));
+const keptBrief = unsent('brief');
+briefFields.forEach((field, index) => {
+  if (keptBrief && !field.value) field.value = keptBrief[index];
+  field.addEventListener('input', () => {
+    const brief = briefFields.map(each => each.value);
+    keepUnsent('brief', brief.some(Boolean) ? brief : null);
+  });
+});

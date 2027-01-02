@@ -65,7 +65,7 @@ func TestPermissionDialogOnlyInBrowserModify(t *testing.T) {
 	s.handleLine(permissionDialog(t, "parallel", req))
 	_, ok = s.Interaction("parallel")
 	require.False(t, ok)
-	require.ErrorIs(t, s.AnswerQuestions("first", QuestionResponse{Message: "yes"}), ErrQuestionExpired)
+	require.ErrorIs(t, s.AnswerQuestions(t.Context(), "first", QuestionResponse{Message: "yes"}), ErrQuestionExpired)
 	require.NoError(t, s.ResolveInteraction(t.Context(), "first", 1, InteractionPermission, func(context.Context, Interaction) (InteractionCompletion, error) {
 		return PermissionDeclined(), nil
 	}))

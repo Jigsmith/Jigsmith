@@ -46,11 +46,20 @@
 /* Keep both decisions clear of the system sign-in sheet’s floating toolbar. */
 .mobile-authorization{min-height:100dvh}
 .mobile-authorization .login-form{margin-top:var(--space-2)}
-.mobile-connection{margin-top:var(--space-2);font-size:14px}
+.mobile-question{font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--color-ink)}
+.mobile-scope{display:grid;gap:var(--space-1);margin:var(--space-2) 0 var(--space-5);line-height:1.5}
+.mobile-scope dt{font-size:var(--text-secondary);font-weight:600;color:var(--color-ink)}
+.mobile-scope dd{margin:0 0 var(--space-4);font-size:var(--text-secondary);color:var(--color-muted)}
+.mobile-scope dd:last-child{margin:0}
+.mobile-connection{font-size:14px}
+.mobile-connection .login-sub{margin:0 0 var(--space-4)}
 .mobile-connection summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:12px}
 @media (max-height:700px){
   .mobile-authorization .login-content{align-items:flex-start;padding-block:var(--space-6)}
-  .mobile-authorization .login{padding-block:var(--space-6)}
+  .mobile-authorization .login{padding-block:var(--space-6);overflow:clip}
+  /* The terms scroll behind the decisions, and end above the toolbar. */
+  .mobile-authorization .login-form{position:sticky;bottom:76px;flex-direction:row;padding-block:var(--space-4);background:var(--color-panel);box-shadow:0 76px 0 var(--color-panel)}
+  .mobile-authorization .login-submit{flex:1;margin-top:0}
 }
 
 /* A public link opened after sign-in lapsed (mct-r8if) shares the card too. */

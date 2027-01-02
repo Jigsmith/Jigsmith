@@ -1192,6 +1192,10 @@
     "message": "Edit artifact",
     "description": "More menu item and pencil shortcut label for owners opening the full artifact editor, including permissions and source code."
   },
+  "templates.common.homeAdd": {
+    "message": "Preview and add the widget",
+    "description": "In the iPhone app, small print under “Home Screen” in the menu of the floating bar on a tool’s page, and a button in the widget editor. Opens the app’s screen where the widget is tried out and added."
+  },
   "templates.common.homeAvailable": {
     "message": "Available on iPhone and iPad",
     "description": "In the menu of the floating bar on a tool’s page. Small print under “Home Screen” when the tool has a widget."
@@ -1219,6 +1223,10 @@
   "templates.common.moreActions": {
     "message": "More actions",
     "description": "Accessible label of the '…' button in the tool's bottom bar. Also named in another message ('Open More actions…'); keep the two consistent."
+  },
+  "templates.common.openFullScreen": {
+    "message": "Open full screen",
+    "description": "Menu item in the iPhone app that opens the tool on its own, without Jigsmith’s bar."
   },
   "templates.common.openInNewTab": {
     "message": "Open in new tab",
@@ -2228,6 +2236,10 @@
     "message": "This artifact will open as a regular web page, outside the preview. It can download files, go to other sites, and use browser features that the preview blocks. Your browser controls still apply.",
     "description": "Explanation in the dialog asked before opening a tool on its own in a new tab."
   },
+  "templates.directOpenPrompt.bodyInApp": {
+    "message": "This artifact will open on its own, outside the preview. It can download files, go to other sites, and use device features that the preview blocks. iOS still asks before sharing your camera, microphone or location.",
+    "description": "Explanation in that dialog inside the iPhone and iPad app, which has no tabs."
+  },
   "templates.directOpenPrompt.confirm": {
     "message": "Open in new tab",
     "description": "Button in that dialog."
@@ -2239,6 +2251,10 @@
   "templates.directOpenPrompt.title": {
     "message": "Open in a new tab?",
     "description": "Title of that dialog."
+  },
+  "templates.directOpenPrompt.titleInApp": {
+    "message": "Open full screen?",
+    "description": "Title of that dialog inside the iPhone and iPad app, which has no tabs."
   },
   "templates.duplicateDialog.copyData": {
     "message": "Copy saved data",
@@ -3055,10 +3071,6 @@
     "message": "Earlier artifact version",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of the earlier version preview dialog."
   },
-  "templates.modify.emptyConversation": {
-    "message": "Describe a change below to start.",
-    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Shown on a phone in the middle of a conversation panel with no messages yet; the message field is under it."
-  },
   "templates.modify.floatHint": {
     "message": "Drag or use the arrow keys to move it. Move it to an edge to collapse it.",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Hint for moving the floating conversation panel."
@@ -3206,6 +3218,50 @@
   "templates.modify.removeMark": {
     "message": "Remove this mark",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that deletes a drawn mark."
+  },
+  "templates.modify.introTitle": {
+    "message": "What do you want to change?",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of an empty conversation, above the message box."
+  },
+  "templates.modify.introBody": {
+    "message": "Say it in your own words. The agent can change this artifact and its widgets, and you can undo what it does.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Under the heading “What do you want to change?” in an empty conversation."
+  },
+  "templates.modify.suggestions": {
+    "message": "Suggestions",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Read by screen readers. Names the row of buttons that each write a first message."
+  },
+  "templates.modify.suggestLook": {
+    "message": "Try a new look",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation that writes a first message about the design."
+  },
+  "templates.modify.suggestLookText": {
+    "message": "Suggest a few new looks for this artifact that I can choose from.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Try a new look” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestIdeas": {
+    "message": "Suggest improvements",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation that writes a first message asking for ideas."
+  },
+  "templates.modify.suggestIdeasText": {
+    "message": "Look over this artifact and suggest three improvements. Don’t change anything yet.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Suggest improvements” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestWidgetNew": {
+    "message": "Make a Home Screen widget",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation inside the iPhone app, when the tool has no Home Screen widget."
+  },
+  "templates.modify.suggestWidgetNewText": {
+    "message": "Make a Home Screen widget for this artifact. Show what matters most at a glance.",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The message the button “Make a Home Screen widget” writes. The person can edit it before sending it to the agent."
+  },
+  "templates.modify.suggestWidgetEdit": {
+    "message": "Change the Home Screen widget",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Button in an empty conversation inside the iPhone app, when the tool already has a Home Screen widget."
+  },
+  "templates.modify.suggestWidgetEditText": {
+    "message": "Change this artifact’s Home Screen widget:",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. The start of a message the button “Change the Home Screen widget” writes. The person finishes the sentence after the colon."
   },
   "templates.modify.replyLabel": {
     "message": "Reply to Jigsmith",
@@ -3414,6 +3470,14 @@
   "templates.new.start": {
     "message": "Start building",
     "description": "On the page for adding a tool. Button that starts building with the agent."
+  },
+  "templates.new.templates": {
+    "message": "Start from a template",
+    "description": "On the page for adding an artifact, in the iPhone app. Link to ready-made artifacts that need no agent."
+  },
+  "templates.new.templatesNote": {
+    "message": "Includes a Home Screen widget",
+    "description": "Follows “Start from a template”. The ready-made artifacts come with an iPhone widget."
   },
   "templates.new.title": {
     "message": "Add artifact — Jigsmith",
@@ -4460,8 +4524,12 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. What one action does. {collection} is the name of a list in the saved data, shown as code."
   },
   "templates.mobile.appScope": {
-    "message": "The app can browse your gallery, create and edit artifacts and widgets, stop schedules and run the agent on request. Agent use may cost money.",
+    "message": "Open your gallery and shared artifacts. Create, edit, share and delete your artifacts, change what they may do, and use the agent. Agent use may cost money.",
     "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. What the app may do. The agent is the AI assistant."
+  },
+  "templates.mobile.appScopeTitle": {
+    "message": "In the app",
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Short heading above what the app may do."
   },
   "templates.mobile.cancel": {
     "message": "Cancel",
@@ -4478,6 +4546,14 @@
   "templates.mobile.consentQuestion": {
     "message": "Connect Jigsmith for {device} to {account}?",
     "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Main question. {device} is the kind of device, e.g. iPhone; {account} is the account’s name, in bold."
+  },
+  "templates.mobile.endAccess": {
+    "message": "Sign out in the app, or revoke this device in Settings.",
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. How to take the access back."
+  },
+  "templates.mobile.endAccessTitle": {
+    "message": "To end access",
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Short heading above how to take the access back."
   },
   "templates.mobile.lastUsed": {
     "message": "Last used {time}",
@@ -4516,8 +4592,12 @@
     "description": "Follows “This widget isn’t available for the current account.”"
   },
   "templates.mobile.widgetScope": {
-    "message": "Home Screen widgets need separate approval to read or edit data. Revoke device access in Settings.",
+    "message": "Nothing yet. You approve each widget, and the data it reads or changes, on the device.",
     "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. What the app’s Home Screen widgets may do."
+  },
+  "templates.mobile.widgetScopeTitle": {
+    "message": "On your Home Screen",
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Short heading above what the app’s Home Screen widgets may do."
   },
   "templates.helpTip.done": {
     "message": "Got it",

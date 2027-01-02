@@ -192,12 +192,12 @@ func TestBlockedInteractionWriterAllowsSnapshotBusyAndClose(t *testing.T) {
 	s.OwnerID = 1
 	s.mgr.sessions = map[string]*Session{s.ID: s}
 	result := make(chan error, 1)
-	go func() { result <- s.AnswerQuestions("request-1", QuestionResponse{Message: "Draft"}) }()
+	go func() { result <- s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "Draft"}) }()
 	<-input.entered
 	available := make(chan error, 1)
 	go func() {
 		_, _ = s.Interaction("request-1")
-		available <- s.AnswerQuestions("request-1", QuestionResponse{Message: "Competing draft"})
+		available <- s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "Competing draft"})
 	}()
 	assert.ErrorIs(t, receiveResult(t, available), ErrInteractionBusy)
 	closed := make(chan error, 1)
@@ -215,7 +215,7 @@ func TestBlockedInteractionWriterCannotStrandAbort(t *testing.T) {
 	s.pending = make(map[string]chan rpcResponse)
 	s.done = make(chan struct{})
 	result := make(chan error, 1)
-	go func() { result <- s.AnswerQuestions("request-1", QuestionResponse{Message: "Draft"}) }()
+	go func() { result <- s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "Draft"}) }()
 	<-input.entered
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -237,7 +237,7 @@ func TestToolEndDuringWriteCannotBeOverwritten(t *testing.T) {
 	input := newBlockedInteractionStdin()
 	s.stdin = input
 	result := make(chan error, 1)
-	go func() { result <- s.AnswerQuestions("request-1", QuestionResponse{Message: "Late reply"}) }()
+	go func() { result <- s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "Late reply"}) }()
 	<-input.entered
 	s.expireInteractions("tool-1")
 	require.NoError(t, input.Close())
@@ -264,7 +264,7 @@ func TestAbortFencesWaitersBeforeAndAfterAcknowledgement(t *testing.T) {
 	result := make(chan error, 1)
 	go func() { result <- s.Abort(context.Background()) }()
 	line := <-input.commands
-	assert.ErrorIs(t, s.AnswerQuestions("request-1", QuestionResponse{Message: "After Stop"}), ErrInteractionClosed)
+	assert.ErrorIs(t, s.AnswerQuestions(t.Context(), "request-1", QuestionResponse{Message: "After Stop"}), ErrInteractionClosed)
 	assert.False(t, s.addInteraction(Interaction{ID: "late", Kind: testDecisionKind}))
 	var command struct {
 		ID   string `json:"id"`

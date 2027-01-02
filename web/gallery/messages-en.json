@@ -972,7 +972,7 @@
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.thatConversationIsStillRunningIn": {
-    "message": "That conversation is still running in another tab. Stop it there, or continue its current version.",
+    "message": "That conversation is still running somewhere else. Stop it there, or continue its current version.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.theAgentCouldNotAcceptThis": {
@@ -1060,7 +1060,7 @@
     "description": "Modify mode, a notice or refusal in the conversation. Status of a held message."
   },
   "modify.session.watchingAConversationAnotherTabIs": {
-    "message": "This conversation is running in another tab. You can answer Jigsmith’s questions here.",
+    "message": "This conversation started somewhere else. You can answer Jigsmith’s questions here.",
     "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
   },
   "modify.session.youStoppedThisChange": {
@@ -1143,6 +1143,10 @@
   "modify.working": {
     "message": "Working…",
     "description": "Modify mode (the agent conversation on a tool's page). Status while the agent works."
+  },
+  "gallery.aiNotAllowed": {
+    "message": "Allow AI in the app to continue. Nothing was sent.",
+    "description": "Error in the iPhone app when the person declined to share anything with an AI provider and the page needed it."
   },
   "gallery.readOnly": {
     "message": "Sign in to edit this gallery.",

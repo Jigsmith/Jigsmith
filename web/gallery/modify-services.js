@@ -62,6 +62,13 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   // A microphone left open behind a help tip could still send what it hears.
   const stopListening = () => composer?.cancelDictation();
   root.addEventListener('help-tip:opened', stopListening);
+  // A suggested first message, for the person to finish, edit and send.
+  const suggest = button => composer.restoreDraft({ text: button?.value });
+  const onSuggestion = event => {
+    const button = event.target.closest?.('[data-modify-suggestion]');
+    if (button && suggest(button)) root.querySelector('#modify-reply-text')?.focus();
+  };
+  root.addEventListener('click', onSuggestion);
   session = connectModifySession({
     root,
     artifactId,
@@ -100,6 +107,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   });
   composer = connectModifyComposer({
     root,
+    artifactId,
     marks,
     setPen: enabled => shell.setPen(enabled),
     submit: draft => {
@@ -118,8 +126,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   return {
     marks, composer, session, outcome, privacy,
     attachHistory(connected) { history = connected; },
+    suggest: name => suggest(root.querySelector(`[data-modify-suggestion="${CSS.escape(name)}"]`)),
     dispose() {
       root.removeEventListener('help-tip:opened', stopListening);
+      root.removeEventListener('click', onSuggestion);
       composer.dispose();
       privacy.dispose();
       session.dispose();
@@ -176,6 +186,7 @@ export async function enterModifyFromEntry({ root, artifactId, shell, services, 
     await build?.({ root, artifactId, shell, composer: services.composer, build: true });
     return;
   }
+  if (entry.suggestion) services.suggest?.(entry.suggestion);
   // A linked app is context for the next change. Keep the artifact in view
   // and wait for the person to write before starting a session.
   if (root?.querySelector?.('#modify-connection')) {

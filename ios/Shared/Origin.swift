@@ -26,14 +26,13 @@ struct Origin: Hashable, Sendable {
         self.url = url
     }
 
-    func artifact(_ id: String) -> URL? {
-        guard Self.isIdentifier(id) else { return nil }
-        return url.appending(path: "artifacts").appending(component: id)
-    }
-
-    func widgetDestination(_ binding: String) -> URL? {
-        guard UUID(uuidString: binding) != nil else { return nil }
-        return url.appending(path: "mobile/open").appending(component: binding)
+    /// The origin of a page address, if it is one this app could connect to.
+    static func of(_ url: URL) -> Origin? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        return parts.string.flatMap(Origin.init)
     }
 
     static func isIdentifier(_ id: String) -> Bool {

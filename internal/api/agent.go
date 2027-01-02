@@ -115,6 +115,11 @@ func (ro *Router) getAgentKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plain, err := ro.cfg.Secrets.Decrypt(k.KeyCiphertext)
+	if err == nil && principalFromCtx(r.Context()).AppDevice != "" {
+		// Which key it is, and what it runs, are for Settings.
+		writeJSON(w, http.StatusOK, map[string]any{"configured": true})
+		return
+	}
 	if err != nil {
 		// Server secret changed since the key was stored: report unconfigured
 		// so the user re-enters it, rather than 500ing the settings UI.
@@ -178,7 +183,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabledPiBinary"))
 		return agent.CreateOpts{}, false
 	}
-	ownerID := ownerIDFromCtx(r.Context())
+	ownerID, device := ownerIDFromCtx(r.Context()), principalFromCtx(r.Context()).AppDevice
 	// Platform mode (av-siqf): the instance's own credential, resolved here
 	// so both session creators inherit it and the two cannot drift apart on
 	// which key they run. The store is not consulted at all — an owner who
@@ -192,7 +197,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 			writeError(w, http.StatusTooManyRequests, refusal.Message())
 			return agent.CreateOpts{}, false
 		}
-		return agent.CreateOpts{OwnerID: ownerID, Provider: pk.Provider, Model: pk.Model, APIKey: pk.APIKey, PlatformPaid: true,
+		return agent.CreateOpts{OwnerID: ownerID, PageDeviceID: device, Provider: pk.Provider, Model: pk.Model, APIKey: pk.APIKey, PlatformPaid: true,
 			HostedActions: ro.cfg.Actions != nil, NetworkRelayEnabled: ro.cfg.Relay.Enabled, ConnectionsEnabled: ro.cfg.Connections != nil && ro.cfg.Relay.Enabled}, true
 	}
 	k, err := ro.cfg.Store.GetAgentKey(r.Context(), ownerID)
@@ -210,7 +215,7 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 		return agent.CreateOpts{}, false
 	}
 	return agent.CreateOpts{
-		OwnerID: ownerID, Provider: k.Provider, Model: k.Model, APIKey: apiKey,
+		OwnerID: ownerID, PageDeviceID: device, Provider: k.Provider, Model: k.Model, APIKey: apiKey,
 		ThinkingLevel: k.ThinkingLevel,
 		HostedActions: ro.cfg.Actions != nil, NetworkRelayEnabled: ro.cfg.Relay.Enabled, ConnectionsEnabled: ro.cfg.Connections != nil && ro.cfg.Relay.Enabled,
 	}, true
@@ -224,6 +229,10 @@ func (ro *Router) agentSessionOpts(w http.ResponseWriter, r *http.Request) (agen
 func writeAgentCreateError(w http.ResponseWriter, r *http.Request, op string, err error) {
 	if errors.Is(err, agent.ErrSessionLimit) || errors.Is(err, agent.ErrInstanceSessionLimit) {
 		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	if errors.Is(err, agent.ErrDeviceEnded) {
+		writeError(w, http.StatusUnauthorized, messages.Text(requestLocale(r), "server.api.status.unauthorized"))
 		return
 	}
 	serverError(w, r, op, err)
@@ -247,6 +256,8 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 	opts.ArtifactID = req.ArtifactID
 	if mobile != nil {
 		opts.MobileDeviceID = mobile.DeviceID
+		// Builds that can answer a theme card say so when they start a chat.
+		opts.MobileThemes = r.URL.Query().Get("cards") == "theme"
 		opts.ConnectionsEnabled = false
 	}
 	if req.ArtifactID != "" {
@@ -261,6 +272,12 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if mobile != nil {
+		if ref, waiting := ro.cfg.Agent.PausedMobileRef(opts.OwnerID, mobile.DeviceID, req.ResumeSessionID); waiting {
+			ro.sendMobileChat(w, r, ref, http.StatusOK, 0)
+			return
+		}
+	}
 	if req.HistoryQuestionStream != "" && mobile == nil {
 		ro.openPausedQuestion(w, r, opts.OwnerID, req)
 		return
@@ -321,7 +338,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 			writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 			return
 		}
-		if !ro.sendMobileChat(w, r, s, status, 0) && !attached {
+		if !ro.sendMobileChat(w, r, s.MobileRef(), status, 0) && !attached {
 			ro.cfg.Agent.Close(s.OwnerID, s.ID)
 		}
 		return
@@ -378,7 +395,7 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 		resp["transcript_html"] = transcript
 		resp["transcript_since"] = snapshot.Since
 	}
-	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
+	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID, principalFromCtx(ctx).AppDevice != "")
 	if err != nil {
 		return nil, err
 	}
@@ -429,6 +446,12 @@ func agentStreamCursor(w http.ResponseWriter, r *http.Request, s *agent.Session)
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.agentStreamHasEnded"))
 		return 0, false
 	}
+	return streamSince(w, r)
+}
+
+// streamSince reads the last revision or event a client already has.
+func streamSince(w http.ResponseWriter, r *http.Request) (uint64, bool) {
+	query := r.URL.Query()
 	if !query.Has("since") {
 		return 0, true
 	}
@@ -516,11 +539,12 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
+	ctx := r.Context()
 	send := func() error {
 		if idleOnly {
-			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
+			return s.PromptIdle(ctx, req.Message, images, descriptors, req.TimeZone)
 		}
-		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
+		return s.Prompt(ctx, req.Message, images, descriptors, req.TimeZone)
 	}
 	// A prompt sent under one privacy is not started under the other. The
 	// session checks as the prompt reaches the agent, so a change that lands
@@ -528,7 +552,7 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if req.ExpectPrivateState != nil {
 		expected := *req.ExpectPrivateState
 		send = func() error {
-			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
+			return s.PromptHeldTo(ctx, expected, ro.artifactPrivacyDefault(ctx, s),
 				idleOnly, req.Message, images, descriptors, req.TimeZone)
 		}
 	}
@@ -556,6 +580,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, agent.ErrConnectorPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
+			return
+		case errors.Is(err, agent.ErrDeviceEnded):
+			writeError(w, http.StatusUnauthorized, messages.Text(requestLocale(r), "server.api.status.unauthorized"))
 			return
 		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))
@@ -776,8 +803,8 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 // unauthenticated instance mints no tickets, and requiring one there would
 // break the deployment shape authMiddleware deliberately waves through.
 func (ro *Router) authorizeEventStream(r *http.Request) (Principal, bool) {
-	if ownerID, ok := ro.sessionUser(r); ok {
-		return Principal{OwnerID: ownerID, Kind: PrincipalSession}, true
+	if p, ok := ro.browserPrincipal(r); ok {
+		return p, true
 	}
 	if ro.cfg.AuthToken == "" && !ro.loginEnabled() {
 		return Principal{OwnerID: defaultOwnerID, Kind: PrincipalNone}, true
@@ -805,7 +832,8 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// Stand in for ownerMiddleware, which this route does not run. Everything
 	// downstream — agentSession here, and any later handler that reads the
 	// owner — then sees the same Principal an API-group request would carry.
-	r = r.WithContext(withPrincipal(r.Context(), p))
+	r, end := ro.untilSignedOut(r.WithContext(withPrincipal(r.Context(), p)))
+	defer end()
 	s := ro.agentSession(w, r)
 	if s == nil {
 		return

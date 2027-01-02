@@ -2,7 +2,7 @@ package agent
 
 import (
 	"encoding/json"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/momja/Jigsmith/internal/store"
@@ -15,17 +15,29 @@ type idleQuestion struct {
 	artifact, stream, request string
 	private                   *bool
 	until                     time.Time
+	// phone is the app's view of the conversation, nil for a browser's.
+	phone *mobileObserver
+	// restarting is set while one answer from the phone is being delivered. It
+	// outlasts the process that delivers it, so no other can send it again.
+	restarting bool
+}
+
+func (q idleQuestion) device() string {
+	if q.phone == nil {
+		return ""
+	}
+	return q.phone.device
 }
 
 func (q idleQuestion) matches(opts CreateOpts) bool {
 	return q.stream == opts.IdleQuestionStream && q.owner == opts.OwnerID &&
-		q.artifact == opts.ArtifactID && time.Now().Before(q.until) && opts.MobileDeviceID == ""
+		q.artifact == opts.ArtifactID && time.Now().Before(q.until) && q.device() == opts.MobileDeviceID
 }
 
 // Called under both manager and session locks. Never replay an approval or a
 // reply that may already have reached the tool.
 func (m *Manager) rememberQuestion(s *Session) string {
-	if s.grant == nil || !s.grant.Scope().Modify || s.aborting || s.interactionsStopped {
+	if s.grant == nil || !s.grant.Scope().Modify && s.mobile == nil || s.aborting || s.interactionsStopped {
 		return ""
 	}
 	var id string
@@ -38,25 +50,77 @@ func (m *Manager) rememberQuestion(s *Session) string {
 		}
 		id = i.ID
 	}
-	if id != "" {
-		if m.idleQuestions == nil {
-			m.idleQuestions = make(map[string]idleQuestion)
-		}
-		m.idleQuestions[s.ID] = idleQuestion{
-			turn: m.keepTurn(s, id), owner: s.OwnerID, artifact: s.ArtifactID(), stream: s.StreamID, request: id,
-			private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour),
-		}
+	if id == "" {
+		return ""
 	}
+	phone := s.pausedPhone()
+	if phone != nil && len(phone.turn.message) > maxRestartBytes {
+		return ""
+	}
+	m.holdQuestion(s.ID, idleQuestion{
+		turn: s.pausedTurn(id), owner: s.OwnerID, artifact: s.ArtifactID(), stream: s.StreamID, request: id,
+		private: s.grant.StateChoice(), until: time.Now().Add(24 * time.Hour), phone: phone,
+	})
 	return id
 }
 
+const (
+	// maxPausedBytes bounds what all waiting questions retain.
+	maxPausedBytes = 64 << 20
+	// maxRestartBytes bounds the request a phone conversation would repeat.
+	maxRestartBytes = 256 << 10
+)
+
+func (q idleQuestion) size() int {
+	size := 0
+	if q.turn != nil {
+		size += q.turn.size
+	}
+	if q.phone != nil {
+		size += q.phone.size()
+	}
+	return size
+}
+
+// holdQuestion keeps q and lets go of the oldest snapshots over the limit. A
+// browser tab keeps its own copy and can still answer without one; the app
+// reads the conversation from here, so for it the question ends. The caller
+// holds m.mu.
+func (m *Manager) holdQuestion(id string, q idleQuestion) {
+	if m.idleQuestions == nil {
+		m.idleQuestions = make(map[string]idleQuestion)
+	}
+	used := q.size()
+	var oldest []string
+	for key, held := range m.idleQuestions {
+		used += held.size()
+		oldest = append(oldest, key)
+	}
+	slices.SortFunc(oldest, func(a, b string) int { return m.idleQuestions[a].until.Compare(m.idleQuestions[b].until) })
+	for _, key := range oldest {
+		if used <= maxPausedBytes {
+			break
+		}
+		held := m.idleQuestions[key]
+		used -= held.size()
+		if held.phone != nil {
+			delete(m.idleQuestions, key)
+			continue
+		}
+		held.turn = nil
+		m.idleQuestions[key] = held
+	}
+	m.idleQuestions[id] = q
+}
+
 // IdleQuestion identifies a lost waiter even if the browser missed the last
-// stream event. Other owners and ordinary session closures still see a 404.
+// stream event. Other owners, the app's conversations and ordinary session
+// closures still see a 404.
 func (m *Manager) IdleQuestion(owner int64, id string) (stream, request string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.idleQuestions[id]
-	if q.owner != owner || !time.Now().Before(q.until) {
+	if q.owner != owner || q.phone != nil || !time.Now().Before(q.until) {
 		return "", ""
 	}
 	return q.stream, q.request
@@ -116,13 +180,12 @@ func (m *Manager) ForgetIdleQuestion(owner int64, id, stream string) bool {
 	return false
 }
 
-// Bound retained attachment data independently of the small restart markers.
-// Evicting a snapshot still leaves its original tab able to answer.
-func (m *Manager) keepTurn(s *Session, id string) *PausedTurn {
+// pausedTurn is the browser turn History shows while its question waits, or nil
+// when there is none or its attachments are too large to keep.
+func (s *Session) pausedTurn(id string) *PausedTurn {
 	if len(s.historyPrompt) == 0 || s.interactions[id].Questions == nil {
 		return nil
 	}
-	const limit = 64 << 20
 	turn := &PausedTurn{
 		Prompt:          s.historyPrompt,
 		Head:            s.historyHead,
@@ -145,28 +208,8 @@ func (m *Manager) keepTurn(s *Session, id string) *PausedTurn {
 		data, _ := json.Marshal(reply)
 		turn.size += len(data)
 	}
-	if turn.size > limit {
+	if turn.size > maxPausedBytes {
 		return nil
-	}
-	used := turn.size
-	var oldest []string
-	for key, q := range m.idleQuestions {
-		if q.turn != nil {
-			used += q.turn.size
-			oldest = append(oldest, key)
-		}
-	}
-	if used > limit {
-		sort.Slice(oldest, func(i, j int) bool { return m.idleQuestions[oldest[i]].until.Before(m.idleQuestions[oldest[j]].until) })
-		for _, key := range oldest {
-			q := m.idleQuestions[key]
-			used -= q.turn.size
-			q.turn = nil
-			m.idleQuestions[key] = q
-			if used <= limit {
-				break
-			}
-		}
 	}
 	return turn
 }

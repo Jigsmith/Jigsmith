@@ -689,6 +689,10 @@ the interrupted request with the replies as a fresh prompt. Marks require
 the original artifact version. Stop discards the pending question. Approvals
 cannot be recovered this way.
 
+The iPhone app shows the same questions one at a time. Its waiting question
+also outlasts the idle limit, with no work for the app: see
+[conversations in the app](mobile.md#conversations).
+
 Written replies and selected suggestions pass through the configured usage-policy
 screen, just like direct prompts. Refused replies are removed from live and saved
 summaries. Images and selected elements remain untrusted artifact data, with the
@@ -700,8 +704,11 @@ it has no person-facing chat surface.
 ## Theme choices in the chat
 
 The agent calls `choose_theme()` when the person asks to change the artifact's
-theme or see the available themes. The tool is `model-only` and available only in a bound browser Modify
-session; it is absent in background, unbound create and iPhone sessions.
+theme or see the available themes. The tool is `model-only` and needs an existing
+artifact and a client that can show the card: browser Modify, or a build of the
+iPhone app that says it can when it [starts the chat](mobile.md#conversations).
+`CreateOpts.offersThemes` decides, for the tool and the prompt alike. It is absent
+in background and unbound create sessions.
 The card offers the same choices as the artifact's settings page: Gallery first,
 which follows the owner's gallery theme, then every canonical theme. Both pages
 share the `librarySwatch` and `themeSwatch` partials.
@@ -790,8 +797,8 @@ Two controls decide it, and the API enforces both in one place
 
 - **The artifact's default**, `agent_state_private`, set in Edit under
   Permissions → Agents. It applies to every credential that has no conversation
-  choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
-  A conversation continued from the native app, which has no toggle, follows
+  choice: MCP grants, widget/home-widget/theme jobs and sessions of the iPhone
+  app's older native chat. A conversation continued there, with no toggle, follows
   the default there even if Modify made a choice; its saves keep that choice
   for when Modify continues it again. While the app's process is live, a
   browser cannot take it over, by continuing the conversation or through a

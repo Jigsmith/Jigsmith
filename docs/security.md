@@ -1959,7 +1959,9 @@ What it does not cover:
 
 A conversation continued from the native app follows the artifact's setting:
 the app has no lock, so a choice made in Modify is not applied there, though
-it is kept for Modify.
+it is kept for Modify. The owner can change the artifact's setting from the
+app. Only its foreground credential reaches that route; a widget credential
+or an agent's cannot.
 
 Prompts never carry the choice, so no prompt, however late or refused, can
 change it. Each prompt from the Modify page names the privacy the person saw
@@ -1992,6 +1994,32 @@ limits and constants. It supplies action descriptions. User-authored
 titles and labels are display text, never authorization. The native app
 shows the server and sharing mode before approval. An author can still
 write misleading text. Review access even if the tool came from a friend.
+
+The app's web view holds a page session of its own (Exh-x219), weaker than a
+login. It is a separate random token, stored as a digest, tied to one device and
+gone with it. The cookie is `Secure`, `HttpOnly` and `SameSite=Lax`, so the
+[CSRF control](#14-the-app-origins-session-samesitelax-is-the-csrf-control) is
+the same, and every write must also name the app origin. Its reach is a list,
+denied by default, and refuses any escaped path. A test holds the whole list, so
+a new route changes it only on purpose.
+
+A stolen page session can read, change, share and delete the owner's artifacts,
+change one artifact's connection access and run the agent. It cannot reach
+settings, provider keys, account connections, agent grants, other devices or
+administration, and cannot outlast the device or 24 hours. A server without a
+login gives the app the same limited session, never the operator's token.
+Revoking the device ends every running agent session its pages wrote to or
+answered a card in, also one a browser started or has used since, and closes its
+open event streams within 15 seconds. Turns already saved stay in History. The
+agent's credential names the devices too, so no later tool request is admitted.
+
+Artifact frames share the web view with their page and can call its message
+handlers. The handlers answer only the main frame of the app origin. They grant
+two things: the remembered answer to “Use AI in Jigsmith?”, and a fresh page
+session, which the app sets as a cookie and never hands to the page. An artifact
+opened full screen runs from the render origin in a separate view. Other origins,
+and any link to a scheme that is not web, mail or phone, leave the app or are
+refused.
 
 The widget credential can list approved choices, read their projections,
 submit a bound operation and check a receipt. It has no general state,

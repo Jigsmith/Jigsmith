@@ -63,9 +63,8 @@ const defaultOwnerID int64 = 1
 // owner is asked first.
 func (ro *Router) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ownerID, ok := ro.sessionUser(r); ok {
-			ctx := withPrincipal(r.Context(), Principal{OwnerID: ownerID, Kind: PrincipalSession})
-			next.ServeHTTP(w, r.WithContext(ctx))
+		if p, ok := ro.browserPrincipal(r); ok {
+			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), p)))
 			return
 		}
 
@@ -240,8 +239,8 @@ func (ro *Router) resolvePersistedGrant(r *http.Request, token string) (*agentsc
 // kind, if agentScopeAllows its route, and refuses it otherwise.
 func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *agentscope.Grant, next http.Handler) {
 	scope := g.Scope()
-	if scope.DeviceID != "" {
-		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, scope.DeviceID, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
+	for _, device := range g.Devices() {
+		if err := ro.cfg.Store.CheckMobileDevice(r.Context(), scope.OwnerID, device, ro.cfg.AppOrigin, !ro.loginEnabled()); err != nil {
 			mobileError(w, r, err)
 			return
 		}
@@ -557,13 +556,12 @@ func (ro *Router) sessionGate(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if !ro.loginEnabled() || isPublicPath(r.URL.Path) {
+		if isPublicPath(r.URL.Path) || !ro.loginEnabled() && !fromApp(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if ownerID, ok := ro.sessionUser(r); ok {
-			ctx := withPrincipal(r.Context(), Principal{OwnerID: ownerID, Kind: PrincipalSession})
-			r = r.WithContext(ctx)
+		if p, ok := ro.browserPrincipal(r); ok {
+			r = r.WithContext(withPrincipal(r.Context(), p))
 			// A gallery may still be open while a different login replaces
 			// its cookie. Use the normal htmx reload path in that case.
 			expected := r.Header.Get("X-Jigsmith-Gallery-Session")

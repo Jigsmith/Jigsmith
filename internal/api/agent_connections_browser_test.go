@@ -194,11 +194,13 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.Equal(t, "account-work", grants[0].ConnectionID)
 	require.Equal(t, modelTurns, len(h.llm.declaredToolSets()))
 
-	// Building from the linked row starts a normal draft. Losing access
-	// between writing and sending must keep both the words and the pill.
+	// Building from the linked row starts a new conversation with the words
+	// nobody sent. Losing access between writing and sending must keep both the
+	// words and the pill.
 	run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
 	followConnectionStep(t, ctx, `[aria-label="Build with Work"]`)
-	wait(`document.querySelector('#modify-compose #modify-connection')?.getAttribute('aria-label') === 'Remove Google Calendar · Work from this message' && !document.querySelector('#modify-request').value`)
+	wait(`document.querySelector('#modify-compose #modify-connection')?.getAttribute('aria-label') === 'Remove Google Calendar · Work from this message' && document.querySelector('#modify-request').value === 'Keep my draft'`)
+	run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#modify-request').select()`))
 	for _, width := range []int64{320, 1280, 390} {
 		run(chromedp.EmulateViewport(width, 844))
 		wait(`(() => {
