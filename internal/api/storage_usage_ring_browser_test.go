@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -226,15 +227,68 @@ func TestStorageUsageRingRefreshesAfterDuplicationBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector('.gallery-usage-percent').textContent === '50%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label').includes('500 B of 1,000 B used (50%)')`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Greater(t, ringRequests.Load(), beforeDesktop, "desktop duplication refreshes the ring")
 
-	// A phone still never requests the ring, even when it duplicates and
-	// dispatches the same artifact-change event.
+	// Narrowing the same page to the phone layout hides the ring. A mobile
+	// duplication still makes zero requests; widening again refreshes the ring
+	// to 75% without a page reload.
 	setViewport(390, 844, true)
-	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.card-actions-trigger`))))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`getComputedStyle(document.querySelector('.gallery-rail-usage')).display === 'none'`, chromedp.WithPollingTimeout(5*time.Second))))
 	beforeMobile := ringRequests.Load()
 	duplicate(original)
-	require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(250*time.Millisecond)))
-	check, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('.gallery-usage-ring') === null && getComputedStyle(document.querySelector('.gallery-rail-usage')).display === 'none'`))
-	require.NoError(t, err)
-	require.True(t, check)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelectorAll('.card').length === 3`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Equal(t, beforeMobile, ringRequests.Load(), "a phone duplication must not request or receive the ring")
+
+	setViewport(1280, 800, false)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelector('.gallery-usage-percent').textContent === '75%' && document.querySelector('.gallery-usage-ring').getAttribute('aria-label').includes('750 B of 1,000 B used (75%)')`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Greater(t, ringRequests.Load(), beforeMobile, "widening after a mobile duplication refreshes the ring")
+}
+
+func TestStorageUsageRingQueuedRequestDoesNotStartOnMobileBrowser(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.Entitlements = enforcing(1000)
+	created := doJSON(t, r, "POST", "/api/artifacts", map[string]any{
+		"title": "Ring fixture", "body": "<html>" + strings.Repeat("x", 237) + "</html>", "network_allowlist": []string{},
+	})
+	require.Equal(t, http.StatusCreated, created.Code)
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	var ringRequests atomic.Int32
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/partials/storage-usage" {
+			if ringRequests.Add(1) == 1 {
+				entered <- struct{}{}
+				<-release
+			}
+		}
+		r.ServeHTTP(w, req)
+	}))
+	defer app.Close()
+	r.cfg.AppOrigin = app.URL
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, cancel, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1280, Height: 800, DeviceScaleFactor: 1})
+	require.NoError(t, err)
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the desktop ring request never started")
+	}
+	// Queue a second request while the first is still held, then leave desktop
+	// before the held response finishes.
+	require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`document.querySelector('#gallery-content').dispatchEvent(new CustomEvent('jigsmith:artifacts-changed', {bubbles: true}))`)))
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 390, Height: 844, DeviceScaleFactor: 1, Mobile: true})
+	require.NoError(t, err)
+	unblock()
+	require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(400*time.Millisecond)))
+	require.Equal(t, int32(1), ringRequests.Load(), "a queued desktop request must not start after narrowing to mobile")
 }

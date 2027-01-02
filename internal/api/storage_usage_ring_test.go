@@ -55,7 +55,7 @@ func TestStorageUsageRingPartial(t *testing.T) {
 	gallery := getPage(t, r, "/")
 	assert.Contains(t, gallery, `id="gallery-rail-usage"`)
 	assert.Contains(t, gallery, `hx-get="/partials/storage-usage"`)
-	assert.Contains(t, gallery, `hx-trigger="revealed, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body"`)
+	assert.Contains(t, gallery, `hx-trigger="intersect, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body"`)
 	assert.NotContains(t, gallery, `class="gallery-usage-ring"`)
 
 	// At 80% the ring takes the high state; over the limit reads full while
@@ -78,8 +78,8 @@ func TestStorageUsageRingIsUnlimitedWhenNoCeilingIsEnforced(t *testing.T) {
 	createTestArtifact(t, r, "Stored without a ceiling")
 
 	w := getPartial(t, r, "/partials/storage-usage", nil)
-	assert.Equal(t, http.StatusNoContent, w.Code)
-	assert.Empty(t, w.Body.String())
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Empty(t, w.Body.String(), "empty 200 clears any ring already on the page")
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 
 	page := getPage(t, r, "/")
@@ -141,7 +141,7 @@ func TestStorageUsageRingHidesUsageFromPublicVisitors(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code)
 
 	anonymous := getPartial(t, r, "/partials/storage-usage", nil)
-	assert.Equal(t, http.StatusNoContent, anonymous.Code)
+	assert.Equal(t, http.StatusOK, anonymous.Code)
 	assert.Empty(t, anonymous.Body.String(), "a public visitor must not receive the owner's storage figures")
 
 	req := httptest.NewRequest(http.MethodGet, "/partials/storage-usage", nil)

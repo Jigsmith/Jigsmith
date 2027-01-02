@@ -17,7 +17,7 @@
        revealed trigger never observes it there and the ring fragment never
        ships to the frontend. On desktop it loads on arrival, after a space
        swap, and when a resized phone becomes wide enough to show the rail. */}}
-  <div id="gallery-rail-usage" class="gallery-rail-usage" data-gallery-usage hx-get="/partials/storage-usage" hx-trigger="revealed, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body" hx-swap="innerHTML"></div>
+  <div id="gallery-rail-usage" class="gallery-rail-usage" data-gallery-usage hx-get="/partials/storage-usage" hx-trigger="intersect, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body" hx-swap="innerHTML"></div>
 </aside>{{end}}
 
 {{/* Data: storageUsageView. The ring shows the owner's stored bytes against

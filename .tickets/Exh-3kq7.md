@@ -35,3 +35,7 @@ Round 3 updates: exempted the storage usage request from gallery search revision
 **2027-01-02T07:38:32Z**
 
 Round 4 updates: the usage slot also listens for jigsmith:artifacts-changed gated by the 768px media query, so desktop duplication refreshes the percentage while phones still make zero ring requests. Browser test duplicates through the real action menu/dialog on desktop and phone; owner-scoping test now seeds distinct used bytes and asserts both used/limit labels.
+
+**2027-01-02T07:48:42Z**
+
+Round 5 updates: switched the ring trigger to repeatable intersect so desktop-to-mobile-to-desktop narrowing, duplicate, and widening refreshes without reload; queued usage requests are rechecked for desktop visibility in htmx:before:request before starting; unlimited/public-denied answers are empty 200 fragments so any existing ring clears. Added browser regression for same-document narrow/mobile duplicate/widen and queued request under a mobile resize.

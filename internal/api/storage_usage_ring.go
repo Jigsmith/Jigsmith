@@ -89,7 +89,7 @@ func (ro *Router) storageUsagePartial(w http.ResponseWriter, r *http.Request) {
 	// credential. Leave the ring slot empty rather than swapping an error into
 	// the public gallery.
 	if !ro.loginEnabled() && ro.cfg.Public.Enabled && !ro.matchesServiceToken(bearerToken(r)) {
-		w.WriteHeader(http.StatusNoContent)
+		ro.writeFragment(w, r, "storageUsage", (*storageUsageView)(nil))
 		return
 	}
 	view, err := ro.storageUsageRing(r)
@@ -97,9 +97,7 @@ func (ro *Router) storageUsagePartial(w http.ResponseWriter, r *http.Request) {
 		fragmentServerError(w, r, "storage usage ring", err)
 		return
 	}
-	if view == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
+	// An empty 200 swaps away a ring the page already holds (for example after
+	// enforcement is turned off); a 204 would make htmx skip the swap.
 	ro.writeFragment(w, r, "storageUsage", view)
 }
