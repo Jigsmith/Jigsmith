@@ -21,6 +21,7 @@
 // outside.
 
 import { msg } from './messages.js';
+import { connectPromptBox } from './prompt-box.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
 
 const SEND_LABEL = msg("modify.composer.send");
@@ -37,13 +38,15 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 
 // pulseMark points the person's eye at the mark in the artifact (the shell's
 // light); marks.highlight asks the pen to outline it in the frame.
-export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
+export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark, onCommand }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
   const requestHint = request?.placeholder;
   const reply = document.getElementById('modify-reply-text');
   const replySend = root?.querySelector?.('#modify-reply button[type="submit"]');
-  const connection = document.getElementById('modify-connection');
+  const promptBox = connectPromptBox({
+    root, fields: [request, reply], initial: document.getElementById('modify-connection'), onCommand
+  });
   const notesRegion = document.getElementById('modify-notes');
   const chipTemplate = document.getElementById('modify-mark-chip');
   const micButton = document.getElementById('modify-mic');
@@ -72,8 +75,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // The draft: the words and the run's identity. The marks themselves belong to
   // the mark service; this module only shows them.
   let draftId = nextDraftId();
-  let connectionId = connection?.dataset.connectionId;
-  let connectionField = null;
+  let firstBuild = false;
   let markState = { generation: null, versionSeq: null, resolving: false, marks: [] };
   let run = { phase: 'idle', queued: false, pending: [] };
   let layout = { intent: 'use', surface: 'artifact', pen: 'off' };
@@ -117,17 +119,6 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     paint();
   });
   listen(request, 'keydown', event => enterSends(event));
-  if (connection) {
-    listen(connection, 'click', removeConnection);
-    for (const field of [request, reply]) {
-      listen(field, 'keydown', event => {
-        if (field !== connectionField || event.key !== 'Backspace' || event.isComposing || event.keyCode === 229) return;
-        if (field.selectionStart !== 0 || field.selectionEnd !== 0) return;
-        event.preventDefault();
-        removeConnection();
-      });
-    }
-  }
   listen(micButton, 'click', () => toggleDictation());
   // A backgrounded visit must not keep a microphone open, and Chrome ends a
   // continuous session when the tab is hidden.
@@ -175,7 +166,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     return {
       id: draftId,
       text: request ? request.value.trim() : '',
-      ...(connectionId && { connectionId }),
+      ...promptBox.snapshot(),
+      ...(firstBuild && { build: true }),
       // A mark travels as context for the agent; it has no note of its own any
       // more, and the draft keeps the field the prompt contract expects.
       marks: currentMarks().map(mark => ({ ...mark, note: '' })),
@@ -189,7 +181,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function draftIsEmpty() {
-    return !connectionId && draft().text === '';
+    return !promptBox.hasApps() && draft().text === '';
   }
 
   // Words are the request. Marks are optional context, so their presence never
@@ -278,7 +270,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function clearWords(submitted) {
-    if (submitted.connectionId === connectionId) connectionId = undefined;
+    // Attachments cannot change during admission. The next draft starts
+    // without them or the first-build instruction.
+    promptBox.restore({});
+    firstBuild = false;
     if (request && request.value.trim() === submitted.text) {
       request.value = '';
       autoGrow();
@@ -293,35 +288,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   function syncHint() {
     if (!request) return;
     const working = run.phase === 'sending' || run.phase === 'working';
-    request.placeholder = connectionField === request ? msg('modify.composer.askConnection')
+    request.placeholder = promptBox.hasApps() ? msg('modify.composer.askConnection')
       : working ? msg('modify.working') : requestHint;
-  }
-
-  // Move one pill with the shared draft. A question uses the reply field for
-  // its own answer, so the attachment stays with the pending change.
-  function syncConnection() {
-    if (!connection) return;
-    // The request already has its copy while admission is in flight.
-    connection.disabled = sending;
-    const inChat = layout.surface === 'conversation';
-    const visible = connectionId && !(inChat && run.phase === 'asking');
-    const field = visible ? (inChat ? reply : request) : null;
-    if (field === connectionField) return;
-    connectionField?.removeAttribute('aria-describedby');
-    connectionField = field;
-    connection.hidden = !field;
-    if (!field) return;
-    if (connection.parentNode !== field.parentNode) field.before(connection);
-    field.setAttribute('aria-describedby', 'modify-connection-name');
-  }
-
-  function removeConnection() {
-    const field = connectionField;
-    if (!field || sending) return;
-    connectionId = undefined;
-    paint();
-    field.focus();
-    field.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function syncChips() {
@@ -538,7 +506,10 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function paint() {
     if (disposed) return;
-    syncConnection();
+    // A question's answer is separate from the draft waiting behind it.
+    const inChat = layout.surface === 'conversation';
+    const field = inChat ? (run.phase === 'asking' ? null : reply) : request;
+    promptBox.show(field, sending);
     syncHint();
     const snapshot = draft();
     const ready = sendable(snapshot);
@@ -574,7 +545,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       cancelDictation();
     }
     paint();
-    if (inModifyArtifact && connectionId) autoGrow();
+    if (inModifyArtifact && promptBox.hasApps()) autoGrow();
+    if (layout.intent !== 'modify') promptBox.close();
   }
 
   // Close the microphone and take back a spoken send. The words stay in the draft.
@@ -616,7 +588,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     // The draft is the person's again, and so are the marks it was holding.
     marks.release?.((Array.isArray(incoming.marks) ? incoming.marks : []).map(mark => mark?.id));
     if (request) request.value = incoming.text ?? '';
-    connectionId = incoming.connectionId;
+    promptBox.restore(incoming);
+    firstBuild = incoming.build === true;
     draftId = incoming.id ?? nextDraftId();
     notice = '';
     voiceNotice = '';
@@ -656,11 +629,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     disposed = true;
     sendWindowCancelQuietly();
     voice.dispose();
+    promptBox.dispose();
     for (const cleanup of cleanups.splice(0)) cleanup();
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, forgetUnseenNotice, hasConnection: () => !!connectionId, dispose };
+  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, onceSent, forgetUnseenNotice, hasConnection: promptBox.hasApps, dispose };
 }

@@ -374,27 +374,70 @@ func (s *Service) verifiedPolicy(rec *store.ConnectionRecord) (recipe, bool) {
 	return policy, err == nil
 }
 
+// PromptAccounts reads the identities and links needed by a prompt picker.
+// This runs on normal artifact views too. Verify each account once and skip
+// the per-account usage counters and the second credential read per grant.
+// The caller checks artifact ownership and which sites have been approved.
+func (s *Service) PromptAccounts(ctx context.Context, ownerID int64, artifactID string) ([]Connection, map[string]bool, error) {
+	rows, err := s.cfg.Store.ListConnections(ctx, ownerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	accounts := make([]Connection, 0, len(rows))
+	for _, row := range rows {
+		accounts = append(accounts, *s.accountSummary(row))
+	}
+	var linked map[string]bool
+	if artifactID != "" && len(accounts) > 0 {
+		grants, err := s.cfg.Store.ListConnectionGrants(ctx, ownerID, artifactID)
+		if err != nil {
+			return nil, nil, err
+		}
+		linked = make(map[string]bool, len(grants))
+		for _, grant := range grants {
+			linked[grant.ConnectionID] = true
+		}
+	}
+	return accounts, linked, nil
+}
+
 func (s *Service) metadata(ctx context.Context, rec *store.ConnectionRecord) (*Connection, error) {
+	return s.withUsage(ctx, s.accountSummary(rec))
+}
+
+func (s *Service) accountSummary(rec *store.ConnectionRecord) *Connection {
 	if policy, ok := s.verifiedPolicy(rec); ok {
-		return s.verifiedMetadata(ctx, rec, policy)
+		return s.verifiedSummary(rec, policy)
 	}
 	// Keep a broken account visible for recovery without presenting its
 	// unverified provider, credential settings or destinations as trusted.
 	return &Connection{ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt, Origins: []string{},
 		Status: VendorNeedsReconnect, ReconnectRecommended: true, ProviderChanged: true,
-		RecoveryRequired: true}, nil
+		RecoveryRequired: true}
 }
 
 func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRecord, r recipe) (*Connection, error) {
-	used, err := s.cfg.Store.ConnectionRequestsToday(ctx, rec.ID, s.cfg.Now())
+	return s.withUsage(ctx, s.verifiedSummary(rec, r))
+}
+
+func (s *Service) withUsage(ctx context.Context, account *Connection) (*Connection, error) {
+	if account.RecoveryRequired {
+		return account, nil
+	}
+	used, err := s.cfg.Store.ConnectionRequestsToday(ctx, account.ID, s.cfg.Now())
 	if err != nil {
 		return nil, err
 	}
+	account.RequestsToday = used
+	return account, nil
+}
+
+func (s *Service) verifiedSummary(rec *store.ConnectionRecord, r recipe) *Connection {
 	endpoint := ""
 	if r.Endpoint != "" {
 		endpoint = "/" // The private base path is never metadata.
 	}
-	connection := &Connection{ID: rec.ID, Name: rec.Name, Provider: rec.Provider, Kind: rec.Kind, Origins: r.Origins, Sensitivity: r.Sensitivity, Status: rec.Status, CreatedAt: rec.CreatedAt, LastUsedAt: rec.LastUsedAt, DailyLimit: r.DailyLimit, RequestsToday: used, CacheMinutes: r.CacheSeconds / 60, Endpoint: endpoint, Header: r.Header, Engine: "native", DeliveryMode: VendorInject}
+	connection := &Connection{ID: rec.ID, Name: rec.Name, Provider: rec.Provider, Kind: rec.Kind, Origins: r.Origins, Sensitivity: r.Sensitivity, Status: rec.Status, CreatedAt: rec.CreatedAt, LastUsedAt: rec.LastUsedAt, DailyLimit: r.DailyLimit, CacheMinutes: r.CacheSeconds / 60, Endpoint: endpoint, Header: r.Header, Engine: "native", DeliveryMode: VendorInject}
 	if rec.Status == "reconnect" {
 		connection.Status = VendorNeedsReconnect
 		connection.ReconnectRecommended = true
@@ -415,7 +458,7 @@ func (s *Service) verifiedMetadata(ctx context.Context, rec *store.ConnectionRec
 			connection.SavedToolkit = r.VendorSpec.Toolkit
 		}
 	}
-	return connection, nil
+	return connection
 }
 
 func normalizeHTTPSOrigin(raw string) (string, error) {

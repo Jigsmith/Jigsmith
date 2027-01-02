@@ -1,0 +1,44 @@
+/* A button stays put as its paper face lifts, so the pointer stays on it. */
+.starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));isolation:isolate;container-type:inline-size;width:100%}
+.starter{display:flex;position:relative;min-width:0;min-height:44px;border:none;background:none;color:var(--color-ink);font:600 .9375rem/1.35 var(--font-sans);cursor:pointer}
+.starter-face{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:10px;padding:14px 6px;border:1px solid var(--color-accent-tint-border);border-radius:12px;background:var(--color-panel);box-shadow:var(--shadow-card-hover);rotate:var(--tilt,0deg)}
+.starter-title{overflow-wrap:anywhere;text-wrap:balance}
+.starter:is(:hover,:focus-visible){z-index:2}
+.starter:is(:hover,:focus-visible) .starter-face{border-color:var(--color-accent);box-shadow:var(--shadow-panel)}
+.starter:focus-visible{outline:none}
+.starter:focus-visible .starter-face{outline:2px solid var(--color-ink);outline-offset:3px}
+.starter[aria-pressed=true] .starter-face{border-color:var(--color-accent);box-shadow:inset 0 0 0 1px var(--color-accent),var(--shadow-card-hover);background:var(--color-accent-tint);color:var(--color-accent-tint-ink);rotate:0deg}
+
+/* The same illustrations are printed on the welcome cards and their smaller
+ * counterparts beside a draft. Their scale follows the available card width. */
+.starter-art{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5em;width:100%;max-width:5.5em;height:5em;flex-shrink:0;font-size:16px;color:var(--color-accent)}
+.starter-tasks{display:grid;grid-template-columns:auto 1fr;gap:.52em .42em;align-items:center;width:100%}
+.starter-tasks span{height:.26em;border-radius:1em;background:var(--color-accent-tint-border)}
+.starter-tasks span:nth-child(4){width:80%}
+.starter-tasks span:last-child{width:60%}
+.starter-timer i{font-size:3.8em;line-height:1}
+.starter-progress{width:100%;height:.25em;border-radius:1em;background:var(--color-accent-tint-border);overflow:hidden}
+.starter-progress::before{content:"";display:block;height:100%;width:65%;background:currentColor}
+.starter-bars{display:flex;align-items:flex-end;gap:.32em;height:75%;width:92%}
+.starter-bars span{flex:1;border-radius:3px 3px 0 0;background:var(--color-accent-tint-border);height:35%}
+.starter-bars span:nth-child(2){height:60%}
+.starter-bars span:nth-child(3){height:48%}
+.starter-bars span:nth-child(4){height:78%}
+.starter-bars span:last-child{height:100%;background:currentColor}
+@media(prefers-reduced-motion:no-preference){
+  .starter-face{transition:translate .2s ease,rotate .2s ease,box-shadow .2s ease}
+  .starter:is(:hover,:focus-visible) .starter-face{translate:0 -7px;rotate:0deg}
+  .starter:active .starter-face{translate:0 -2px}
+  .starter-progress::before,.starter-tasks span:last-child{transition:width .35s ease}
+  .starter:is(:hover,:focus-visible) .starter-progress::before,.starter:is(:hover,:focus-visible) .starter-tasks span:last-child{width:100%}
+  .starter-bars span{transition:height .25s ease}
+  .starter:is(:hover,:focus-visible) .starter-bars span:nth-child(odd){height:80%}
+  .starter:is(:hover,:focus-visible) .starter-bars span:nth-child(2){height:100%}
+}
+/* Make room for enlarged labels by laying the cards out as a list. */
+@container (width < 15rem){
+  .starters .starter{grid-column:1/-1}
+  .starters .starter .starter-face{--tilt:0deg;--deal:0;flex-direction:row;justify-content:start;gap:12px;margin:0;min-height:44px;padding:8px 12px;text-align:left}
+  .starters .starter .starter-art{font-size:9px}
+}
+@media(forced-colors:active){.starter[aria-pressed=true] .starter-face{border:3px double Highlight}}

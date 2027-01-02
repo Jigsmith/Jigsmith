@@ -12,7 +12,6 @@ import { loadPageScript } from "./testdom.mjs";
 
 const modulePath = fileURLToPath(new URL("./modify-build.js", import.meta.url));
 const KEY = "exhibit:modify-build-brief";
-const INSTRUCTION = "Build this artifact, replacing the placeholder page.";
 
 // A sessionStorage stand-in: a Map that can be told to refuse writes, refuse
 // reads, or vanish, because a browser can do all three.
@@ -76,10 +75,10 @@ async function fixture({ storage = fakeStorage(), record: raw = record(), admiss
 
 test("storeBuildBrief writes the record the artifact page spends", async () => {
   const f = await fixture({ record: null });
-  f.storeBuildBrief({ artifactId: "art-9", title: "Session timer", description: "A timer." });
+  f.storeBuildBrief({ artifactId: "art-9", description: "A timer.", connectionRefs: ["app:calendar"] });
 
   assert.deepEqual(JSON.parse(f.storage.data.get(KEY)), {
-    artifactId: "art-9", title: "Session timer", description: "A timer."
+    artifactId: "art-9", description: "A timer.", connectionRefs: ["app:calendar"]
   });
 });
 
@@ -100,7 +99,8 @@ test("a matching brief is restored, shown and submitted exactly once", async () 
   // The restored draft is built inside the vm realm, so its fields are read
   // rather than compared structurally against a literal from this one.
   assert.equal(f.drafts.length, 1);
-  assert.equal(f.drafts[0].text, [INSTRUCTION, "Title: Session timer", "A timer with work and break sessions."].join("\n\n"));
+  assert.equal(f.drafts[0].text, "A timer with work and break sessions.");
+  assert.equal(f.drafts[0].build, true);
   assert.equal(f.drafts[0].marks.length, 0);
   assert.equal(f.surfaces.length, 1);
   assert.equal(f.surfaces[0].source, "build");
@@ -109,10 +109,20 @@ test("a matching brief is restored, shown and submitted exactly once", async () 
   assert.equal(f.review.hidden, true);
 });
 
-test("the instruction is the first prompt even when the brief has no title", async () => {
-  const f = await fixture({ record: record({ title: "" }) });
+test("the first message stays in the person’s own words and carries the chosen apps", async () => {
+  const f = await fixture({ record: record({ title: "", connectionRefs: ["app:vendor:work", "app:github"] }) });
   assert.equal(await f.start(), true);
-  assert.equal(f.drafts[0].text, [INSTRUCTION, "A timer with work and break sessions."].join("\n\n"));
+  assert.equal(f.drafts[0].text, "A timer with work and break sessions.");
+  assert.deepEqual([...f.drafts[0].connectionRefs], ["app:vendor:work", "app:github"]);
+  assert.equal(f.drafts[0].build, true);
+});
+
+test("a competing draft cannot be sent instead of the brief or spend it", async () => {
+  const f = await fixture();
+  f.composer.restoreDraft = () => false;
+  assert.equal(await f.start(), false);
+  assert.equal(f.storage.data.has(KEY), true);
+  assert.deepEqual(f.calls, []);
 });
 
 test("a reload does not send the same brief twice", async () => {

@@ -58,6 +58,7 @@ func TestAgentPromptValidation(t *testing.T) {
 		req       agentPromptRequest
 		errorPart string
 	}{
+		{"ambiguous connections", agentPromptRequest{Message: "Plan", ConnectionID: "one", ConnectionRefs: []string{"linked:two"}}, "connection is no longer available"},
 		{"empty", agentPromptRequest{Message: "  "}, "message is required"},
 		{"text", agentPromptRequest{Message: strings.Repeat("x", maxAgentMessageBytes+1)}, "message exceeds"},
 		{"count", tooMany, "at most"},

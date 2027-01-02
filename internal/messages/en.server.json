@@ -1634,6 +1634,46 @@
     "message": "Save a complete HTML document before editing the glance.",
     "description": "API error when a client tries to edit the glance before creating it."
   },
+  "server.api.starters.buildWithAI": {
+    "message": "Build your first artifact with AI",
+    "description": "Button below the welcome cards that opens the AI builder."
+  },
+  "server.api.starters.checklist": {
+    "message": "Checklist",
+    "description": "Name of the task list artifact template in the library and builder."
+  },
+  "server.api.starters.checklistBrief": {
+    "message": "It should save my checklist and show my progress. I can add tasks, check them off, and clear completed ones.",
+    "description": "Editable answer to “What should it do?” for the checklist in the AI builder. Describe the behavior from the user’s perspective."
+  },
+  "server.api.starters.checklistSummary": {
+    "message": "Add tasks, check them off and see how much you’ve finished. Your list is saved between visits.",
+    "description": "Summary of the ready-to-use checklist artifact shown before adding it without AI."
+  },
+  "server.api.starters.expenses": {
+    "message": "Expense log",
+    "description": "Name of the spending chart artifact template in the library and builder."
+  },
+  "server.api.starters.expensesBrief": {
+    "message": "It should save the amount, date, and category for each expense. I can edit entries and see this month’s total and a bar chart by category.",
+    "description": "Editable answer to “What should it do?” for the expense log in the AI builder. Describe the behavior from the user’s perspective."
+  },
+  "server.api.starters.expensesSummary": {
+    "message": "Record purchases and see your running total and each expense’s share of it.",
+    "description": "Summary of the ready-to-use expenses artifact shown before adding it without AI."
+  },
+  "server.api.starters.timer": {
+    "message": "Focus timer",
+    "description": "Name of the timer artifact template in the library and builder."
+  },
+  "server.api.starters.timerBrief": {
+    "message": "It should show a countdown ring for 25 minutes of work followed by a 5-minute break. I can pause or reset the timer and see how many sessions I’ve finished today.",
+    "description": "Editable answer to “What should it do?” for the focus timer in the AI builder. Describe the behavior from the user’s perspective."
+  },
+  "server.api.starters.timerSummary": {
+    "message": "Count down 25 minutes with controls to pause, resume and reset.",
+    "description": "Summary of the ready-to-use timer artifact shown before adding it without AI."
+  },
   "server.api.starredgallery.browse": {
     "message": "Browse your artifacts",
     "description": "Button in the empty Starred tab that opens the Search tab."

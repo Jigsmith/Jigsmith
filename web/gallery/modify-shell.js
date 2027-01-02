@@ -1188,11 +1188,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     forcedByAgent = source === 'question';
     state.surface = 'conversation';
-    // A question, a connection to decide on, or a turn to read from its start
-    // gets all the room there is, and can be scrolled to before the sheet lands.
-    // One with nothing in it yet needs no more than half.
+    // Give the first build room for its prompt and any connection review.
+    // Its transcript is still empty here, before the first send.
     const empty = !elements.messages?.children?.length;
-    const shown = anchor || source === 'question' || source === 'connection';
+    const shown = anchor || source === 'question' || source === 'connection' || source === 'build';
     sheetSize = shown ? 'full' : empty ? 'half' : undefined;
     sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
     hasOpened = true;

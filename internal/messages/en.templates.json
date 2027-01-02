@@ -3015,14 +3015,6 @@
     "message": "Close conversation",
     "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Accessible label of the button at the top of the conversation panel on a phone, which puts the panel away and returns to the artifact."
   },
-  "templates.modify.connectionAttached": {
-    "message": "{app} is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub."
-  },
-  "templates.modify.connectionAttachedAccount": {
-    "message": "{app} ({account}) is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
-  },
   "templates.modify.conversation": {
     "message": "Conversation",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that opens the conversation panel."
@@ -3339,17 +3331,137 @@
     "message": "Network warnings",
     "description": "Accessible label of the list of warnings about a tool's requests."
   },
-  "templates.new.agentCompact": {
-    "message": "Agent",
-    "description": "On the page for adding a tool. Short tab label on phones for building with the agent."
+  "templates.starters.add": {
+    "message": "Add",
+    "description": "Button to add an item in the checklist or expense log."
+  },
+  "templates.starters.amount": {
+    "message": "Amount",
+    "description": "Amount field for a purchase in the expense log."
+  },
+  "templates.starters.item": {
+    "message": "Purchase",
+    "description": "Name field for a purchase in the expense log."
+  },
+  "templates.starters.label": {
+    "message": "Start with a template",
+    "description": "Label for the template choices in the gallery and the creation form."
+  },
+  "templates.starters.offline": {
+    "message": "Use a ready-made artifact without AI.",
+    "description": "Explanation for the template creation method."
+  },
+  "templates.starters.pause": {
+    "message": "Pause",
+    "description": "Button to pause the focus timer."
+  },
+  "templates.starters.progress": {
+    "message": "Completed tasks",
+    "description": "Accessible label for the progress bar in the checklist."
+  },
+  "templates.starters.remove": {
+    "message": "Remove",
+    "description": "Button to remove an item in the checklist or expense log."
+  },
+  "templates.starters.reset": {
+    "message": "Reset",
+    "description": "Button to reset the focus timer."
+  },
+  "templates.starters.start": {
+    "message": "Start",
+    "description": "Button to start the focus timer."
+  },
+  "templates.starters.tab": {
+    "message": "Templates",
+    "description": "First creation method on servers without AI."
+  },
+  "templates.starters.task": {
+    "message": "New task",
+    "description": "Label of the task entry field in the starter checklist."
+  },
+  "templates.starters.total": {
+    "message": "Total",
+    "description": "Sum of amounts in the starter expense log."
+  },
+  "templates.prompt.account": {
+    "message": "{app} · {account}",
+    "description": "A linked {app} and the name of the {account} that distinguishes it from other sign-ins."
+  },
+  "templates.prompt.actions": {
+    "message": "Prompt actions (/)",
+    "description": "Label of the plus button in the AI composer. Typing a slash opens the same menu."
+  },
+  "templates.prompt.actionsHeading": {
+    "message": "Prompt actions",
+    "description": "Heading above the commands available in the AI prompt."
+  },
+  "templates.prompt.available": {
+    "message": "Set up later",
+    "description": "Status of an app with no saved account in the AI connection picker."
+  },
+  "templates.prompt.choose": {
+    "message": "Add connections (@)",
+    "description": "Button for adding app context to an AI prompt. The @ sign is the keyboard shortcut."
+  },
+  "templates.prompt.chooseAction": {
+    "message": "Add connections",
+    "description": "Prompt command to choose apps to build with."
+  },
+  "templates.prompt.connections": {
+    "message": "Connections",
+    "description": "Label on the toolbar and heading of the app picker in an AI prompt."
+  },
+  "templates.prompt.linked": {
+    "message": "Linked here",
+    "description": "Status of a connection with access to the current artifact in the prompt picker."
+  },
+  "templates.prompt.mark": {
+    "message": "Mark the artifact",
+    "description": "Prompt command to open the artifact with the drawing pen turned on."
+  },
+  "templates.prompt.name": {
+    "message": "Name this artifact",
+    "description": "Prompt command for focusing the optional artifact title."
+  },
+  "templates.prompt.noResults": {
+    "message": "No matches",
+    "description": "Empty result when filtering prompt commands or connections."
+  },
+  "templates.prompt.optional": {
+    "message": "Optional",
+    "description": "Hint beside the empty artifact title above the first AI prompt. The person may build without entering a title."
+  },
+  "templates.prompt.optionalTitle": {
+    "message": "Title (optional)",
+    "description": "Accessible name for the optional title in the AI composer."
+  },
+  "templates.prompt.saved": {
+    "message": "Saved",
+    "description": "Status of an app with an account that still needs access review for the current artifact."
+  },
+  "templates.prompt.scope": {
+    "message": "AI sees the app name. You approve new access separately.",
+    "description": "Reminder in the connection picker explaining the effect of choosing an app for a prompt."
+  },
+  "templates.prompt.search": {
+    "message": "Find an app",
+    "description": "Search field in the AI composer’s connection picker."
+  },
+  "templates.prompt.title": {
+    "message": "Add a title",
+    "description": "Placeholder for the optional artifact name within the first prompt."
+  },
+  "templates.new.agent": {
+    "message": "AI builder",
+    "description": "Tab that returns to the AI builder from the HTML and URL import options."
   },
   "templates.new.agentNote": {
-    "message": "Describe what you want to build.",
-    "description": "On the page for adding a tool. Note under the agent tab."
+    "message": "Describe what you’d like to make.",
+    "description": "Help below the AI creation method."
   },
-  "templates.new.agentWide": {
-    "message": "Build with an agent",
-    "description": "On the page for adding a tool. Tab label on wide screens."
+  "templates.new.build": {
+    "message": "Build",
+    "description": "Button that submits the first prompt to build a new artifact."
   },
   "templates.new.creationMethod": {
     "message": "Ways to add an artifact",
@@ -3360,16 +3472,16 @@
     "description": "On the page for adding a tool. Error when the description is empty."
   },
   "templates.new.descriptionHelp": {
-    "message": "What should it remember? You can also ask for a Home Screen widget for iPhone or iPad.",
-    "description": "On the page for adding a tool. Help under the description field."
+    "message": "Press Enter to build or Shift and Enter for a new line. Type / for prompt actions.",
+    "description": "Instructions read with the first prompt in the AI builder. The slash is a keyboard shortcut."
   },
   "templates.new.descriptionLabel": {
-    "message": "What should it do?",
-    "description": "On the page for adding a tool. Label of the description field."
+    "message": "What should your artifact do?",
+    "description": "Question above the prompt for creating a new artifact."
   },
   "templates.new.descriptionPlaceholder": {
-    "message": "A timer with work and break sessions…",
-    "description": "On the page for adding a tool. Example in the empty description field."
+    "message": "It should grow a little garden as I finish tasks.",
+    "description": "Example answer to the question about what a new artifact should do."
   },
   "templates.new.heading": {
     "message": "Add artifact",
@@ -3410,10 +3522,6 @@
   "templates.new.snapshotHelp": {
     "message": "Some files may still need network access.",
     "description": "On the page for adding a tool. Help under that checkbox."
-  },
-  "templates.new.start": {
-    "message": "Start building",
-    "description": "On the page for adding a tool. Button that starts building with the agent."
   },
   "templates.new.title": {
     "message": "Add artifact — Jigsmith",

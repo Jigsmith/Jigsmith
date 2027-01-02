@@ -1,0 +1,28 @@
+{{/* Both the library links and the builder choices use the same miniatures. */}}
+{{define "starterFace"}}
+<span class="starter-face">
+  <span class="starter-art starter-{{.Key}}" aria-hidden="true">
+    {{if eq .Key "checklist"}}
+    <span class="starter-tasks"><i class="ph ph-check-circle"></i><span></span><i class="ph ph-check-circle"></i><span></span><i class="ph ph-circle"></i><span></span></span>
+    {{else if eq .Key "timer"}}
+    <i class="ph ph-timer"></i><span class="starter-progress"></span>
+    {{else}}
+    <span class="starter-bars"><span></span><span></span><span></span><span></span><span></span></span>
+    {{end}}
+  </span>
+  <span class="starter-title">{{.Title}}</span>
+</span>
+{{end}}
+
+{{define "starterPicker"}}
+<div class="starter-picker">
+  <h3 class="ingest-label">{{msg "templates.starters.label"}}</h3>
+  <div class="starters">
+    {{range .Starters}}
+    <button type="button" class="starter" data-starter="{{.Key}}" data-title="{{.Title}}" aria-pressed="false"
+      {{if $.AgentUnavailable}}data-brief="{{.Summary}}" data-source="{{printf "%s" (render "starterDocument" .)}}"
+      {{else}}data-brief="{{.Brief}}"{{end}}>{{template "starterFace" .}}</button>
+    {{end}}
+  </div>
+</div>
+{{end}}

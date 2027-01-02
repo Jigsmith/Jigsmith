@@ -262,24 +262,19 @@
 
 /* The reply control is pinned below the transcript: one line of explanation
  * while it answers a question, a plain message box otherwise. */
-#modify-reply{display:flex;align-items:flex-end;gap:var(--space-3);padding:var(--space-5) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-panel)}
-#modify-reply textarea{
-	flex:1;min-width:0;resize:none;border:1px solid var(--color-field-border);
-	border-radius:var(--radius-md);
-	/* One line fills the 44px row exactly, so the words sit in its middle rather
-	   than at the top of a box taller than they are (the auto-grow measures the
-	   same padding, so it starts at 44px too). */
-	padding:calc((var(--modify-hit, 44px) - 2px - 1.4em) / 2) var(--space-4);
-	font:inherit;font-size:var(--field-font-size);line-height:1.4;background:var(--color-field);color:var(--color-ink);
+#modify-reply .prompt-box { flex: 1 1 100%; }
+#modify-reply .prompt-submit { margin-left: auto; }
+#modify-mode[data-run=asking] #modify-reply .prompt-tool { display: none; }
+@media (max-height: 560px) {
+	#modify-reply .prompt-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+	#modify-reply .prompt-tags { grid-column: 1 / -1; }
+	#modify-reply .prompt-apps { display: none; }
 }
-#modify-reply textarea:focus{border-color:var(--color-accent)}
-#modify-reply textarea:focus-visible{outline:2px solid var(--brand-blue);outline-offset:1px}
-#modify-reply :is(button,[type="submit"]){min-height:var(--control-height);min-width:44px}
 #modify-reply-status{font-size:var(--text-helper);color:var(--color-danger-ink)}
 
 /* Ask state: the reply box answers the pending request rather than queueing a
  * new change, and says so. */
-#modify-conversation[data-run="asking"] #modify-reply textarea{border-color:var(--color-accent-tint-border);background:var(--color-accent-tint)}
+#modify-mode[data-run=asking] #modify-reply .prompt-box{border-color:var(--color-accent-tint-border);background:var(--color-accent-tint)}
 
 /* One queued/held request. The row is a status line with its three actions, so
  * it reads the same in the composer and in the conversation. */
@@ -301,7 +296,7 @@
 @media(max-width:767px){
 	#modify-conversation #messages{padding:var(--space-5) var(--space-5) var(--space-6)}
 	#modify-conversation .modify-message-user{max-width:92%}
-	#modify-reply{padding:var(--space-4) var(--space-5)}
+
 	#modify-queue{padding:var(--space-3) var(--space-5)}
 }
 

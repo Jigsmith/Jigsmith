@@ -120,7 +120,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       setProperty(key, value) { this.values[key] = value; },
       removeProperty(key) { delete this.values[key]; }
     },
-    querySelector: (selector) => (missing.includes(selector) ? null : page.byId(selector.slice(1))),
+    querySelector: (selector) => missing.includes(selector) || selector.startsWith('#prompt-') ? null : page.byId(selector.slice(1)),
     querySelectorAll: (selector) => selector === '[data-modify-enter]'
       ? [page.byId('modify-enter'), page.byId('modify-enter-menu')]
       : []
@@ -180,7 +180,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   harness.window.location.pathname = '/artifacts/abc123';
   // A recording document: the shell dispatches the bar lock on it and listens
   // for keys and visibility there.
-  harness.document.getElementById = page.byId;
+  harness.document.getElementById = id => id === 'modify-connection' ? null : page.byId(id);
   harness.document.addEventListener = (type, fn) => { (documentListeners[type] ||= []).push(fn); };
   harness.document.removeEventListener = (type, fn) => { documentListeners[type] = (documentListeners[type] || []).filter((other) => other !== fn); };
   harness.document.dispatchEvent = async (event) => {
@@ -510,7 +510,12 @@ test('a linked app going to the reply and back does not move the artifact or wha
 });
 
 test('what the conversation opens to show gets the whole sheet', async () => {
-  for (const [options, size] of [[{ source: 'connection' }, 'full'], [{ anchor: 'turn-1' }, 'full'], [{ source: 'manual' }, 'half']]) {
+  for (const [options, size] of [
+    [{ source: 'connection' }, 'full'],
+    [{ source: 'build' }, 'full'],
+    [{ anchor: 'turn-1' }, 'full'],
+    [{ source: 'manual' }, 'half']
+  ]) {
     const page = await loadShell();
     seatBar(page);
     page.shell.openConversation(options);
@@ -1287,10 +1292,10 @@ test('an automatically sent build brief clears from the open conversation reply'
   });
   const shell = connectModifyShell({ root: page.root, services: { ...page.services, composer } });
   shell.enter({ prepare: false });
-  storeBuildBrief({ artifactId: 'abc123', title: 'Session timer', description: 'A timer for work and breaks.' });
+  storeBuildBrief({ artifactId: 'abc123', description: 'A timer for work and breaks.' });
   assert.equal(await startModifyBuild({ root: page.root, artifactId: 'abc123', shell, composer }), true);
 
-  assert.deepEqual(sent, ['Build this artifact, replacing the placeholder page.\n\nTitle: Session timer\n\nA timer for work and breaks.']);
+  assert.deepEqual(sent, ['A timer for work and breaks.']);
   assert.equal(replyDuringAdmission, sent[0], 'the reply holds the brief while admission is pending');
   assert.equal(request.value, '');
   assert.equal(reply.value, '', 'the conversation reply clears with the canonical draft');

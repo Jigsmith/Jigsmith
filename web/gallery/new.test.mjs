@@ -1,11 +1,8 @@
 /* The add-artifact page's build half, driven through the shipped source
- * (web/gallery/new.js) over testdom.
+ * (the AI entry point imports the shared page module) over testdom.
  *
- * Two things on this page are decided by a fact about the server, and both are
- * about a control the person cannot use: a browser that refuses sessionStorage
- * leaves the brief with nowhere to travel, and an instance with no agent has no
- * build to run. Neither may turn the brief into text nobody can select — the
- * recovery is to copy it by hand (Exh-xj41).
+ * A browser that refuses sessionStorage must still let the person
+ * copy their brief by hand (Exh-xj41).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { loadPageScript } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const NEW_JS = path.join(here, "new.js");
+const NEW_JS = path.join(here, "new-prompt.js");
 
 const DESCRIPTION = "Keep my session time";
 const TITLE = "Session timer";
@@ -55,8 +52,8 @@ function agentPanel() {
   const panel = element("agent-panel", "form");
   panel.querySelectorAll = selector => {
     const found = [];
-    if (selector.includes(".ingest-field input")) found.push(title, description);
-    if (selector.includes(".ingest-foot button")) found.push(submit);
+    if (selector === "input, textarea") found.push(title, description);
+    if (selector === "button") found.push(submit);
     return found;
   };
   title.value = TITLE;
@@ -66,7 +63,7 @@ function agentPanel() {
 
 // `briefStored` false models the one case the recovery is for: the probe write
 // succeeds, and the brief — written later, after the artifact exists — does not.
-async function newPage({ briefStored = true, agentAvailable = true } = {}) {
+async function newPage({ briefStored = true } = {}) {
   const { panel, title, description, submit } = agentPanel();
   const status = element("agent-status");
   const elements = new Map([
@@ -99,7 +96,6 @@ async function newPage({ briefStored = true, agentAvailable = true } = {}) {
   };
   page.document.querySelectorAll = () => [];
   page.document.createElement = tag => element(tag, tag);
-  if (!agentAvailable) panel.dataset.agentAvailable = "false";
 
   await page.loadModule(NEW_JS);
   const submitForm = () => panel.dispatchEvent({ type: "submit" });
@@ -150,19 +146,4 @@ test("a browser that keeps the brief hands it over instead of recovering", async
   assert.equal(page.window.location.href, "/artifacts/new-build?modify=1&build=1",
     "the brief travelled in storage and the page went to the artifact");
   assert.equal(JSON.parse(page.window.sessionStorage.getItem("exhibit:modify-build-brief")).artifactId, "new-build");
-});
-
-// An instance with no agent says so on the form, and the page turns Build off
-// with a reason: a disabled control that explains nothing reads as a broken page,
-// and the two import routes still work.
-test("a server the page says has no agent turns Build off and says why", async () => {
-  const page = await newPage({ agentAvailable: false });
-
-  assert.equal(page.submit.disabled, true);
-  assert.equal(page.submit.getAttribute("aria-disabled"), "true");
-  assert.match(page.status.textContent, /not available here/);
-  assert.equal(page.description.disabled, false, "the brief is still the person's to edit for another route");
-
-  await page.submitForm();
-  assert.equal(page.posted.length, 0, "a page with no agent creates nothing");
 });

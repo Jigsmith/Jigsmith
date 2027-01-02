@@ -22,8 +22,13 @@
 <link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-composer.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/modify-conversation.css"}}">
-<link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">{{end}}
+<link rel="stylesheet" href="{{asset "gallery/modify-outcome.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/prompt-box.css"}}">{{end}}
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
+{{/* Only the handoff from New needs the reply box in the first snapshot.
+     Preload its lazy controller while the browser parses the conversation. */}}
+{{if .BuildEntry}}<link rel="modulepreload" href="{{asset "gallery/modify-shell-controller.js"}}">
+<link rel="expect" href="#modify-float" blocking="render">{{end}}
 {{/* htmx swaps the share panel's body after a grant, a revoke or a link
      change (av-6m3e), and the posture mark and receipt after an origin
      approval (av-mf1x); self-hosted from the app origin like every other
@@ -49,7 +54,7 @@
      to this owner and this artifact (Exh-xj41); data-modify-history marks the
      read-only shell an explicit conversation link opens on an instance with no
      agent. */}}
-{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell" data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}}{{if .PreviewPeriod}} data-preview-period="{{.PreviewPeriod}}"{{end}}{{if .ModifyPrivate}} data-modify-private="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
+{{if .ModifyChrome}}<div id="modify-mode" data-controller="modify-shell"{{if .BuildEntry}} data-build-entry="true"{{end}} data-artifact-id="{{.ID}}" data-version-seq="{{.VersionSeq}}"{{if .ModifyLiveSession}} data-modify-live-session="{{.ModifyLiveSession}}"{{end}}{{if .ModifyReloadSession}} data-modify-reload-session="true"{{end}}{{if .ModifyHistory}} data-modify-history="true"{{end}}{{if .PreviewPeriod}} data-preview-period="{{.PreviewPeriod}}"{{end}}{{if .ModifyPrivate}} data-modify-private="true"{{end}} data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">{{end}}
 {{template "appHeader" .Header}}
 <main>
 <h1 class="sr-only">{{.Title}}</h1>

@@ -187,3 +187,85 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		document.querySelector('[aria-label="Review Slack"]')?.offsetHeight >= 44 &&
 		document.querySelector('[data-connections-target="noMatches"]').hidden`)
 }
+
+// Exercise the same single-account references as existing Build with connection links.
+func (ro *Router) promptConnection(ctx context.Context, ownerID int64, artifactID, connectionID string) (string, error) {
+	apps, err := ro.resolvePromptApps(ctx, ownerID, artifactID, []string{"linked:" + connectionID})
+	if err != nil || len(apps) == 0 {
+		return "", err
+	}
+	return apps[0].App, nil
+}
+
+func TestPromptAppsRequireCurrentAccessToEveryLink(t *testing.T) {
+	ro, id := newConnectionDirectory(t)
+	ctx := t.Context()
+	directory, err := ro.promptApps(ctx, defaultOwnerID, nil)
+	require.NoError(t, err)
+	require.Len(t, directory, 9)
+	require.Equal(t, "Linear", directory[0].App)
+	require.True(t, directory[0].Saved)
+	require.False(t, directory[0].Linked())
+	linear, other := directory[0].Ref, directory[1].Ref
+	resolve := func(refs ...string) promptApps {
+		t.Helper()
+		apps, err := ro.resolvePromptApps(ctx, defaultOwnerID, id, refs)
+		require.NoError(t, err)
+		return apps
+	}
+	const link = "linked:linear-team"
+	require.Empty(t, resolve(other, link), "a saved account is not an approved link")
+	require.Empty(t, resolve(linear, linear))
+	require.Empty(t, resolve(other, "app:someone-elses-service"))
+	chosen := resolve(other, linear)
+	require.Len(t, chosen, 2)
+	require.Equal(t, directory[1].App, chosen[0].App)
+	require.Empty(t, chosen[1].Account)
+
+	_, err = ro.cfg.Connections.Grant(ctx, defaultOwnerID, id, connectors.GrantRequest{ConnectionID: "linear-team"})
+	require.NoError(t, err)
+	require.Empty(t, resolve(other, link), "a grant still needs site approval")
+	origin := "https://api.linear.app"
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, origin, store.DecisionAllow, "test"))
+	chosen = resolve(other, link)
+	require.Len(t, chosen, 2)
+	require.False(t, chosen[0].Linked())
+	require.True(t, chosen[1].Linked())
+	require.Equal(t, "Linear", chosen[1].App)
+	require.NoError(t, ro.cfg.Store.DeleteOriginDecision(ctx, defaultOwnerID, id, origin))
+	require.Empty(t, resolve(link, other), "an attachment cannot silently downgrade to a suggestion")
+	ro.cfg.Relay.Enabled = false
+	require.Empty(t, resolve(linear))
+}
+
+func TestPromptAppsKeepCustomAccountsPrivate(t *testing.T) {
+	in := newGrantedInstance(t)
+	in.ro.cfg.Agent = &agent.Manager{}
+	pickerAccount(t, in.ro, in.ownerTwo)
+	const host = "reading.example.test"
+	page := in.get(t, "/new", in.cookieTwo)
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Contains(t, page.Body.String(), `data-app-label="`+host+`"`)
+	require.NotContains(t, page.Body.String(), "private-picker-secret")
+	require.NotContains(t, page.Body.String(), "Reading list")
+	require.NotContains(t, in.get(t, "/new", in.cookieOne).Body.String(), host)
+	require.NotContains(t, in.get(t, "/artifacts/"+in.granted+"?modify=1", in.cookieTwo).Body.String(), host)
+	apps, err := in.ro.promptApps(t.Context(), in.ownerTwo, nil)
+	require.NoError(t, err)
+	for _, app := range apps {
+		if app.App != host {
+			continue
+		}
+		for _, tc := range []struct {
+			owner    int64
+			artifact string
+			want     int
+		}{{in.ownerTwo, in.artifactTwo, 1}, {in.ownerOne, in.granted, 0}, {in.ownerTwo, in.granted, 0}} {
+			resolved, err := in.ro.resolvePromptApps(t.Context(), tc.owner, tc.artifact, []string{app.Ref})
+			require.NoError(t, err)
+			require.Len(t, resolved, tc.want)
+		}
+		return
+	}
+	t.Fatal("missing saved service")
+}

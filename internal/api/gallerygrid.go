@@ -22,6 +22,8 @@ const galleryPageSize = 24
 // Title names the destination for assistive technology; the active space in the
 // rail is its visible label, so galleries never repeat it as page copy.
 type galleryDefinition struct {
+	OfferCreation bool
+
 	NoFilters    bool
 	HideSearch   bool
 	Activity     bool
@@ -41,7 +43,6 @@ type galleryDefinition struct {
 type gallerySelection func(*Router, *http.Request, int, int, string) ([]galleryCard, url.Values, error)
 
 type galleryEmptyState struct {
-	Welcome     bool
 	Icon        string
 	Message     string
 	Hint        string
@@ -51,6 +52,7 @@ type galleryEmptyState struct {
 }
 
 type galleryGridData struct {
+	Starters       []artifactStarter
 	PictureTime    int64
 	HasPictureKeys bool
 
@@ -186,6 +188,11 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		}
 	}
 	grid.Cards = cards
+	if gallery.OfferCreation {
+		if err := ro.offerFirstArtifact(r, &grid); err != nil {
+			return grid, err
+		}
+	}
 	return grid, nil
 }
 

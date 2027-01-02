@@ -278,7 +278,15 @@ func (ro *Router) galleryNew(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "add artifact theme", err)
 		return
 	}
-	page, err := renderNewPage(ro.pageCredentials(r), ro.cfg.Agent == nil, theme)
+	creds := ro.pageCredentials(r)
+	var apps promptApps
+	if ro.cfg.Agent != nil && !creds.ReadOnly {
+		apps, err = ro.promptApps(r.Context(), ownerIDFromCtx(r.Context()), nil)
+		if err != nil {
+			slog.WarnContext(r.Context(), "loading builder connections", "error", err)
+		}
+	}
+	page, err := renderNewPage(creds, ro.cfg.Agent == nil, theme, apps)
 	if err != nil {
 		serverError(w, r, "gallery new render", err)
 		return
@@ -420,12 +428,19 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// Continue stays unavailable there, because there is no process to continue
 	// with.
 	historyOnly := !creds.ReadOnly && !modify && (requestedLive != "" || r.URL.Query().Get("conversation") != "")
-	var start *connectionChatStart
-	if modify && !creds.ReadOnly && viewerID == a.OwnerID && r.URL.Query().Get("modify") == "1" && r.URL.Query().Get("build") != "1" && requestedLive == "" && r.URL.Query().Get("conversation") == "" {
-		start, err = ro.connectionChat(r.Context(), a, r.URL.Query().Get("connection"))
+	var apps promptApps
+	var start *promptApp
+	query := r.URL.Query()
+	enterModify := query.Get("modify") == "1" && requestedLive == "" && query.Get("conversation") == ""
+	buildEntry := enterModify && query.Get("build") == "1"
+	if modify && !creds.ReadOnly && viewerID == a.OwnerID {
+		apps, err = ro.promptApps(r.Context(), viewerID, a)
 		if err != nil {
-			serverError(w, r, "check linked account", err)
-			return
+			slog.WarnContext(r.Context(), "loading Modify connections", "error", err)
+		}
+		// A URL can preselect an approved link, never an unlinked app or prompt.
+		if enterModify && !buildEntry {
+			start = apps.linked(query.Get("connection"))
 		}
 	}
 	// Availability is the only Home Screen fact on a tool page. Do not
@@ -444,6 +459,8 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		Review:        review,
 		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
 		Connection:    start,
+		PromptApps:    apps,
+		BuildEntry:    buildEntry,
 		HasHome:       hasHome,
 		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
 		LiveSession:   liveSession,
@@ -1317,24 +1334,24 @@ func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpac
 
 // newPageData feeds the add-artifact form, which creates artifacts through the API.
 type newPageData struct {
+	Starters     []artifactStarter
+	PromptApps   promptApps
 	GalleryTheme string
 	Header       appHeaderView
 	Favicon      template.URL
 	pageCredentials
-	// AgentUnavailable is whether this instance has no agent at all, in which
-	// case "Build with agent" cannot run and says so rather than leading to a
-	// form whose submission is refused (Exh-xj41). Both import modes stay
-	// usable: a brief is a promise the agent will build when one exists, and
-	// nothing about importing needs it.
+	// Without an agent, templates supply complete documents for ingest.
 	AgentUnavailable bool
 }
 
-func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (string, error) {
+func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string, apps promptApps) (string, error) {
 	return renderPage(creds.locale(), "new", newPageData{
 		GalleryTheme:     theme,
 		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
 		Favicon:          template.URL(faviconDataURI),
 		AgentUnavailable: agentUnavailable,
+		Starters:         artifactStarters(creds.locale()),
+		PromptApps:       apps,
 		pageCredentials:  creds,
 	})
 }
@@ -1380,7 +1397,9 @@ type detailPageData struct {
 	// identifier the shell is willing to observe as live: an id from the URL
 	// alone is just a transcript name. Empty means "not confirmed".
 	ModifyLiveSession string
-	ModifyConnection  *connectionChatStart
+	ModifyConnection  *promptApp
+	PromptApps        promptApps
+	BuildEntry        bool // Paint the destination of New’s view transition before the shell connects.
 	// ModifyReloadSession says that live session is the one this page's own
 	// address recorded (saved_session, Exh-f6ok): a reload of the owner's own
 	// conversation, which the page takes back once its turn has settled.
@@ -1443,7 +1462,9 @@ type detailEntry struct {
 	PreviewPeriod string
 	Review        *accessReview
 	ResumeReview  bool
-	Connection    *connectionChatStart
+	Connection    *promptApp
+	PromptApps    promptApps
+	BuildEntry    bool
 	HasHome       bool
 	Theme         string
 	LiveSession   string
@@ -1500,6 +1521,8 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		AgentNeedsKey:       modify && entry.AgentNeedsKey,
 		ModifyLiveSession:   entry.LiveSession,
 		ModifyConnection:    entry.Connection,
+		PromptApps:          entry.PromptApps,
+		BuildEntry:          modify && entry.BuildEntry,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
 		ModifyPrivate:       modify && a.AgentStatePrivate,

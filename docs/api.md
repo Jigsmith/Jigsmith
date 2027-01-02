@@ -756,7 +756,7 @@ GET    /api/agent/key                        Key status (masked hint only — th
 DELETE /api/agent/key                        Remove the stored key
 POST   /api/agent/sessions                   Start a session {"artifact_id"?: scope it to an existing artifact, "resume_session_id"?: continue a kept conversation of that artifact; omitted, the session is a new conversation} -> {"id","sse_ticket",…}
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
-POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "expect_private_state"?: bool}
+POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "build"?: bool, "connection_id"?: string, "connection_refs"?: [string], "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "expect_private_state"?: bool}
 POST   /api/agent/sessions/:id/abort         Abort the current run
 PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation ?stream_id (required) {"private_state": bool} -> {"private_state", "privacy_revision"}
 GET    /api/agent/sessions/:id/privacy       What the conversation is held to now ?stream_id (required) -> {"private_state", "privacy_revision"}
@@ -766,12 +766,19 @@ GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact
 GET    /api/artifacts/:id/transcripts/:sid   One conversation as what was said in it -> {…summary, "head_seq", "messages": [{role, text}]}
 ```
 
-An optional `connection_id` attaches a linked app to one message. The server
-checks the owner's active grant and the artifact's approved sites at send
-time. An unavailable connection returns `400` before the prompt reaches the
-agent. The attachment identifies the configured app or approved custom
-hostname. It grants no access and leaves the person's words unchanged in
-conversation titles and transcripts. A nonblank `message` is still required.
+An optional `connection_id` attaches one linked account. Alternatively, the
+prompt picker sends `connection_refs`, a list of distinct references from the
+owner's current directory. The server rechecks linked accounts against the
+artifact's grants and approved sites at send time. For an unlinked service,
+it gives the agent the configured app name or saved custom hostname so it can
+request setup. The person still chooses an account and reviews access.
+Supplying both forms, duplicate references or an unavailable choice returns
+`400` before the prompt reaches the agent.
+
+New sends `build: true` with its first message to ask the agent to replace
+the placeholder artifact. These instructions and service choices grant no
+access and leave the person's words unchanged in conversation titles and
+transcripts. A nonblank `message` is still required.
 
 `thinking_level` accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh`,
 or `max`. Empty uses the environment baseline (`AGENT_THINKING_LEVEL`, default

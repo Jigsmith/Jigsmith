@@ -27,16 +27,17 @@ func getPage(t *testing.T, r *Router, path string) string {
 // on load — it is no longer a bare link to /agent.
 func TestNewPageOffersThreeRoutes(t *testing.T) {
 	r := newTestRouter(t)
+	r.cfg.Agent = &agent.Manager{}
 	page := getPage(t, r, "/new")
 
 	assert.Contains(t, page, "<title>Add artifact — Jigsmith</title>")
-	assert.Contains(t, page, `<h2 class="font-headline">Add artifact</h2>`)
+	assert.Contains(t, page, `<h2 class="font-headline"><label for="agent-description">What should your artifact do?</label></h2>`)
 
 	assert.Contains(t, page, `<button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">`)
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="paste" aria-pressed="false">`)
 	assert.Contains(t, page, `<button type="button" class="route" data-mode="url" aria-pressed="false">`)
 	assert.Contains(t, page, `role="group" aria-label="Ways to add an artifact"`)
-	assert.Contains(t, page, `<span class="route-label-compact">Agent</span>`)
+	assert.Contains(t, page, `<b>AI builder</b>`)
 	assert.Contains(t, page, `id="route-description" aria-live="polite"`)
 
 	// The agent tile used to be an anchor straight to /agent. It is a mode now,
@@ -60,6 +61,7 @@ func TestNewPageHasNoHomeScreenTemplatePanel(t *testing.T) {
 // Order is the ticket (nw-d1dd): agent, then paste, then url.
 func TestNewPageOrdersAgentFirst(t *testing.T) {
 	r := newTestRouter(t)
+	r.cfg.Agent = &agent.Manager{}
 	page := getPage(t, r, "/new")
 
 	agent := strings.Index(page, `data-mode="agent"`)
@@ -72,18 +74,22 @@ func TestNewPageOrdersAgentFirst(t *testing.T) {
 	assert.Less(t, paste, url, "Paste HTML sits between the agent and URL tiles")
 }
 
-// The agent route asks for a brief on a form of named fields, not a chat box:
-// the fields are what the agent surface builds its opening message from, and
-// the set is meant to grow. The description is required; the title is not.
+// The prompt leads the creation page. A title and template are optional.
 func TestNewPageCarriesTheAgentBriefForm(t *testing.T) {
 	r := newTestRouter(t)
+	r.cfg.Agent = &agent.Manager{}
 	page := getPage(t, r, "/new")
 
-	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate`,
-		"the brief is a form; which server this is rides on the same element")
-	assert.Contains(t, page, `<input class="field" type="text" id="agent-title" name="title"`)
-	assert.Contains(t, page, `<textarea id="agent-description" name="description" required`)
-	assert.Contains(t, page, `<button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> Start building</button>`)
+	assert.Contains(t, page, `<form id="agent-panel" autocomplete="off" novalidate`,
+		"the prompt is a form and only appears on AI servers")
+	assert.Contains(t, page, `<input type="text" id="agent-title"`)
+	assert.Contains(t, page, `<textarea id="agent-description" required`)
+	assert.Contains(t, page, `<button class="btn prompt-submit" type="submit" disabled><span>Build</span>`)
+
+	assert.Less(t, strings.Index(page, `id="agent-description"`), strings.Index(page, `class="starter-picker"`))
+	assert.Less(t, strings.Index(page, `class="starter-picker"`), strings.Index(page, `class="routes"`))
+	assert.Contains(t, page, `data-prompt-open="commands"`)
+	assert.NotContains(t, page, `data-prompt-open="apps"`, "only offer connections on a configured instance")
 
 	// The ingest form is the other panel, and it starts hidden: the page opens
 	// on the brief.
@@ -100,7 +106,7 @@ func TestNewPageHandsTheBuildBriefOffOutOfBandOfTheURL(t *testing.T) {
 	newJS := galleryAsset(t, r, "/assets/gallery/new.js")
 
 	assert.Contains(t, newJS, `import { storeBuildBrief } from './modify-build.js';`)
-	assert.Contains(t, newJS, `storeBuildBrief({ artifactId: id, title, description });`)
+	assert.Contains(t, newJS, `storeBuildBrief({ artifactId: id, description, connectionRefs });`)
 	assert.Contains(t, newJS, `location.href = '/artifacts/' + encodeURIComponent(id) + BUILD_URL_FLAGS;`)
 	assert.Contains(t, newJS, `const BUILD_URL_FLAGS = '?modify=1&build=1';`)
 	assert.NotContains(t, newJS, `'/agent'`, "the old agent page is not an entry point any more")
@@ -148,23 +154,21 @@ func TestNewPageCreatesAPlaceholderArtifactBeforeHandingOff(t *testing.T) {
 	assert.NotContains(t, placeholder, "${")
 }
 
-// Building is the one route a server without an agent cannot offer, and a
-// disabled control that says nothing reads as a broken page: the page's view
-// records which server this is on the form, and new.js turns Build off and
-// explains it there. Paste HTML and page URLs stay usable either way.
 func TestNewPageGatesBuildOnAgentAvailability(t *testing.T) {
-	// newTestRouter is an instance with no agent at all: cfg.Agent is nil.
-	plain := newTestRouter(t)
-	page := getPage(t, plain, "/new")
-	assert.Contains(t, page, `<form class="card ingest-panel" id="agent-panel" novalidate data-agent-available="false">`,
-		"a server with no agent says so, rather than offering a Build that would be refused")
-	assert.Contains(t, page, `id="agent-status" role="status" aria-live="polite" aria-atomic="true"`)
+	r := newTestRouter(t)
+	page := getPage(t, r, "/new")
+	assert.NotContains(t, page, `id="agent-panel"`)
+	assert.NotContains(t, page, `/gallery/new-prompt.js`)
+	assert.Contains(t, page, `data-mode="templates" aria-pressed="true"`)
+	assert.Equal(t, 3, strings.Count(page, `data-source="&lt;!doctype html&gt;`))
+	assert.NotContains(t, page, "<script>\nconst form =")
 
-	// Anything but "false" is an agent-capable server, so one with an agent says
-	// nothing at all rather than saying "true".
-	running := newTestRouter(t)
-	running.cfg.Agent = &agent.Manager{}
-	assert.NotContains(t, getPage(t, running, "/new"), "data-agent-available")
+	r.cfg.Agent = &agent.Manager{}
+	page = getPage(t, r, "/new")
+	assert.Contains(t, page, `id="agent-panel"`)
+	assert.Contains(t, page, `/gallery/new-prompt.js`)
+	assert.Equal(t, 3, strings.Count(page, `data-starter="`))
+	assert.NotContains(t, page, `data-source=`)
 }
 
 // A definite refusal is not a reason to lose the brief, and an ambiguous one is
@@ -186,6 +190,7 @@ func TestNewPageKeepsTheBriefThroughFailures(t *testing.T) {
 // title, source, url, snapshot toggle, scan result, status, and the submit.
 func TestNewPageCarriesTheIngestPanel(t *testing.T) {
 	r := newTestRouter(t)
+	r.cfg.Agent = &agent.Manager{}
 	page := getPage(t, r, "/new")
 
 	assert.Contains(t, page, `<input class="field" type="text" id="title"`)
@@ -258,11 +263,36 @@ func TestGalleryIndexHasNoIngestMarkup(t *testing.T) {
 // longer above it.
 func TestGalleryEmptyStateLinksToNewPage(t *testing.T) {
 	r := newTestRouter(t)
-	page := getPage(t, r, "/search")
+	r.cfg.Agent = &agent.Manager{}
+	for _, path := range []string{"/", "/search", "/partials/gallery-grid", "/partials/gallery-grid/search"} {
+		page := getPage(t, r, path)
+		assert.Contains(t, page, "Welcome to Jigsmith")
+		assert.Contains(t, page, `href="/new"><i class="ph ph-sparkle" aria-hidden="true"></i>Build your first artifact with AI`)
+		assert.Contains(t, page, `action="/new" method="get"`)
+		for _, key := range []string{"checklist", "timer", "expenses"} {
+			assert.Contains(t, page, `name="template" value="`+key+`"`)
+		}
+	}
+}
 
-	assert.Contains(t, page, `Welcome to Jigsmith`)
-	assert.Contains(t, page, `href="/new"><i class="ph ph-palette" aria-hidden="true"></i>Create your first artifact`)
-	assert.Contains(t, getPage(t, r, "/partials/gallery-grid/search"), `Welcome to Jigsmith`)
+func TestFirstArtifactInvitationUsesOwnership(t *testing.T) {
+	in := newGrantedInstance(t)
+	page := func(path string) string {
+		w := in.get(t, path, in.cookieTwo)
+		require.Equal(t, http.StatusOK, w.Code)
+		return w.Body.String()
+	}
+	assert.Contains(t, page("/"), "No starred artifacts yet")
+	assert.NotContains(t, page("/search"), "gallery-welcome")
+	_, err := in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerTwo, in.artifactTwo)
+	require.NoError(t, err)
+	for _, path := range []string{"/", "/partials/gallery-grid/search"} {
+		assert.Contains(t, page(path), "gallery-welcome")
+	}
+	assert.Contains(t, page("/search"), in.granted)
+	for _, path := range []string{"/search?q=missing", "/partials/gallery-grid/search?offset=24", "/shared"} {
+		assert.NotContains(t, page(path), "gallery-welcome")
+	}
 }
 
 // The 404 page's second action used to point at a /#upload fragment on the

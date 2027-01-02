@@ -199,7 +199,19 @@ func WithConnectionNotice(message, app string) string {
 	return message + "\n\n" + renderPrompt("connection_notice", app)
 }
 
-var connectionNoticePattern = regexp.MustCompile(`\n\n\(The user attached the linked service "[^\n]*" to this message\.\)$`)
+// WithAppNotice describes intent only. A saved account or a service in the
+// directory is useful design context even before there is a grant.
+func WithAppNotice(message, app string) string {
+	return message + "\n\n" + renderPrompt("app_notice", app)
+}
+
+var buildNotice = renderPrompt("build_notice", nil)
+
+func WithBuildNotice(message string) string {
+	return message + "\n\n" + buildNotice
+}
+
+var connectionNoticePattern = regexp.MustCompile(`(?:\n\n\(The user (?:attached the linked service "[^\n]*" to this message|wants to use "[^\n]*"\. Check list_connections for current access and request setup if needed\. This selection grants no access)\.\))+$`)
 
 // selectionNoticePattern matches selectionNotice for any count, so the person's
 // own words can be recovered from a prompt that carries one. The second
@@ -223,5 +235,6 @@ func withoutHostNotices(text string) string {
 	text = strings.TrimSuffix(text, "\n\n"+interruptedNotice)
 	text = selectionNoticePattern.ReplaceAllString(text, "")
 	text = connectionNoticePattern.ReplaceAllString(text, "")
+	text = strings.TrimSuffix(text, "\n\n"+buildNotice)
 	return trimmedNotePattern.ReplaceAllString(text, "")
 }

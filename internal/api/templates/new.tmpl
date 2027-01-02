@@ -1,16 +1,5 @@
 {{/* Add-artifact page. Data: newPageData (gallery.go).
 
-     Ingest used to sit on top of the library index, pushing the collection —
-     the reason that page exists — below the fold (av-qo0j). It lives here
-     instead, as one page whose whole job is getting a file in.
-
-     The three routes in are peers, and all three are modes of the panel below
-     (nw-d1dd): the tile decides which panel the page shows and what it asks
-     for. Build with agent leads and is selected on load — most artifacts now
-     start as a description rather than as source somebody already has. Its
-     panel is a *form*, not a chat box: named fields that the artifact page's
-     agent turns into its opening request, and the set is meant to grow.
-
      Since Exh-xj41 an agent build creates the artifact here and hands the brief
      to that artifact's own page, in Modify. The brief itself crosses in
      tab-local storage, never in this HTML and never in the URL. */}}
@@ -27,6 +16,8 @@
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
+<link rel="stylesheet" href="{{asset "gallery/starters.css"}}">
+{{if not .AgentUnavailable}}<link rel="stylesheet" href="{{asset "gallery/prompt-box.css"}}">{{end}}
 <link rel="stylesheet" href="{{asset "gallery/new.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
@@ -34,19 +25,54 @@
 <body>
 {{template "appHeader" .Header}}
 <main>
-<div class="lede">
-  <h2 class="font-headline">{{msg "templates.new.heading"}}</h2>
-</div>
+{{if not .AgentUnavailable}}
+<form id="agent-panel" autocomplete="off" novalidate>
+  <h2 class="font-headline"><label for="agent-description">{{msg "templates.new.descriptionLabel"}}</label></h2>
+  <div class="prompt-box">
+    {{/* No form names. Even if the module fails to load, a native GET
+         must never put the draft into history or request logs. */}}
+    <label class="prompt-title" for="agent-title">
+      <input type="text" id="agent-title" enterkeyhint="next" placeholder="{{msg "templates.prompt.title"}}" aria-label="{{msg "templates.prompt.optionalTitle"}}">
+      <span aria-hidden="true">{{msg "templates.prompt.optional"}}</span>
+      <i class="ph ph-pencil-simple" aria-hidden="true"></i>
+    </label>
+    {{template "promptTags"}}
+    <textarea id="agent-description" required rows="3" aria-describedby="agent-description-help agent-description-error prompt-context" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
+    <div class="prompt-tools">
+      {{template "promptTools" .PromptApps}}
+      <button class="btn prompt-submit" type="submit" disabled><span>{{msg "templates.new.build"}}</span><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <p class="sr-only" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
+  <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
+  <div id="agent-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  {{template "starterPicker" .}}
+</form>
+<template id="prompt-commands">
+  <button type="button" role="option" tabindex="-1" data-command="title"><i class="ph ph-pencil-simple" aria-hidden="true"></i><span>{{msg "templates.prompt.name"}}</span><kbd></kbd></button>
+  {{range .Starters}}
+  <button type="button" role="option" tabindex="-1" data-command="{{.Key}}"><i class="ph {{if eq .Key "checklist"}}ph-check-square{{else if eq .Key "timer"}}ph-timer{{else}}ph-chart-bar{{end}}" aria-hidden="true"></i><span>{{.Title}}</span><kbd></kbd></button>
+  {{end}}
+</template>
+{{template "promptMenu" .PromptApps}}
+{{else}}
+<div class="lede"><h2 class="font-headline">{{msg "templates.new.heading"}}</h2></div>
+{{end}}
 
-{{/* Every tile carries data-mode: the agent tile used to be a bare link and is
-     now the panel's default mode, so the brief below it is filled in before the
-     artifact is created rather than after. */}}
 <div class="routes" role="group" aria-label="{{msg "templates.new.creationMethod"}}">
+  {{if .AgentUnavailable}}
+  <button type="button" class="route is-selected" data-mode="templates" aria-pressed="true">
+    <span class="route-icon" aria-hidden="true"><i class="ph ph-check-square" aria-hidden="true"></i></span>
+    <b>{{msg "templates.starters.tab"}}</b>
+    <span class="route-note">{{msg "templates.starters.offline"}}</span>
+  </button>
+  {{else}}
   <button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">
-    <span class="route-icon" aria-hidden="true"><i class="ph ph-robot" aria-hidden="true"></i></span>
-    <b><span class="route-label-wide">{{msg "templates.new.agentWide"}}</span><span class="route-label-compact">{{msg "templates.new.agentCompact"}}</span></b>
+    <span class="route-icon" aria-hidden="true"><i class="ph ph-sparkle" aria-hidden="true"></i></span>
+    <b>{{msg "templates.new.agent"}}</b>
     <span class="route-note">{{msg "templates.new.agentNote"}}</span>
   </button>
+  {{end}}
   <button type="button" class="route" data-mode="paste" aria-pressed="false">
     <span class="route-icon" aria-hidden="true"><i class="ph ph-code" aria-hidden="true"></i></span>
     <b><span class="route-label-wide">{{msg "templates.new.pasteWide"}}</span><span class="route-label-compact">{{msg "templates.new.pasteCompact"}}</span></b>
@@ -58,51 +84,21 @@
     <span class="route-note">{{msg "templates.new.urlNote"}}</span>
   </button>
 </div>
-{{/* Phones show only the selected route note, outside the compact buttons.
-     The initial note matches the default agent route; setMode copies the
-     selected tile's server-rendered text without replacing any form fields. */}}
-<p class="route-description" id="route-description" aria-live="polite">{{msg "templates.new.agentNote"}}</p>
+{{/* Phones show only the selected method’s explanation. */}}
+<p class="route-description" id="route-description" aria-live="polite">{{if .AgentUnavailable}}{{msg "templates.starters.offline"}}{{else}}{{msg "templates.new.agentNote"}}{{end}}</p>
 
-{{/* The agent brief. Deliberately a form of named fields rather than one
-     freeform prompt box: the answers are what the agent surface builds its
-     opening message from, and more fields will join them here. Anything added
-     should be another *answerable* field — a second open textarea would just
-     be the chat box moved up a page.
-
-     It is a real <form>, so the browser does the empty-description check and
-     Enter in the title submits; startBuild takes over from there.
-
-     data-agent-available is the one fact the form carries about the server:
-     "false" on an instance with no agent, absent otherwise. new.js reads it and
-     turns Build off with a reason, because a disabled control that explains
-     nothing reads as a broken page and the two import routes still work. */}}
-<form class="card ingest-panel" id="agent-panel" novalidate{{if .AgentUnavailable}} data-agent-available="false"{{end}}>
-  <div class="ingest-field">
-    <label class="ingest-label" for="agent-title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
-    <input class="field" type="text" id="agent-title" name="title">
+<form class="card ingest-panel" id="ingest-panel" novalidate{{if not .AgentUnavailable}} hidden{{end}}>
+  {{if .AgentUnavailable}}
+  <div id="template-fields">
+    {{template "starterPicker" .}}
+    <p id="template-summary" class="ingest-field" aria-live="polite"></p>
+    <div class="ingest-field">
+      <label class="ingest-label" for="template-title">{{msg "templates.new.titleLabel"}}</label>
+      <input class="field" type="text" id="template-title">
+    </div>
   </div>
-  <div class="ingest-field">
-    <label class="ingest-label" for="agent-description">{{msg "templates.new.descriptionLabel"}}</label>
-    <textarea id="agent-description" name="description" required aria-describedby="agent-description-help agent-description-error" placeholder="{{msg "templates.new.descriptionPlaceholder"}}"></textarea>
-    <p class="text-sm muted" id="agent-description-help">{{msg "templates.new.descriptionHelp"}}</p>
-    <p class="field-error" id="agent-description-error" role="alert" hidden>{{msg "templates.new.descriptionError"}}</p>
-  </div>
-
-  {{/* Create, then hand off: the artifact exists before anything is built, so
-       a refusal or a failed first turn lands on a page that can show it. */}}
-  <div id="agent-status" role="status" aria-live="polite" aria-atomic="true"></div>
-
-  {{/* Turned off on a server with no agent: new.js disables this submit and
-       says why, because pasted HTML and page URLs still work there. */}}
-  <div class="ingest-foot">
-    <span class="spacer"></span>
-    <a class="btn btn-sec" href="/">{{msg "templates.common.cancel"}}</a>
-    <button class="btn" type="submit"><i class="ph ph-robot" aria-hidden="true"></i> {{msg "templates.new.start"}}</button>
-  </div>
-</form>
-
-<form class="card ingest-panel" id="ingest-panel" novalidate hidden>
-  <div class="ingest-field">
+  {{end}}
+  <div class="ingest-field" id="import-title"{{if .AgentUnavailable}} hidden{{end}}>
     <label class="ingest-label" for="title">{{msg "templates.new.titleLabel"}} <span class="ingest-label-opt">{{msg "templates.new.optional"}}</span></label>
     <input class="field" type="text" id="title" placeholder="{{msg "templates.new.untitled"}}">
   </div>
@@ -111,7 +107,7 @@
        the wrappers' hidden attribute rather than the controls themselves, so
        the CodeMirror island mounted over #body is never fought over (its base
        theme sets .cm-editor{display:flex!important}). */}}
-  <div class="ingest-field" id="source-field">
+  <div class="ingest-field" id="source-field" hidden>
     <label class="ingest-label" for="body">{{msg "templates.new.htmlSource"}}</label>
     <textarea id="body" aria-label="{{msg "templates.new.htmlSource"}}" aria-describedby="body-error"></textarea>
     <p class="field-error" id="body-error" role="alert" hidden>{{msg "templates.new.pasteError"}}</p>
@@ -165,5 +161,6 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 <script src="{{asset "gallery/api.js"}}"></script>
 {{template "componentScripts"}}
 <script type="module" src="{{asset "gallery/new.js"}}"></script>
+{{if not .AgentUnavailable}}<script type="module" src="{{asset "gallery/new-prompt.js"}}"></script>{{end}}
 </body>
 </html>{{end}}

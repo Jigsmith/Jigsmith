@@ -48,6 +48,12 @@ export default class extends Controller {
     this.services.attachHistory(this.history);
     this.shell.attachHistory(this.history);
     this.enterFromLocation();
+    // The first build starts in conversation. Let the artifact take its
+    // thumbnail size before animating subsequent moves between surfaces.
+    if (root.dataset.buildEntry) {
+      const ready = document.activeViewTransition?.finished ?? Promise.resolve();
+      ready.finally(() => requestAnimationFrame(() => delete root.dataset.buildEntry));
+    }
   }
 
   // The URL's entry, spent once. A live id is only watched when the server has

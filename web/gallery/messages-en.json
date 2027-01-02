@@ -283,10 +283,6 @@
     "message": "Applying…",
     "description": "On the page for adding a tool. Status while allowed sites are saved."
   },
-  "new.buildingWithTheAgentIsNot": {
-    "message": "Building with the agent is not available here. Use Paste HTML or From URL instead.",
-    "description": "On the page for adding a tool. Error when the agent is not installed."
-  },
   "new.bytes": {
     "message": "{value} B",
     "description": "On the page for adding a tool. A file size in bytes. {value} is a number."
@@ -473,17 +469,33 @@
     "message": "Technical details",
     "description": "Expandable details for a file that could not be saved during URL import."
   },
-  "modify.build.buildThisToolReplacingThePlaceholder": {
-    "message": "Build this artifact, replacing the placeholder page.",
-    "description": "Instruction sent to the agent, with the person's description, when building a new tool. Shown in the conversation as the person's message."
+  "prompt.shortcut": {
+    "message": "/{command}",
+    "description": "Keyboard shortcut in the prompt menu. Keep the slash before {command}, the stable name that the user types."
+  },
+  "prompt.context": {
+    "message": "This message includes {apps}.",
+    "description": "Screen reader description for the prompt field. {apps} is the formatted list of connections selected for this message."
+  },
+  "prompt.remove": {
+    "message": "Remove {app} from this message",
+    "description": "Accessible name of a removable app in an AI prompt. {app} identifies the service and, if relevant, the account."
+  },
+  "prompt.unavailable": {
+    "message": "Unavailable app",
+    "description": "Label for an app that vanished between starting and sending a prompt."
+  },
+  "prompt.attached": {
+    "message": "Added {app} to this message.",
+    "description": "Confirmation read when adding an app to a prompt. {app} is the displayed service name."
+  },
+  "prompt.removed": {
+    "message": "Removed {app} from this message.",
+    "description": "Confirmation read when removing an app from a prompt. {app} is the displayed service name."
   },
   "modify.build.couldNotSendYourBriefIt": {
     "message": "Could not send your description. It is still in the message field.",
     "description": "Error in Modify when the build description could not be sent."
-  },
-  "modify.build.title": {
-    "message": "Title: {title}",
-    "description": "First line of the build message sent to the agent. {title} is the tool's title."
   },
   "modify.build.yourBriefIsStillHereReview": {
     "message": "Your description is still here. Review it and send it when you are ready.",
