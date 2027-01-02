@@ -1084,7 +1084,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-transcript-window {
   display: contents;
 }
-.modify-empty,
 .modify-grabber,
 .modify-conversation-ground,
 .modify-conversation-close .ph-caret-down {
@@ -1317,18 +1316,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   }
   #modify-mode.modify-sheet-covers:is(:not([data-run="idle"]), [data-modify-reading-history="true"]) .modify-grabber {
     height: 16px;
-  }
-
-  .modify-empty {
-    display: none;
-    margin: auto;
-    color: var(--color-ink-mid);
-    font-size: var(--text-secondary);
-    text-align: center;
-  }
-  /* With only History there is no reply to start one in. */
-  #modify-mode:not([data-modify-history="true"]) #messages:empty ~ .modify-empty {
-    display: block;
   }
 }
 @keyframes modify-strip-dims {

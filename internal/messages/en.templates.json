@@ -3071,10 +3071,6 @@
     "message": "Earlier artifact version",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Heading of the earlier version preview dialog."
   },
-  "templates.modify.emptyConversation": {
-    "message": "Describe a change below to start.",
-    "description": "Modify mode, where the person asks the agent to change the artifact they are looking at. Shown on a phone in the middle of a conversation panel with no messages yet; the message field is under it."
-  },
   "templates.modify.floatHint": {
     "message": "Drag or use the arrow keys to move it. Move it to an edge to collapse it.",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Hint for moving the floating conversation panel."

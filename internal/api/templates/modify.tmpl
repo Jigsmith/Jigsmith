@@ -197,8 +197,6 @@
         </div>
       </div>{{end}}
       <div id="messages" class="modify-messages" role="log" aria-label="{{msg "templates.modify.conversation"}}"></div>
-      {{/* A phone's empty sheet says what it is for; the stylesheet decides. */}}
-      <p class="modify-empty">{{msg "templates.modify.emptyConversation"}}</p>
       <div id="interaction-load-error" role="status" hidden>{{msg "templates.modify.loadError"}} <button type="button" id="interaction-retry">{{msg "templates.modify.tryAgain"}}</button></div>
       {{/* What the artifact's own source asks the network for, and what the
            agent asked to connect, kept beside the reply control: both are about

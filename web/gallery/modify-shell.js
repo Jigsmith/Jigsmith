@@ -211,6 +211,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
   // The conversation on a phone. On a wide window it is never shown, and does
   // nothing.
+  const isEmpty = () => !elements.messages?.children?.length;
   let sheetSize;
   let sheetStill = false;
   let hasOpened = false;
@@ -221,7 +222,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     ground: elements.conversationGround,
     scroller: elements.transcript,
     inUse: () => !isWide(),
-    hangs: () => root.dataset.modifyReadingHistory === 'true',
+    // History and the guide in an empty conversation are read from their start.
+    hangs: () => root.dataset.modifyReadingHistory === 'true' || isEmpty(),
     barTop: () => elements.bar?.getBoundingClientRect?.().top ?? viewport().height,
     // The strip over a full sheet pads itself by the window's unusable top.
     safeTop: () => parseFloat(window.getComputedStyle?.(elements.float)?.paddingTop) || 0,
@@ -1193,9 +1195,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // A question, a connection to decide on, or a turn to read from its start
     // gets all the room there is, and can be scrolled to before the sheet lands.
     // One with nothing in it yet needs no more than half.
-    const empty = !elements.messages?.children?.length;
     const shown = anchor || source === 'question' || source === 'connection';
-    sheetSize = shown ? 'full' : empty ? 'half' : undefined;
+    sheetSize = shown ? 'full' : isEmpty() ? 'half' : undefined;
     sheetStill = !hasOpened && OPENED_BY_THE_PAGE.has(source);
     hasOpened = true;
     // The expanded state and the reply row's own lines first, so the layout
@@ -1216,11 +1217,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The live conversation and History share one scroller. Follow the live
   // content only if the reader was at its previous end, or just sent a reply.
   // Measure after layout so replay, streamed Markdown and a growing reply field
-  // all use the final height. A question positions its own card.
+  // all use the final height. A question positions its own card, and the guide
+  // in an empty conversation is read from its start.
   let previousTranscriptEnd = 0;
   function followTranscript({ sent = false } = {}) {
     const area = elements.transcript;
-    if (!area || !elements.currentConversation?.clientHeight) return;
+    if (!area || isEmpty() || !elements.currentConversation?.clientHeight) return;
     const atEnd = Math.abs(area.scrollTop - previousTranscriptEnd) <= 1;
     previousTranscriptEnd = area.scrollHeight - area.clientHeight;
     if ((sent || atEnd) && state.run !== 'asking') area.scrollTop = previousTranscriptEnd;
@@ -1304,7 +1306,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         reply.value = asking ? '' : (carriedDraft = sharedDraft());
         fitReply();
       }
-      const started = (elements.messages?.children?.length ?? 0) > 0;
+      const started = !isEmpty();
       const prompt = asking ? msg("modify.shell.typeYourAnswer") : started ? msg("modify.shell.reply") : msg("modify.shell.describeTheChange");
       reply.setAttribute?.('placeholder', prompt);
     }

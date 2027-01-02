@@ -1124,6 +1124,23 @@ test('while the conversation covers the notice, its buttons leave the tab order 
   assert.equal(actions.getAttribute('inert'), null, 'and nothing is left inert on disconnect');
 });
 
+test('an empty conversation opens at the start of its guide, and follows the first message', async () => {
+  const observers = [];
+  const page = await loadShell({ observers });
+  seatBar(page);
+  const area = page.byId('modify-transcript');
+  const live = page.byId('modify-current-conversation');
+  Object.assign(area, { scrollTop: 0, clientHeight: 220, scrollHeight: 400 });
+  live.clientHeight = 400;
+  page.shell.openConversation({ source: 'manual' });
+  assert.equal(area.scrollTop, 0);
+  page.byId('messages').children.push({});
+  area.scrollHeight = 600;
+  observers.find(item => item.targets.includes(live)).callback();
+  assert.equal(area.scrollTop, 380);
+  page.shell.dispose();
+});
+
 test('a growing conversation follows the end until the reader scrolls away', async () => {
   const observers = [];
   const page = await loadShell({ observers });
@@ -1131,6 +1148,7 @@ test('a growing conversation follows the end until the reader scrolls away', asy
   const live = page.byId('modify-current-conversation');
   Object.assign(area, { scrollTop: 0, clientHeight: 500, scrollHeight: 900 });
   live.clientHeight = 900;
+  page.byId('messages').children.push({});
   page.shell.openConversation({ source: 'live' });
   assert.equal(area.scrollTop, 400, 'open at the latest message');
   const observer = observers.find(item => item.targets.includes(live));
