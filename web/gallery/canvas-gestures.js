@@ -38,6 +38,9 @@ export function gestures(world, surface, app) {
 
   function pinch() {
     restoreGrab();
+    // A pinch can turn both touched buttons into a single overview bitmap.
+    // Transfer ownership before their DOM nodes leave the scene.
+    for (const id of pointers.keys()) stage.setPointerCapture(id);
     const [a, b] = pointers.values();
     const p = midpoint(a, b);
     begin('pinch', p, { anchor: world.world(p.x, p.y), span: Math.max(1, distance(a, b)), zoom: world.camera.zoom });
@@ -125,6 +128,7 @@ export function gestures(world, surface, app) {
 
   function end(event) {
     if (!pointers.has(event.pointerId)) return;
+    if (event.type === 'lostpointercapture' && stage.hasPointerCapture(event.pointerId)) return;
     const cancelled = event.type !== 'pointerup';
     const g = gesture;
     if (event.timeStamp - g.last.at > 65) g.vx = g.vy = 0;

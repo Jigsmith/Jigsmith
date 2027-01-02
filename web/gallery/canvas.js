@@ -175,7 +175,14 @@ function change(item, to, fromHistory = false) {
     if (navigable && !fromHistory && history.state?.canvas !== item.id) {
       history.pushState({ canvas: item.id }, '');
     }
-    focusAfterPaint = () => surface.views.get(item)?.shell?.querySelector('.back')?.focus({ preventScroll: true });
+    // A live window's Back button becomes visible partway through the
+    // expansion. An earlier focus attempt on that hidden control is lost.
+    focusAfterPaint = () => {
+      const button = surface.views.get(item)?.root.querySelector('.window.full .back');
+      if (!button) return false;
+      button.focus({ preventScroll: true });
+      return document.activeElement === button;
+    };
   } else if (flight.full && !fromHistory) homeHistory();
   flight.to = to;
   flight.held = false;

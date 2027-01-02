@@ -150,6 +150,7 @@ const STATE_WRITE_NOTICE_MS = 3000;
 // host cannot place, before the edits are held as if they were on screen.
 const STATE_DOCUMENT_ANSWER_MS = 15000;
 let pendingStateWrites = 0;
+let pendingActions = 0;
 let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
@@ -158,8 +159,11 @@ let stateWriteBlocked = false;
 // A canvas window may shrink without losing its browsing context. Don't
 // dispose of a runner while its state bridge still owns unsaved changes.
 document.addEventListener('jigsmith:canvas-release', event => {
-  if (pendingStateWrites || stateWriteBlocked || stateRefusalUnplaced) event.preventDefault();
+  if (pendingStateWrites || pendingActions || stateWriteBlocked || stateRefusalUnplaced) event.preventDefault();
 });
+function invalidateGlance() {
+  if (document.body?.dataset?.canvasWindow !== undefined) document.body.dataset.canvasChanged = '';
+}
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
@@ -383,7 +387,7 @@ function sendStateWrite(path, opts, message, doc) {
       for (let attempt = 1; ; attempt++) {
         const outcome = await writeStateOnce(path, opts, message.version);
         if (outcome === 'saved') {
-          if (document.body?.dataset?.canvasWindow !== undefined) document.body.dataset.canvasChanged = '';
+          invalidateGlance();
           return;
         }
         if (outcome !== 'failed' || !repeatable) return holdLocalEdits(doc, outcome === 'signedOut');
@@ -487,6 +491,9 @@ window.addEventListener('message', async function (event) {
   const port = event.ports[0];
   let timer, cancelDiscovery;
   let retired = false;
+  // Keep the form attached from discovery through the final receipt.
+  // Unlike an ordinary storage write, an action must never be replayed.
+  pendingActions++;
   try {
     const frame = liveArtifactFrame();
     const channel = frame?.dataset.artifactChannel;
@@ -537,11 +544,15 @@ window.addEventListener('message', async function (event) {
     if (signal.aborted || Date.now() >= d.deadline) return;
     const saved = await apiStateFetch(path, { method: 'POST', headers, body, signal });
     const result = await saved.json();
-    if (saved.ok || result.code === 'state_conflict') resyncState();
+    if (saved.ok || result.code === 'state_conflict') {
+      invalidateGlance();
+      resyncState();
+    }
     port.postMessage(result);
   } catch {
     if (!retired) port.postMessage({ error: msg('detail.actions.unconfirmed') });
   } finally {
+    pendingActions--;
     pendingActionDiscoveries.delete(cancelDiscovery);
     clearTimeout(timer);
     port.close();

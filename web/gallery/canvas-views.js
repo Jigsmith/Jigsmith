@@ -5,7 +5,7 @@ export const el = id => document.getElementById(id);
 export const clone = id => el(id).content.firstElementChild.cloneNode(true);
 const maxPreviews = 8;
 const overscan = 120;
-const overviewTints = Array.from({ length: 360 }, (_, hue) => 'hsl(' + hue + ' 48% 78%)');
+const overviewTint = hue => 'hsl(' + hue + ' 48% 78%)';
 const percent = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' });
 const translate = (x, y) => 'translate3d(' + x + 'px,' + y + 'px,0)';
 const centered = ' translate(-50%,-50%)';
@@ -104,21 +104,16 @@ function createWindow(view, invalidate) {
   view.launch = load;
 }
 
-// Two different aspect ratios share a moving rounded aperture. A uniform
-// transform plus a crop preserves the proportions of text and illustrations.
-// A cold launch keeps the glance legible until the guest has painted.
-function mask(node, pose, natural, dx, dy, zoom, fromTop = false) {
-  const scale = Math.max(pose.w / natural.w, pose.h / natural.h, 0.001);
-  const x = Math.max(0, (natural.w - pose.w / scale) / 2);
-  const y = Math.max(0, (natural.h - pose.h / scale) / 2);
-  // Keep the title bar and the user's place in the document in view
-  // while the lower edge of the window folds up towards its glance.
-  const offset = fromTop ? y : 0;
-  dy += offset * scale / zoom;
-  node.style.transform = translate(dx, dy) + centered + ' scale(' + scale / zoom + ')';
-  node.style.clipPath = 'inset(' + (y - offset) + 'px ' + x + 'px ' + (y + offset) + 'px round ' + pose.r / scale + 'px)';
-  node.style.borderRadius = '0';
-  return scale;
+// A uniform crop keeps the title bar and the user's place in the document
+// in view while the lower edge folds up towards the much shorter glance.
+function mask(view, pose, dx, dy, zoom) {
+  const scale = Math.max(pose.w / view.w, pose.h / view.h, 0.001);
+  const x = Math.max(0, (view.w - pose.w / scale) / 2);
+  const bottom = Math.max(0, view.h - pose.h / scale);
+  const style = view.shell.style;
+  style.transform = translate(dx, dy + bottom * scale / zoom / 2) + centered + ' scale(' + scale / zoom + ')';
+  style.clipPath = 'inset(0 ' + x + 'px ' + bottom + 'px round ' + pose.r / scale + 'px)';
+  style.borderRadius = '0';
 }
 
 function unmask(node) {
@@ -184,9 +179,15 @@ function paintFlight(view, world, flight) {
   caption.hidden = reveal >= 0.035;
   if (!caption.hidden) caption.style.opacity = 1 - reveal / 0.035;
   if (!face.hidden) {
-    const s = mask(face, aperture, glance, dx, dy, zoom);
+    // Resize only the matte. Scaling a landscape preview to cover a tall
+    // phone wastes several screens of backing pixels outside the clip.
+    face.classList.add('travel');
+    face.style.width = pose.w + 'px';
+    face.style.height = pose.h + 'px';
+    face.style.transform = translate(dx, dy) + centered + ' scale(' + 1 / zoom + ')';
+    face.style.borderRadius = aperture.r + 'px';
     const fit = Math.min(pose.w / glance.w, pose.h / glance.h, 1.26);
-    view.well.style.transform = 'scale(' + fit / s + ')';
+    view.well.style.transform = 'scale(' + fit + ')';
     view.well.style.borderRadius = Math.min(18, reveal * 90) + 'px';
   }
   const traveling = full && item.live && running && flight.to !== 'glance';
@@ -199,9 +200,18 @@ function paintFlight(view, world, flight) {
     shell.style.transform = translate(dx, dy) + centered + ' scale(' + scale / zoom + ')';
     shell.style.clipPath = '';
     shell.style.borderRadius = aperture.r / scale + 'px';
+  } else if (running && full && !view.ready && !flight.held && flight.to === 'focus') {
+    // The preview already carries the motion. Let a cold document load at
+    // its final size without also animating an empty second surface.
+    layoutWindow(view, { w: world.width, h: world.height }, true);
+    shell.style.transform = translate((world.width / 2 - x) / zoom, (world.height / 2 - y) / zoom)
+      + centered + ' scale(' + 1 / zoom + ')';
+    shell.style.clipPath = shell.style.borderRadius = '';
+    shell.style.opacity = clamp((reveal - 0.87) / 0.12, 0, 1);
+    return;
   } else if (running) {
     layoutWindow(view, full ? { w: world.width, h: world.height } : item, full);
-    mask(shell, aperture, view, dx, dy, zoom, true);
+    mask(view, aperture, dx, dy, zoom);
   } else {
     layoutWindow(view, { w: world.width, h: world.height }, true);
     unmask(shell);
@@ -218,6 +228,8 @@ function paintRest(view) {
   caption.style.opacity = '';
   view.well.style.transform = view.well.style.borderRadius = '';
   unmask(face);
+  face.classList.remove('travel');
+  face.style.width = face.style.height = '';
   if (shell) {
     unmask(shell);
     view.host.classList.remove('travel');
@@ -331,7 +343,7 @@ export class Surface {
       this.raster = this.extent = this.mapArea = null;
     }
     if (cameraChanged || !this.visible || !moving || world.moves.size) {
-      this.visible = this.visibleItems();
+      this.visible = this.visibleItems(priority);
     }
     const visible = this.visible;
     if (held) visible.add(held);
@@ -369,7 +381,7 @@ export class Surface {
           view.w !== item.w && item.live || view.h !== item.h && item.live) paintRest(view);
       // The opening is already visible before guest navigation competes
       // with it. A quick reversal need never start a guest at all.
-      if (view.launch && (!active || (flight.to !== 'glance' && flight.motion.value.reveal > 0.88))) {
+      if (view.launch && (!active || (flight.to !== 'glance' && flight.motion.value.reveal > 0.72))) {
         setTimeout(view.launch, 0);
         view.launch = null;
       }
@@ -396,14 +408,14 @@ export class Surface {
     node.style.height = (x ? length : 1.5 / zoom) + 'px';
   }
 
-  visibleItems() {
+  visibleItems(priority) {
     const { items, width, height, camera } = this.world;
     const z = camera.zoom;
     // Move and scale the previous picture under the fingers. Refresh at
     // the overscan edge or a change in detail. A complete picture can pan
     // any distance without asking the renderer for another draw.
     const previous = this.raster;
-    if (previous && previous.width === width && previous.height === height) {
+    if (previous && previous.priority === priority && previous.width === width && previous.height === height) {
       const ratio = z / previous.zoom;
       const dx = this.x - (previous.x + overscan) * ratio;
       const dy = this.y - (previous.y + overscan) * ratio;
@@ -442,17 +454,27 @@ export class Surface {
       const area = this.extent ??= bounds(items);
       const complete = area && (Math.abs(area.x - camera.x) + area.w / 2) * z <= width / 2 + overscan &&
         (Math.abs(area.y - camera.y) + area.h / 2) * z <= height / 2 + overscan;
-      this.raster = { width, height, x: this.x, y: this.y, zoom: z, complete, live: visible };
+      this.raster = { width, height, x: this.x, y: this.y, zoom: z, complete, priority, live: visible };
       ctx.font = '600 11px system-ui';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      // Thousands of tiny marks share the gallery palette. Batch by hue
+      // so the drawing context changes paint only once per swatch.
+      const swatches = z * glance.w < 28 ? new Map() : null;
       for (const item of visible) {
-        if (item.live) continue;
+        // Even at 100% a large monitor can fit more than the DOM budget.
+        // Keep a search result interactive above its bitmap neighbors.
+        if (item.live || (item === priority && z >= 0.22)) continue;
+        visible.delete(item);
+        if (swatches) {
+          if (!swatches.has(item.hue)) swatches.set(item.hue, []);
+          swatches.get(item.hue).push(item);
+          continue;
+        }
         const x = this.x + overscan + item.x * z;
         const y = this.y + overscan + item.y * z;
         const w = faceSize(item).w * z, h = faceSize(item).h * z;
-        ctx.fillStyle = overviewTints[item.hue];
-        visible.delete(item);
+        ctx.fillStyle = overviewTint(item.hue);
         if (w < 28) {
           ctx.fillRect(x - w / 2, y - h / 2, w, h);
           continue;
@@ -462,6 +484,13 @@ export class Surface {
         ctx.fill();
         ctx.fillStyle = '#1f2a1c';
         ctx.fillText(w > 100 ? item.title : item.initials, x, y, w - 8);
+      }
+      if (swatches) for (const [hue, group] of swatches) {
+        ctx.fillStyle = overviewTint(hue);
+        for (const item of group) {
+          const { w, h } = faceSize(item);
+          ctx.fillRect(this.x + overscan + (item.x - w / 2) * z, this.y + overscan + (item.y - h / 2) * z, w * z, h * z);
+        }
       }
     } else if (this.overview.width > 300) {
       this.overview.width = this.overview.height = 0;

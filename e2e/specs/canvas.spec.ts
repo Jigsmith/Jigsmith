@@ -71,6 +71,40 @@ test('a pinch starting on a touch control zooms without leaving an accidental wi
   await expect(page.locator(open)).toHaveCount(1);
 });
 
+test('a pinch can unmount both touched glances and end over the dock without losing input', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const title of ['Notes', 'Colors', 'Timer', 'Lists', 'Journal', 'Clock']) await artifacts.create('<p>Ready</p>', title);
+  await page.goto('/canvas');
+  const faces = page.locator('.launch');
+  await expect(faces).toHaveCount(6);
+  const centers = await faces.evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  }).sort((a, b) => a.y - b.y));
+  const a = { ...centers[0], id: 1 }, b = { ...centers[5], id: 2 };
+  const dock = await center(page.locator('#dock'));
+  const thumb = { x: dock.x + 24, y: dock.y, id: 2 };
+  const touch = await touchInput(page);
+  await touch('touchStart', a);
+  await touch('touchStart', a, b);
+  await touch('touchMove', { x: dock.x - 24, y: dock.y, id: 1 }, thumb);
+  await expect(page.locator('#overview')).toBeVisible();
+  await expect(faces).toHaveCount(0);
+  await touch('touchEnd', thumb);
+  await touch('touchEnd');
+  await page.locator('#fit').click();
+  await expect(faces).toHaveCount(6);
+  const grab = await center(faces.first());
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 19, grab.y + 36);
+  await expect(page.locator('.piece.held')).toHaveCount(1);
+  await page.mouse.up();
+  await faces.first().click();
+  await expect(page.locator(full)).toBeVisible();
+});
+
 test('a held swipe follows the finger, cancels or lands at the exact start without fetching a new glance', async ({ page, artifacts, api }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const title of ['Notes', 'Colors', 'Timer', 'Lists', 'Journal']) await artifacts.create('<p>Ready</p>', title);
@@ -150,8 +184,10 @@ test('Leave open, expand and return preserve running guests and their unsaved in
   await paint.locator('.minimize').tap();
   await expect(page.locator('.window')).toHaveCount(1);
   expect(await diary.locator('.window').boundingBox()).toEqual(position);
-  await diary.locator('.expand').tap();
+  await diary.locator('.expand').focus();
+  await page.keyboard.press('Enter');
   await expect(diary.locator(full)).toBeVisible();
+  await expect(diary.locator('.back')).toBeFocused();
   await diary.locator('.minimize').tap();
   await expect(page.locator('.window')).toHaveCount(0);
   await expect(page.locator('.launch:visible')).toHaveCount(6);
@@ -379,6 +415,37 @@ test('large libraries have a bounded preview set, pinch to an overview and sleep
   await expect(piece(page, 'Item 0').locator('.widget-ready')).toBeAttached();
   await expect(piece(page, 'Item 0').locator('.launch')).toBeFocused();
   expect(await page.locator('.card-widget iframe').count()).toBeLessThanOrEqual(8);
+});
+
+test('a finder result is interactive even when a large display stays in overview at 100%', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await artifacts.create('<p>Found</p>', 'Selected');
+  // Pad the real artifact with enough titles for an overview at actual
+  // size. Only the selected result needs a running guest.
+  await page.addInitScript(() => {
+    if (window !== top) return;
+    const observer = new MutationObserver(() => {
+      const catalog = document.querySelector('#catalog');
+      if (!catalog?.textContent) return;
+      observer.disconnect();
+      const [selected] = JSON.parse(catalog.textContent);
+      const entries = Array.from({ length: 1000 }, (_, i) => i === 512 ? selected :
+        { id: 'pad-' + i, title: 'Pad ' + i, hue: 214, initials: 'P' });
+      catalog.textContent = JSON.stringify(entries);
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto('/canvas');
+  await expect(page.locator('#overview')).toBeVisible();
+  await page.locator('#canvas-find').click();
+  await page.locator('#filter').fill('Selected');
+  await page.keyboard.press('Enter');
+  const selected = piece(page, 'Selected');
+  await expect(selected.locator('.launch')).toBeFocused();
+  await expect(page.locator('#overview')).toBeVisible();
+  await expect(page.locator('.piece')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(tool(selected).getByText('Found')).toBeVisible();
 });
 
 test('a fourth permanent window requires a free slot, but a fourth temporary launch still works', async ({ page, artifacts }) => {
