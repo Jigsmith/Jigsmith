@@ -182,6 +182,11 @@ func TestLoweringStorageEntitlementPreservesTheLibraryAndAllowsDeletion(t *testi
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	n, err := in.st.StorageUsage(context.Background(), in.member.ID)
 	require.NoError(t, err)
+	assert.EqualValues(t, len(body), n, "the trash still counts")
+	w = in.do(t, "DELETE", "/api/trash/"+id, in.memberCookie, nil)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	n, err = in.st.StorageUsage(context.Background(), in.member.ID)
+	require.NoError(t, err)
 	assert.Zero(t, n)
 }
 

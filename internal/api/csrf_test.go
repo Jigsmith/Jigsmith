@@ -162,6 +162,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/partials/share-panel"},
 	// Connected agents lists credentials; issuing/revoking require POST/DELETE.
 	{route: "/partials/agent-grants"},
+	{route: "/partials/trash"},
 	{route: "/api/library/look"},
 	{route: "/partials/library-look"},
 	{route: "/partials/ai-permissions"},
@@ -235,6 +236,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/agent/sessions/{sessionID}/events"},
 	{route: "/api/collections/"},
 	{route: "/api/tags/"},
+	{route: "/api/trash"},
 	// The instance's account directory (av-utap), behind adminOnly. Listing
 	// accounts changes nothing; creating, disabling and resetting are the
 	// POST and PATCH on the same group.

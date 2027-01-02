@@ -51,6 +51,7 @@ const required = new Set([
   'TestEnlargedFieldsBrowser',
   'TestFilterModalBrowser',
   'TestAdminEntitlementModalBrowser',
+  'TestTrashBrowser',
   'TestEditorLeaveModalBrowser',
   'TestEditorModalLifecycleBrowser',
   'TestNetworkModalBrowser',
