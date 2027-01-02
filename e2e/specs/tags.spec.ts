@@ -107,7 +107,7 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
         await edit.click();
         const modal = page.locator('#tag-edit-modal');
         await expect(modal).toBeVisible();
-        await expect(modal.locator('#tag-edit-scope')).toContainText('every artifact in your library');
+        await expect(modal.locator('#tag-edit-scope')).toContainText('every artifact in your gallery');
         const save = modal.locator('#tag-edit-save');
         await expect(save).toHaveText('Save tag');
         await expect(save).toBeDisabled();

@@ -198,7 +198,7 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
 	for _, glance := range []struct{ name, html, ready string }{
 		{"image", "<!doctype html><p>Account balance</p>", `document.querySelector('.card-widget-image')?.naturalWidth > 0`},
-		{"snapshot", "<!doctype html><p>Account balance</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>", `document.querySelector('.card-widget-snapshot')?.width > 0`},
+		{"live", "<!doctype html><p>Account balance</p><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>", `!!document.querySelector('iframe.widget-ready[data-widget-picture]')`},
 	} {
 		t.Run(glance.name, func(t *testing.T) { testGalleryPreviewBecomesProtected(t, glance.html, glance.ready) })
 	}
@@ -231,7 +231,7 @@ func testGalleryPreviewBecomesProtected(t *testing.T, body, ready string) {
 	run(chromedp.Navigate(app.URL + "/search"))
 	run(chromedp.Poll[chromedp.Void](ready))
 	run(chromedp.Evaluate[chromedp.Void](`document.body.style.minHeight='4000px';scrollTo(0,2500)`))
-	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image, .card-widget-snapshot')`))
+	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image, .card-widget-frame, .card-widget-previous')`))
 
 	connection, err := service.Create(ctx, 1, connectors.CreateRequest{Name: "Account", Recipe: "bearer", Origin: "https://api.example.test", Secret: "private-key"}, connectors.UnlimitedLimits())
 	require.NoError(t, err)

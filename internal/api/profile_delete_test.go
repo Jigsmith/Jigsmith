@@ -306,7 +306,7 @@ func TestProfileDeleteSectionIsLive(t *testing.T) {
 	assert.NotContains(t, page, "Not available yet")
 	assert.NotContains(t, page, `id="delete-account" disabled`)
 	assert.Contains(t, page, `id="delete-confirm"`, "the confirmation step renders server-side")
-	assert.Contains(t, page, "delete my library", "the phrase that has to be typed is shown")
+	assert.Contains(t, page, "delete my gallery", "the phrase that has to be typed is shown")
 	assert.Contains(t, page, `src="`+assetURL("gallery/profile.js")+`"`)
 }
 
@@ -320,9 +320,9 @@ func TestProfileDeleteSectionSaysSigningInAgainGivesAnEmptyAccount(t *testing.T)
 	// Both halves, in both steps. The claim is not "signing in still works" —
 	// on its own that reads as "nothing was deleted" — it is that signing in
 	// works *and lands somewhere empty*.
-	assert.Contains(t, page, "Signing in again with your identity provider creates a new account with an empty library.")
+	assert.Contains(t, page, "Signing in again with your identity provider creates a new account with an empty gallery.")
 	assert.Contains(t, page, "If you sign in again with your identity provider")
-	assert.Contains(t, page, "you’ll get a new account with an empty library.")
+	assert.Contains(t, page, "you’ll get a new account with an empty gallery.")
 }
 
 // A local account gets the opposite sentence, because it has no provider to
@@ -392,7 +392,7 @@ func TestProfileDeleteSectionOmitsSharesWhenThereAreNone(t *testing.T) {
 	// The confirmation's clauses are each guarded by their own count, so an
 	// empty library gets a sentence rather than one built around "your no
 	// artifacts" — which is how a confirmation stops being read.
-	assert.Contains(t, page, "Your library will be permanently deleted.")
+	assert.Contains(t, page, "Your gallery will be permanently deleted.")
 	assert.NotContains(t, page, "all its saved data")
 }
 
@@ -573,7 +573,7 @@ func TestDeleteAccountRequiresTheTypedPhrase(t *testing.T) {
 		{},
 		{"confirm": ""},
 		{"confirm": "yes"},
-		{"confirm": "Delete My Library"}, // the server compares exactly
+		{"confirm": "Delete My Gallery"}, // the server compares exactly
 	} {
 		w := in.do(t, http.MethodDelete, "/api/account", body)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "confirm=%v", body["confirm"])
@@ -583,6 +583,13 @@ func TestDeleteAccountRequiresTheTypedPhrase(t *testing.T) {
 	u, err := in.st.GetUser(context.Background(), in.member.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, u)
+}
+
+// Callers written before the library became the gallery keep working.
+func TestDeleteAccountAcceptsTheEarlierPhrase(t *testing.T) {
+	in := newDeleteInstance(t)
+	w := in.do(t, http.MethodDelete, "/api/account", map[string]any{"confirm": "delete my library"})
+	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 }
 
 // The route acts on the signed-in account and on nothing else, which is why it

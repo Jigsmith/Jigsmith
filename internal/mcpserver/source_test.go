@@ -76,7 +76,7 @@ func TestOlderCoreReportsUnconfirmedSetupAndDiscovery(t *testing.T) {
 	_, _, err = server.listConnections(context.Background(), nil, connectionsInput{})
 	require.ErrorContains(t, err, "discovery is unavailable")
 	_, _, err = server.listConnections(context.Background(), nil, connectionsInput{ArtifactID: id})
-	require.ErrorContains(t, err, "does not exist in this library")
+	require.ErrorContains(t, err, "does not exist in this gallery")
 	calls := api.calls
 	_, _, err = server.listConnections(context.Background(), nil, connectionsInput{ArtifactID: id + "&artifact_id=" + retentionID(2)})
 	require.ErrorContains(t, err, "canonical UUID")

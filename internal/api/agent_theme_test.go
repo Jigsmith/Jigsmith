@@ -38,6 +38,19 @@ func askMockThemeWithBody(t *testing.T, h *piHarness, body string) (session, art
 	return session, artifact, event.RequestID, events, unsubscribe
 }
 
+// artifactLook reads the artifact's own theme, empty when it follows the library.
+func artifactLook(t *testing.T, h *piHarness, artifact string) string {
+	t.Helper()
+	a, err := h.router.cfg.Store.GetArtifact(context.Background(), defaultOwnerID, artifact)
+	require.NoError(t, err)
+	return a.Look
+}
+
+func setArtifactLook(t *testing.T, h *piHarness, artifact, look string) {
+	t.Helper()
+	require.NoError(t, h.router.cfg.Store.UpdateArtifact(context.Background(), defaultOwnerID, artifact, map[string]any{"look": look}))
+}
+
 func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	h := newPiHarness(t)
 	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookGrove))
@@ -50,8 +63,12 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	assert.Contains(t, fragment, `data-interaction-kind="theme"`)
 	assert.Contains(t, fragment, `data-controller="agent-theme"`)
 	assert.Contains(t, fragment, `data-controller="theme-strip"`)
-	assert.Equal(t, len(themeChoices(messages.EnglishUS)), strings.Count(fragment, `name="theme"`))
-	assert.Regexp(t, regexp.MustCompile(`value="grove"[^>]* checked>`), fragment)
+	assert.Equal(t, len(themeChoices(messages.EnglishUS))+1, strings.Count(fragment, `name="theme"`))
+	assert.Regexp(t, regexp.MustCompile(`value="library"[^>]* checked>`), fragment, "an artifact without its own theme follows the library")
+	assert.Contains(t, fragment, `<strong id="library-theme-name-`+requestID+`">Grove</strong>`)
+	assert.Contains(t, fragment, `aria-describedby="library-theme-name-`+requestID+`"`)
+	assert.Less(t, strings.Index(fragment, `value="library"`), strings.Index(fragment, `value="folio"`), "Gallery comes first")
+	assert.Contains(t, fragment, "support themes yet", "the unmarked demo says its choice will not show")
 	for _, choice := range themeChoices(messages.EnglishUS) {
 		assert.Contains(t, fragment, `value="`+choice.ID+`" aria-label="`+choice.Name+`"`)
 		assert.Contains(t, fragment, `data-gallery-theme="`+choice.ID+`"`)
@@ -63,7 +80,7 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.Contains(t, w.Body.String(), "Choose a theme in the conversation")
 
-	// A cross-site browser request cannot change the library theme, even with
+	// A cross-site browser request cannot change the artifact's theme, even with
 	// the owner's session cookie and a valid interaction revision.
 	crossSite, err := json.Marshal(map[string]any{"revision": 1, "action": "choose", "look": "studio"})
 	require.NoError(t, err)
@@ -74,9 +91,7 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.router.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusForbidden, w.Code)
-	currentLook, err := h.router.cfg.Store.GetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID))
-	require.NoError(t, err)
-	assert.Equal(t, store.LookGrove, currentLook, "a cross-site theme choice changes nothing")
+	assert.Empty(t, artifactLook(t, h, artifact), "a cross-site theme choice changes nothing")
 
 	for _, body := range []map[string]any{
 		{"action": "choose", "look": "studio"},
@@ -102,7 +117,8 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	settles(t, events, 1)
 	look, err := h.router.cfg.Store.GetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID))
 	require.NoError(t, err)
-	assert.Equal(t, store.LookStudio, look)
+	assert.Equal(t, store.LookGrove, look, "the library theme is untouched")
+	assert.Equal(t, store.LookStudio, artifactLook(t, h, artifact))
 	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
 	assert.Equal(t, http.StatusConflict, w.Code, "a second tab cannot choose again")
 	current, _ := h.router.cfg.Agent.Get(defaultOwnerID, session).Interaction(requestID)
@@ -129,6 +145,42 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
 	assert.Contains(t, history, "Theme set to Studio.")
 	assert.NotContains(t, history, `name="theme"`)
+}
+
+func TestAgentThemeChoiceFollowsLibrary(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, events, unsubscribe := askMockThemeWithBody(t, h, `<html class="jigsmith-ui-v1"><body><main>Theme demo</main></body></html>`)
+	defer unsubscribe()
+	setArtifactLook(t, h, artifact, store.LookIris)
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodGet, path, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Regexp(t, regexp.MustCompile(`value="iris"[^>]* checked>`), w.Body.String())
+	assert.NotContains(t, w.Body.String(), "support themes yet")
+
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": agent.ThemeLibrary})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	settles(t, events, 1)
+	assert.Empty(t, artifactLook(t, h, artifact), "following the library clears the artifact's own theme")
+	keptConversation(t, h.router, artifact, session, 1)
+	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
+	assert.Contains(t, history, "Theme set to follow your gallery.")
+	assert.Contains(t, history, `data-theme-outcome="saved"`)
+}
+
+func TestAgentThemeCardOfDeletedArtifactIsNotFound(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
+	defer unsubscribe()
+	_, err := h.router.cfg.Store.DeleteArtifact(context.Background(), defaultOwnerID, artifact)
+	require.NoError(t, err)
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "cancel"})
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
 
 func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {
@@ -165,9 +217,9 @@ func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {
 
 func TestAgentThemeCancelIsHistoryBeforeSettlement(t *testing.T) {
 	h := newPiHarness(t)
-	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookIris))
 	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
 	defer unsubscribe()
+	setArtifactLook(t, h, artifact, store.LookIris)
 	release := h.llm.holdResponses()
 	defer release()
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
@@ -188,26 +240,22 @@ func TestAgentThemeCancelIsHistoryBeforeSettlement(t *testing.T) {
 	require.NotNil(t, projected)
 	assert.True(t, projected.Cancelled)
 	assert.Empty(t, projected.Look)
-	look, err := h.router.cfg.Store.GetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID))
-	require.NoError(t, err)
-	assert.Equal(t, store.LookIris, look)
+	assert.Equal(t, store.LookIris, artifactLook(t, h, artifact))
 	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
 	assert.Contains(t, history, "Theme not changed.")
 	assert.Contains(t, history, `data-theme-outcome="unchanged"`)
 }
 
-func TestAgentThemeCancelLeavesLibraryThemeUnchanged(t *testing.T) {
+func TestAgentThemeCancelLeavesThemeUnchanged(t *testing.T) {
 	h := newPiHarness(t)
-	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookIris))
 	session, artifact, requestID, events, unsubscribe := askMockTheme(t, h)
 	defer unsubscribe()
+	setArtifactLook(t, h, artifact, store.LookIris)
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
 	w := doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "cancel"})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	settles(t, events, 1)
-	look, err := h.router.cfg.Store.GetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID))
-	require.NoError(t, err)
-	assert.Equal(t, store.LookIris, look)
+	assert.Equal(t, store.LookIris, artifactLook(t, h, artifact))
 	w = doJSON(t, h.router, http.MethodGet, path, nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "Theme not changed.")
@@ -233,11 +281,10 @@ func TestAgentThemeDeliveryPendingTemplateOffersContinue(t *testing.T) {
 			ID: "t", Kind: agent.InteractionTheme, State: agent.InteractionPending,
 			Revision: 2, Blocking: true, DeliveryPending: true, Theme: &agent.ThemeRequest{Look: store.LookGrove},
 		},
-		SessionID: "s", CurrentTheme: store.LookIris,
+		SessionID: "s",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, fragment, "Theme set to Grove.")
-	assert.NotContains(t, fragment, "Theme set to Iris.")
 	assert.Contains(t, fragment, "Your choice is saved. Send it to the agent to continue.")
 	assert.Contains(t, fragment, `data-action="submit->agent-theme#resume"`)
 	assert.Contains(t, fragment, "Continue")
@@ -250,7 +297,7 @@ func TestAgentThemeExpiredTemplateShowsClosedSummary(t *testing.T) {
 			ID: "t", Kind: agent.InteractionTheme, State: agent.InteractionExpired,
 			Revision: 2, Blocking: true, Theme: &agent.ThemeRequest{Expired: true, Cancelled: true},
 		},
-		SessionID: "s", CurrentTheme: store.LookFolio,
+		SessionID: "s",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, fragment, "Theme choice closed.")
@@ -261,7 +308,7 @@ func TestAgentThemeExpiredTemplateShowsClosedSummary(t *testing.T) {
 			ID: "t", Kind: agent.InteractionTheme, State: agent.InteractionExpired,
 			Revision: 2, Blocking: true, Theme: &agent.ThemeRequest{Look: store.LookGrove, Expired: true},
 		},
-		SessionID: "s", CurrentTheme: store.LookIris,
+		SessionID: "s",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, fragment, "Theme set to Grove.")

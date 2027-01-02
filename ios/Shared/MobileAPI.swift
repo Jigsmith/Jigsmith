@@ -11,7 +11,7 @@ enum MobileError: LocalizedError, Equatable {
         case .unavailable: String(localized: "Jigsmith is unavailable. Try again shortly.")
         case .expired: String(localized: "Device access ended. Connect again to review your widgets.")
         case .denied: String(localized: "This request wasn’t allowed. Check access in Settings.")
-        case .missing: String(localized: "This artifact or widget is no longer available. Refresh your library.")
+        case .missing: String(localized: "This artifact or widget is no longer available. Refresh your gallery.")
         case .conflict: String(localized: "This changed elsewhere. Refresh before continuing.")
         case .invalid(let detail): detail
         case .locked: String(localized: "Unlock this device and try again.")

@@ -323,17 +323,6 @@ input.state-input{max-width:340px}
 
 /* Direct links and post-update reloads open the panel below the fixed header. */
 #presentation-panel .appearance-strip{margin-inline:-3px;margin-bottom:var(--space-4)}
-/* The artifact's themes wrap into a grid (the library's own picker keeps
- * its scrolling strip); "follow the library" stands apart above them. */
-#presentation-panel .appearance-strip{overflow-x:visible}
-#presentation-panel .appearance-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));width:auto}
-#presentation-panel .library-choice{grid-column:1/-1}
-@media(min-width:860px){#presentation-panel .appearance-choices{grid-template-columns:repeat(4,1fr)}}
-@media(max-width:859px){
-  #presentation-panel .appearance-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #presentation-panel .appearance-choice:last-child{grid-column:1/-1}
-}
-#presentation-panel .library-choice .theme-preview{flex-direction:row;align-items:center;gap:var(--space-3);height:auto;min-height:2.75rem;padding:var(--space-3) var(--space-4);border-style:dashed}
 #presentation-panel .form-help{margin:0;text-wrap:balance}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
 .theme-update-action .btn{min-height:44px}

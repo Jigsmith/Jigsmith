@@ -11,12 +11,20 @@ import (
 // WebKit paints SVG images with a light color scheme even on a dark card.
 // Keep its native frame canvas until the image can match the host. This is
 // only a presentation choice. The render origin independently checks access.
-func (ro *Router) galleryImageEligibility(r *http.Request) func(string) bool {
+func (ro *Router) galleryImageEligibility(r *http.Request) func(string) (bool, bool) {
 	ua := r.UserAgent()
 	if strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/") && !strings.Contains(ua, "Chromium/") {
 		return nil
 	}
-	return ro.widgetImages.Eligible
+	return ro.widgetImages.Classify
+}
+
+// Only a freshly authorized listing or viewport refresh may unlock a
+// placeholder. Wrapped frames have no preview ID.
+func (ro *Router) authorizePicture(view *widgetView, session string, viewer int64) {
+	if session != "" && view.PreviewID != "" && !view.Image {
+		view.PictureKey = ro.tokens.GalleryPictureKey(session, view.PreviewID, viewer)
+	}
 }
 
 // openGalleryWidget refreshes the short-lived render credential when an
@@ -65,6 +73,7 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 	var view widgetView
 	if partial && r.Header.Get("X-Jigsmith-Preview") == "true" {
 		view = newGalleryWidgetView(a, urls)
+		ro.authorizePicture(&view, ro.galleryPictureSession(r), ownerIDFromCtx(r.Context()))
 	} else {
 		view = newWidgetView(a, urls)
 	}

@@ -23,12 +23,18 @@ import (
 // A hint never substitutes for authorization or conversion at request time.
 func WidgetBlobID(id string, body []byte) string {
 	if supportsWidgetImage(body) {
+		if portableui.SupportsThemes(string(body)) {
+			return themedImagePrefix + id
+		}
 		return widgetImagePrefix + id
 	}
 	return id
 }
 
-const widgetImagePrefix = "widget-image-v9-"
+const (
+	widgetImagePrefix = "widget-image-v10-"
+	themedImagePrefix = "widget-themed-image-v10-"
+)
 
 func supportsWidgetImage(body []byte) bool {
 	if len(body) > maxWidgetImageBytes || bytes.Contains(bytes.ToLower(body), []byte("<script")) {
@@ -42,28 +48,38 @@ func supportsWidgetImage(body []byte) bool {
 // renders. Listing a gallery never reads a potentially remote blob.
 type WidgetImages struct {
 	mu     sync.RWMutex
-	static map[string]bool
+	static map[string]bool // presence means eligible, value means themed
 }
 
-func (images *WidgetImages) Eligible(id string) bool {
-	if strings.HasPrefix(id, widgetImagePrefix) {
-		return true
+// Classify distinguishes self-contained artwork from images that need a
+// fresh owner palette when they return to the viewport.
+func (images *WidgetImages) Classify(id string) (eligible, themed bool) {
+	switch {
+	case strings.HasPrefix(id, widgetImagePrefix):
+		return true, false
+	case strings.HasPrefix(id, themedImagePrefix):
+		return true, true
 	}
 	images.mu.RLock()
 	defer images.mu.RUnlock()
-	return images.static[id]
+	themed, eligible = images.static[id]
+	return eligible, themed
 }
 
 func (images *WidgetImages) Observe(id string, body []byte) {
-	if images == nil || images.Eligible(id) || !supportsWidgetImage(body) {
+	if images == nil {
 		return
 	}
+	if eligible, _ := images.Classify(id); eligible || !supportsWidgetImage(body) {
+		return
+	}
+	themed := portableui.SupportsThemes(string(body))
 	images.mu.Lock()
 	defer images.mu.Unlock()
 	if images.static == nil || len(images.static) >= 4096 {
 		images.static = make(map[string]bool)
 	}
-	images.static[id] = true
+	images.static[id] = themed
 }
 
 // ServeWidgetImage serves only to the app's image element. The browser's
@@ -110,7 +126,9 @@ func (rd *Renderer) ServeWidgetImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	image, ok := widgetImage(body)
+	image, ok := widgetImageForLook(body, func() string {
+		return rd.sourceThemes.Look(r.Context(), rd.cfg.Store, rd.cfg.Blob, a)
+	})
 	if !ok {
 		// A save between listing and loading can change the required sandbox.
 		w.WriteHeader(http.StatusNotAcceptable)
@@ -131,9 +149,11 @@ var imageDoctype = regexp.MustCompile(`(?i)^\s*<!doctype\s+html\s*>`)
 // inside foreignObject at the card's actual width and height. Unsupported
 // markup goes through the normal widget document without stripping features.
 func widgetImage(body []byte) ([]byte, bool) {
-	// Portable themes require the live renderer to materialize the owner's
-	// current stylesheet, including when the viewer is a recipient.
-	if len(body) > maxWidgetImageBytes || portableui.SupportsThemes(string(body)) {
+	return widgetImageForLook(body, func() string { return portableui.LookFolio })
+}
+
+func widgetImageForLook(body []byte, look func() string) ([]byte, bool) {
+	if len(body) > maxWidgetImageBytes {
 		return nil, false
 	}
 	// A browser consumes the leading UTF-8 signature before HTML parsing.
@@ -146,12 +166,24 @@ func widgetImage(body []byte) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	scheme, ok := widgetImageScheme(doc)
+	css := portableui.WidgetImageStyles(string(body), look)
+	scheme, ok := widgetImageScheme(doc, css != "")
 	if !ok {
 		return nil, false
 	}
 	var out bytes.Buffer
 	out.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">`)
+	// Only the renderer supplies this layer. Do not exempt any author style
+	// from the normal SVG checks, even if it claims to be a theme.
+	if css != "" {
+		// Keep the theme as one XML text section, like the author styles.
+		if strings.Contains(css, "]]>") {
+			return nil, false
+		}
+		out.WriteString("<style><![CDATA[")
+		out.WriteString(css)
+		out.WriteString("]]></style>")
+	}
 	// A frame whose scheme differs from the gallery gets an opaque canvas.
 	// Keep the backing outside the author's markup, backgrounds and stacking
 	// contexts. The adaptive scheme always matches the host.

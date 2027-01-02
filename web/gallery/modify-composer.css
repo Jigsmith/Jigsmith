@@ -45,18 +45,41 @@
 	min-width: 0;
 }
 
+/* The agent is at work: the brush stands where the words begin. */
+.modify-working {
+	display: none;
+	grid-area: working;
+	align-self: flex-start;
+	align-items: center;
+	height: var(--modify-hit);
+	color: var(--color-ink-mid);
+	pointer-events: none;
+}
+.modify-working .boil {
+	width: 18px;
+	height: 18px;
+}
+#modify-mode:is([data-run="sending"], [data-run="working"]) .modify-working {
+	display: inline-flex;
+	margin-right: 6px;
+}
+.pip-modify .boil {
+	width: 1.0625rem;
+	height: 1.0625rem;
+}
+
 /* Keep a full line for writing under attached apps. */
 .modify-prompt {
-  display: grid;
-  grid-template-columns: var(--modify-hit) minmax(0, 1fr);
-  grid-template-areas: "tags tags" "add request";
-  align-items: end;
-  flex: 1 1 0;
-  min-width: 0;
+	display: grid;
+	grid-template-columns: var(--modify-hit) auto minmax(0, 1fr);
+	grid-template-areas: "tags tags tags" "add working request";
+	align-items: end;
+	flex: 1 1 0;
+	min-width: 0;
 }
 .modify-prompt .prompt-tags {
-  grid-area: tags;
-  margin-inline: 8px;
+	grid-area: tags;
+	margin-inline: 8px;
 }
 .modify-prompt .prompt-actions { grid-area: add; }
 
@@ -175,17 +198,18 @@
  * the focus order are unchanged; only where things are drawn moves. */
 @media (max-width: 759px) {
 	#modify-mode[data-intent="modify"] #pip {
-		padding: 6px;
+		/* The sheet's handle sits in the top of it (modify-shell.css). */
+		padding: 13px 6px 6px;
 		border-radius: 22px;
 	}
 
 	#modify-mode[data-intent="modify"] #modify-pill {
 		display: grid;
-		grid-template-columns: var(--modify-hit) var(--modify-hit) var(--modify-hit) 1fr var(--modify-hit) var(--modify-hit);
+		grid-template-columns: repeat(4, var(--modify-hit)) 1fr repeat(2, var(--modify-hit));
 		grid-template-areas:
-			"notes notes notes   notes notes notes"
-			"text  text  text    text  text  text"
-			"done  pen   private .     mic   send";
+			"notes notes notes   notes notes notes notes"
+			"text  text  text    text  text  text  text"
+			"done  pen   private chat  .     mic   send";
 		align-items: center;
 		column-gap: 4px;
 		row-gap: 4px;
@@ -225,11 +249,12 @@
 	#modify-done { grid-area: done; }
 	#modify-pen-toggle { grid-area: pen; }
 	#modify-private-toggle { grid-area: private; }
+	#modify-conversation-open { grid-area: chat; }
 	#modify-mic { grid-area: mic; }
 	#modify-send { grid-area: send; }
 }
 
-/* The narrowest phones fit the five full-size controls only without gaps. */
+/* The narrowest phones fit the six full-size controls only without gaps. */
 @media (max-width: 339px) {
 	#modify-mode[data-intent="modify"] #modify-pill {
 		column-gap: 0;

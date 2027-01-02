@@ -105,7 +105,7 @@ with a disposable website. Check the following on iPhone and iPad.
 3. Sign in using the default. Check that the address stays out of
    Settings, privacy, widget approval and chat consent. Install a build
    with a different or empty default. Confirm the original account and
-   library are still active. Sign out and check the new launch screen.
+   gallery are still active. Sign out and check the new launch screen.
 4. Repeat with a self-hosted account. Its address should remain visible
    in Settings. In a build with no website, **Advanced** opens the
    self-hosted form directly.
@@ -122,7 +122,7 @@ Wait for **Ready**. Copy the printed run directory and launcher PID into
 `RUN_DIR` and `LAUNCHER_PID` in a second terminal. Use the same `QA`,
 `PATH` and Node version as above. The test CA is trusted only inside this
 Simulator. It expires in one day. Sign in as `iris` with `sample-iris-only`.
-Two empty libraries use `sam` and `lee` and the same disposable password
+Two empty galleries use `sam` and `lee` and the same disposable password
 pattern. The five [samples](../dev/samples/README.md) belong to iris.
 
 1. Launch the local build and tap **Advanced**. Enter

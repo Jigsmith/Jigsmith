@@ -206,6 +206,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
 	events <- markdownWireEvent("text_end", "## Weekly activity\n\n"+strings.Repeat("Your walks and runs are included in the weekly distance.\n\n", 40), 0)
 	wait(`document.querySelector('.modify-transcript').scrollHeight > 1000`)
+	wait(`!document.querySelector('.modify-sheet-moving')`) // a phone's sheet has landed
 	run(chromedp.SendKeys(chromedp.CSS("#modify-reply-text"), "Add a date"))
 	eval(`snapshot();
 		before.input = document.querySelector('#modify-reply-text');
@@ -223,6 +224,12 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	run(chromedp.KeyEvent(kb.Enter))
 	turn("Add a date")
 	run(chromedp.Click(chromedp.CSS("#modify-conversation-close")))
+	if width < 760 {
+		// A phone's conversation is a sheet: its button only puts it away.
+		wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact' &&
+			!document.querySelector('.modify-sheet-moving')`)
+		run(chromedp.Click(chromedp.CSS("#modify-done")))
+	}
 	wait(`document.querySelector('#modify-mode').dataset.intent === 'use'`)
 	eval(`snapshot()`)
 	save("Week of May 4", "jigsmith-ui-v1")

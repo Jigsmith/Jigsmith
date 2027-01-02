@@ -1,17 +1,17 @@
 # Jigsmith on iPhone and iPad
 
-Jigsmith connects to your existing library. A Home Screen widget reads the
+Jigsmith connects to your existing gallery. A Home Screen widget reads the
 same saved data as its tool in the browser. Use **Settings** in the app to
 check which account you’re using. For a local build see the
 [Simulator guide](Testing.md) and [signing and release checks](Release.md).
 
-## Connect to your library
+## Connect to your gallery
 
 1. Tap **Sign in to Jigsmith**. Continue in the system browser.
 2. Check the account, device and permissions before connecting. If you
    need a different account, cancel, open **Advanced**, turn on **Use
    another account** and sign in again.
-3. Open a tool in **Library**. Use **Open tool in browser** for the full
+3. Open a tool in **Gallery**. Use **Open tool in browser** for the full
    interactive experience. Website sign-in is separate. If the browser
    asks, use the same account.
 
@@ -30,7 +30,7 @@ code. After you sign in, **Settings** shows your self-hosted address.
 
 ## Make a widget
 
-- **With chat** use **+** in the Library. Try “Make me a water tracker with
+- **With chat** use **+** in the Gallery. Try “Make me a water tracker with
   a goal of eight glasses and a one-tap button. Show today on my Home
   Screen.” Read the sharing notice before **Allow and send**. Jigsmith
   may send your chat, tool and saved data to its AI provider. Charges may
@@ -52,9 +52,9 @@ code. After you sign in, **Settings** shows your self-hosted address.
 
 ## Put a tool on the Home Screen
 
-1. Launch the app at least once. Connect to the right library on each
+1. Launch the app at least once. Connect to the right gallery on each
    iPhone and iPad. Device approvals are separate.
-2. Open a tool with **Home Screen** in your Library. Check the sizes and tap
+2. Open a tool with **Home Screen** in your Gallery. Check the sizes and tap
    **Review access**. Check which rows match, what each button saves and
    any limits. Expand a field to inspect the exact rule. Changes to shared
    data are visible to other users. Tapping **Allow on this device** lets
@@ -103,7 +103,7 @@ before the ordinary controls return.
 
 ## Change or undo a widget
 
-Open its tool in **Library**. Use **Modify** and ask “Make the goal ten
+Open its tool in **Gallery**. Use **Modify** and ask “Make the goal ten
 and show this week. Keep the existing data.” Or use **Edit Home Screen**
 to change labels and appearance. **Check and preview** reads current
 data. **Save** updates the definition used by existing placements. When
@@ -133,7 +133,7 @@ send a message or make purchases. Use the full tool for external actions.
 ## If something goes wrong
 
 - **Can’t connect.** Check your network and check for app updates.
-  Retry in Library when connected. After expiry or revocation, sign in
+  Retry in Gallery when connected. After expiry or revocation, sign in
   again and review access.
 - **Self-hosted sign-in failed.** Check the HTTPS certificate and site
   address. For a local server, check **Settings** → **Privacy & Security**
@@ -146,7 +146,7 @@ send a message or make purchases. Use the full tool for external actions.
   owner. Only approved tools can appear in this picker.
 - **Review no longer valid.** Tap **Back to preview**. Check the new
   preview and review the access rules again. If the tool disappeared,
-  refresh the Library and check sharing with the owner.
+  refresh the Gallery and check sharing with the owner.
 - **This layout doesn’t fit.** Try a larger widget or open the tool in
   Jigsmith. Use **Modify** to ask for fewer items in that size. For a
   checklist, try showing just the next task in the small widget. Check

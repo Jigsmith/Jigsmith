@@ -82,7 +82,7 @@ func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst
 		allowed = append(allowed, "edits", "expected_source_revision", "expected_setup_revision", "source_url")
 	}
 	if !fields.only(allowed...) {
-		writeError(w, http.StatusBadRequest, "A library grant cannot change permissions or other owner settings. Allowed fields are "+strings.Join(allowed, ", ")+".")
+		writeError(w, http.StatusBadRequest, "A gallery grant cannot change permissions or other owner settings. Allowed fields are "+strings.Join(allowed, ", ")+".")
 		return nil, false
 	}
 	var setup *store.ArtifactSetup

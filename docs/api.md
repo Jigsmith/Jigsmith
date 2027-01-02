@@ -433,7 +433,7 @@ snapshotted artifact stays network-inert until you approve its residual origins.
 
 ## Artifact and gallery appearance
 
-Opt in to the shared stylesheet with the HTML class `jigsmith-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
+Opt in to the shared stylesheet with the HTML class `jigsmith-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. People see `"nightshade"` as **Dusk**; the ID keeps its original name. These are owner presentation settings outside source history.
 
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 
@@ -941,12 +941,12 @@ Without login the panel uses the render URL directly.
 ## Your own account
 
 ```
-DELETE /api/account                {"confirm":"delete my library"}   → 204
+DELETE /api/account                {"confirm":"delete my gallery"}   → 204
 ```
 
 Erases the caller's account and everything this instance holds for it: every artifact and its file (bytes, not only rows), all saved state, tags, collections, share links, the stored agent key and its transcripts, and the `users` row itself. It is permanent — there is no soft delete, no trash and no snapshot — and it revokes every share link over that library at once, for holders who have no account here and are not notified.
 
-The route takes **no id**. It acts on the account the request's own session resolved to and cannot name another, which is why a session is the whole authorization for it; `/api/admin/*` is where acting on somebody else lives. A request carrying the service token instead of a session is answered `404`: that credential is not a person, and would otherwise resolve to the single-user default owner. The exact `confirm` phrase is required (`400` otherwise), and the instance's last enabled admin is refused (`409`) — promote somebody else first.
+The route takes **no id**. It acts on the account the request's own session resolved to and cannot name another, which is why a session is the whole authorization for it; `/api/admin/*` is where acting on somebody else lives. A request carrying the service token instead of a session is answered `404`: that credential is not a person, and would otherwise resolve to the single-user default owner. The exact `confirm` phrase is required (`400` otherwise); the earlier phrase, `delete my library`, still works, and the instance's last enabled admin is refused (`409`) — promote somebody else first.
 
 For self-hosted OIDC, deletion leaves the identity provider untouched. The same person signing in again gets a **new, empty** account.
 

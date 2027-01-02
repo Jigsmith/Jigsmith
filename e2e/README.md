@@ -164,6 +164,8 @@ BASELINE_PORT=18180 node e2e/gallery-paint.mjs static
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs saved
+BASELINE_PORT=18180 GALLERY_PATH=/ node e2e/gallery-paint.mjs themed-static
+BASELINE_PORT=18180 GALLERY_NAVIGATION=warm GALLERY_PATH=/ node e2e/gallery-paint.mjs themed
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs legacy
 BASELINE_PORT=18180 node e2e/gallery-paint.mjs fragment
 ```
@@ -179,7 +181,10 @@ and give the background writes time to finish. The output reports the
 number of previous pictures at first paint and the time until all visible
 pictures have been replaced. For the scripted samples that opt in, the
 candidate must receive both the health report and the author's completion
-signal or have already drawn their snapshot. Run with
+signal. To compare with the version that already supports unthemed images,
+use `themed` for Run Log with saved values and `themed-static` for Mortgage
+Calculator. Both add a portable theme wrapper and use theme colors. The
+other comparisons assume a baseline that uses frames for every card. Run with
 `GALLERY_NAVIGATION=repeat` to stress the same tab
 by navigating away and immediately returning after each measurement. Rapid
 reloads can accumulate SVG documents between browser garbage collections.
@@ -189,9 +194,9 @@ Use `GALLERY_NAVIGATION=return` to time a return within one gallery document.
 This waits for the initial pictures, switches to Activity and times activation
 of the original space through the fresh server listing and visible previews.
 It checks that the document stayed in place and counts render requests for
-the visible cards. The baseline reloads them all. The candidate should reuse
-every visible picture for the opt-in samples. Two controls keep the original
-frames. The `legacy` workload removes the completion signal from Run Log.
+the visible cards. The baseline reloads them all. The candidate reuses unthemed
+static images and reloads themed images and every visible dynamic frame.
+The `legacy` workload removes the completion signal from Run Log.
 The `fragment` workload removes the doctype from Mortgage Calculator to
 match its earlier markup. Both builds receive identical inputs and must
 render every visible frame in each control. There is no new page-level

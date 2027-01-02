@@ -284,6 +284,14 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   // ---------------------------------------------------------------- chips
 
+  // What the empty field says: what is going on, or else what it is for.
+  function syncHint() {
+    if (!request) return;
+    const working = run.phase === 'sending' || run.phase === 'working';
+    request.placeholder = promptBox.hasApps() ? msg('modify.composer.askConnection')
+      : working ? msg('modify.working') : requestHint;
+  }
+
   function syncChips() {
     const marksNow = currentMarks();
     if (notesRegion) notesRegion.hidden = marksNow.length === 0;
@@ -502,7 +510,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const inChat = layout.surface === 'conversation';
     const field = inChat ? (run.phase === 'asking' ? null : reply) : request;
     promptBox.show(field, sending);
-    if (request) request.placeholder = promptBox.hasApps() ? msg('modify.composer.askConnection') : requestHint;
+    syncHint();
     const snapshot = draft();
     const ready = sendable(snapshot);
     if (replySend) replySend.disabled = run.phase !== 'asking' && !ready;

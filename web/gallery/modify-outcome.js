@@ -96,10 +96,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   let restoring = false;
   let disposed = false;
   // What still needs loading into the frame. Source wins over theme because a
-  // source reload also applies the newest library theme.
+  // source reload also applies the newest theme.
   let pendingSource = false;
   let pendingTheme = false;
-  // A library-theme notification that arrived during another refresh waits
+  // A theme notification that arrived during another refresh waits
   // for its own check rather than being dropped. One pump at a time ends.
   let themeCheckQueued = false;
   let themePump = null;
@@ -155,11 +155,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     clearDismiss();
     if (!notice) return;
     notice.hidden = false;
-    if (notice.dataset) notice.dataset.tone = view.tone;
     if (statusText) statusText.textContent = view.text;
     showWhen(viewChangesButton, view.seeChanges === true);
     showWhen(undoButton, view.undo === true);
     const needsUpdate = view.loadUpdate === true || frameStale;
+    if (notice.dataset) {
+      notice.dataset.tone = view.tone;
+      // Announced but not drawn (modify-shell.css): the bar's brush shows it.
+      notice.dataset.quiet = String(view.quiet === true && !needsUpdate);
+    }
     showWhen(loadUpdateButton, needsUpdate);
     if (loadUpdateButton && needsUpdate) {
       loadUpdateButton.textContent = updateLabel();
@@ -179,6 +183,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     presentNotice({
       text: label ? WORKING + ' ' + label : WORKING,
       tone: 'working',
+      quiet: !label,
       dismiss: false
     });
   }
@@ -202,7 +207,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // only way to load the pending update.
     if (notice && (notice.hidden || notice.dataset?.tone === 'working')) {
       notice.hidden = false;
-      if (notice.dataset) notice.dataset.tone = 'success';
+      if (notice.dataset) {
+        notice.dataset.tone = 'success';
+        notice.dataset.quiet = 'false';
+      }
       if (statusText) statusText.textContent = status;
       showWhen(dismissButton, true);
     }
@@ -333,7 +341,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       syncStale();
     }
     // A refresh that already confirmed this exact head has the body, saved
-    // data and library theme the frame needs. Do not replace it again merely
+    // data and theme the frame needs. Do not replace it again merely
     // because a settle arrived afterwards.
     if (renderedSeq !== null) {
       const head = await readHead();
@@ -354,26 +362,26 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     }
   }
 
-  // A library theme change is not a new artifact version. Apply the same
+  // A theme change is not a new artifact version. Apply the same
   // deliberate-load policy as a save, and let the detail adapter report an
   // unchanged effective theme without replacing the frame. Notifications that
   // arrive during another refresh queue a follow-up check.
-  async function refreshLibraryTheme() {
+  async function refreshTheme() {
     if (disposed) return;
     themeCheckQueued = true;
     await pumpThemeRefresh();
   }
 
-  function libraryLookChanged(event) {
+  function artifactLookChanged(event) {
     if (event.detail?.artifactId && event.detail.artifactId !== artifactId) return;
     const requestId = event.detail?.requestId;
     if (requestId) {
       if (seenThemeRequests.has(requestId)) return;
       seenThemeRequests.add(requestId);
     }
-    return refreshLibraryTheme().catch(() => {});
+    return refreshTheme().catch(() => {});
   }
-  document.body?.addEventListener('jigsmith:library-look-changed', libraryLookChanged);
+  document.body?.addEventListener('jigsmith:artifact-look-changed', artifactLookChanged);
 
   // A change this page did not send: a version History restored, or a save
   // observed while watching somebody else's run (Exh-xj41). It catches the frame
@@ -759,7 +767,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function dispose() {
     disposed = true;
-    document.body?.removeEventListener('jigsmith:library-look-changed', libraryLookChanged);
+    document.body?.removeEventListener('jigsmith:artifact-look-changed', artifactLookChanged);
     clearDismiss();
     viewChangesButton?.removeEventListener('click', listeners.viewChanges);
     loadUpdateButton?.removeEventListener('click', listeners.loadUpdate);

@@ -161,7 +161,31 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, refresh("same-origin", "empty").Code)
 }
 
-func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
+func TestStaticGlanceUsesOwnerThemeAfterAccessCheck(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro := in.ro
+	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), store.OwnerID(in.ownerTwo), "studio"))
+	for _, class := range []string{"exhibit-ui-v1", "jigsmith-ui-v1"} {
+		body := `<!doctype html><main class="` + class + `"><p class="ex-widget">Shared</p></main>`
+		_, err := ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, body, true,
+			store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+		require.NoError(t, err)
+		page := in.get(t, "/shared", in.cookieTwo)
+		require.Contains(t, page.Body.String(), "card-widget-image")
+		require.NotContains(t, page.Body.String(), "data-picture-key")
+		image := renderCredentialsIn(page.Body.String())[0]
+		for look, ink := range map[string]string{"folio": "#2b2417", "grove": "#22301f"} {
+			require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), store.OwnerID(in.ownerOne), look))
+			got := image.fetch(t, ro)
+			require.Equal(t, 200, got.Code)
+			assert.Contains(t, got.Body.String(), "."+class)
+			assert.Contains(t, got.Body.String(), "--ex-ink:"+ink)
+			assert.NotContains(t, got.Body.String(), "<script")
+		}
+	}
+}
+
+func TestPortableGlancesCaptureInsideTheirThemeRenderer(t *testing.T) {
 	in := newGrantedInstance(t)
 	const body = `<!doctype html><main class="jigsmith-ui-v1"><p>Shared</p></main><script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`
 	version, err := in.ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, body, true,
@@ -178,7 +202,7 @@ func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
 		require.Len(t, credentials, 1)
 		doc := renderGet(t, in.ro, credentials[0].url)
 		require.Contains(t, doc.Body.String(), `data-jigsmith-ui="v1"`)
-		require.NotContains(t, renderGet(t, in.ro, credentials[0].url+"&preview=1").Body.String(), "function galleryPreview(")
+		require.Contains(t, renderGet(t, in.ro, credentials[0].url+"&preview=1").Body.String(), "function galleryPreview(")
 	}
 }
 
@@ -213,11 +237,10 @@ func TestGalleryRefreshAfterWidgetOrAccessIsRemoved(t *testing.T) {
 	refresh("/widget/open", in.cookieOne, http.StatusNotFound)
 }
 
-func TestGalleryPreviewOmitsCaptureFromUnmarkedAndShadowDocuments(t *testing.T) {
+func TestGalleryPreviewOmitsCaptureFromShadowDocuments(t *testing.T) {
 	in := newGrantedInstance(t)
 	const ready = `<script>document.dispatchEvent(new Event('jigsmith:glance-ready'))</script>`
 	for _, body := range []string{
-		`<p>Live</p><script>void 0</script>`,
 		`<div><template shadowRootMode="closed">New</template>Old</div>` + ready,
 		`<div>Old</div><script>document.querySelector('div').setHTMLUnsafe('New')</script>` + ready,
 	} {
@@ -282,6 +305,7 @@ func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	reader := refresh(false)
 	require.Equal(t, http.StatusOK, reader.Code)
 	assert.NotContains(t, reader.Body.String(), "data-widget-key")
+	assert.NotContains(t, reader.Body.String(), "data-picture-key")
 	assert.NotContains(t, reader.Body.String(), "preview=1")
 	assert.NotContains(t, renderGet(t, ro, strings.TrimSuffix(location, "&preview=1")).Body.String(), "function galleryPreview(")
 
@@ -300,11 +324,17 @@ func TestGalleryPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	_, err = ro.storeVersionContent(t.Context(), in.ownerOne, id, script+"<!-- changed -->", true,
 		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
 	require.NoError(t, err)
-	assert.NotEqual(t, shared, key(refresh(true).Body.String()))
+	assert.Equal(t, shared, key(refresh(true).Body.String()))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, id,
+		map[string]any{"network_allowlist": []string{"https://data.example"}}))
+	withNetwork := refresh(true).Body.String()
+	assert.NotEqual(t, shared, key(withNetwork))
+	assert.Contains(t, withNetwork, "data-picture-key")
 	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
 	gone := refresh(true)
 	assert.Equal(t, http.StatusNotFound, gone.Code)
 	assert.NotContains(t, gone.Body.String(), "data-widget-key")
+	assert.NotContains(t, gone.Body.String(), "data-picture-key")
 }
 
 func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
@@ -348,6 +378,9 @@ func TestGalleryPictureKeysAreScopedToAuthorizedListings(t *testing.T) {
 	_, err := ro.tokens.Verify(first, id)
 	assert.Error(t, err)
 	save(script + "<!-- revision -->")
+	assert.Equal(t, first, key("/shared", in.cookieTwo))
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, id,
+		map[string]any{"network_unrestricted": true}))
 	assert.NotEqual(t, first, key("/shared", in.cookieTwo))
 	require.NoError(t, ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, id, in.ownerTwo))
 	assert.NotContains(t, in.get(t, "/shared", in.cookieTwo).Body.String(), "data-picture-key")

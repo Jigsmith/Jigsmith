@@ -12,11 +12,12 @@ var diagnosticsJS string
 // previewDocument separates lines added before all scripts (the preamble
 // and optional relay) from edits that can occur between two scripts.
 type previewDocument struct {
-	channel    string
-	glanceID   string
-	version    int
-	extraLines int
-	rewrites   [2]*lineChange
+	channel       string
+	glanceID      string
+	waitForGlance bool
+	version       int
+	extraLines    int
+	rewrites      [2]*lineChange
 }
 
 type lineChange struct {

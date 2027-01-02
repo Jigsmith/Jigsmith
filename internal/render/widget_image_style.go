@@ -14,8 +14,8 @@ import (
 // An SVG only paints the element box. Accept styles that keep both boxes
 // at the dimensions set by widgetBaseCSS. A different layout, an ambiguous
 // cascade or document-relative sizing needs the real document instead.
-func widgetImageScheme(doc *html.Node) (string, bool) {
-	var styles imageStyles
+func widgetImageScheme(doc *html.Node, themed bool) (string, bool) {
+	styles := imageStyles{themed: themed}
 	for n := range doc.Descendants() {
 		for _, attr := range n.Attr {
 			if rootLength.MatchString(attr.Val) {
@@ -47,6 +47,7 @@ func widgetImageScheme(doc *html.Node) (string, bool) {
 
 type imageStyles struct {
 	scheme string
+	themed bool
 }
 
 var (
@@ -105,6 +106,11 @@ func (s *imageStyles) accepts(source, inlineElement string, unconditional bool) 
 				return false
 			}
 			property := string(data)
+			if s.themed && canvas && selector != "body" && (property == "font" || property == "font-size") {
+				// The vocabulary uses rem units. Inside foreignObject those
+				// follow the outer SVG root, not a resized HTML root.
+				return false
+			}
 			// A negative stack level on any descendant can put its text
 			// behind the body background in SVG. Expressions can resolve
 			// to a negative level too. Leave these layouts in a frame.

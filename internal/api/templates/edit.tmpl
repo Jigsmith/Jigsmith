@@ -438,16 +438,12 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
 <div id="artifact-theme-result"
      data-effective-look="{{.EffectiveLook}}" data-chrome-light="{{$chrome.Light}}" data-chrome-dark="{{$chrome.Dark}}">
   {{if and .SupportsThemes (not .Job)}}
-    <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
+    <div class="appearance-strip artifact-theme-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
       <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="{{msg "templates.edit.themeLabel"}}"
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
         <label class="appearance-choice library-choice">
           <input type="radio" name="artifact-look" value="" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
-          <span class="theme-preview">
-            <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> {{msg "templates.edit.library"}}</span>
-            <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
-          </span>
-          <i class="ph ph-check" aria-hidden="true"></i>
+          {{template "librarySwatch" (librarySwatchView "library-theme-name" .LibraryLook)}}
         </label>
         {{range themeChoices}}
         <label class="appearance-choice">

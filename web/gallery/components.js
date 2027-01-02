@@ -110,7 +110,11 @@
   function setFailed(preview, failed) {
     var well = preview.closest('.card-widget');
     preview.classList.toggle('widget-ready', !failed);
-    if (well) well.classList.toggle('widget-failed', failed);
+    if (well) {
+      well.classList.toggle('widget-failed', failed);
+      // An expired picture may have revealed the monogram during a slow load.
+      if (!failed && !well.classList.contains('has-frame')) well.classList.add('has-frame');
+    }
   }
 
   function watch(preview) {
@@ -188,25 +192,28 @@
     function mount(template) {
       if (!template.isConnected) return;
       template.content.firstElementChild.loading = 'eager';
-      template.parentNode.classList.add('has-frame');
       template.replaceWith(template.content);
     }
     // Give a saved picture a short head start. Starting every iframe first
     // can starve IndexedDB and decoding until the fresh render is finished.
     // Static images, protected frames and first visits never wait on storage.
-    var waiting = [];
     visible.forEach(function(template) {
       var well = template.parentNode;
-      if (event.detail && well.dataset.pictureKey) {
-        waiting.push({ template: template, well: well, frame: template.content.firstElementChild });
-      } else mount(template);
+      // Avoid painting (and then hiding) the fallback under each picture.
+      well.classList.add('has-frame');
+      if (!event.detail || !well.dataset.pictureKey) return mount(template);
+
+      // A slow lookup must not delay the other cards. Each one can start
+      // as soon as its picture paints, with a backstop for stalled work.
+      var timer = setTimeout(start, 240);
+      function start() {
+        clearTimeout(timer);
+        mount(template);
+      }
+      event.detail.then(function(module) {
+        if (template.isConnected) return module?.preparePreview(template.content.firstElementChild, well, template);
+      }).then(start, start);
     });
-    if (waiting.length) {
-      var start = function() { waiting.forEach(function(item) { mount(item.template); }); };
-      var timer = setTimeout(start, 140);
-      event.detail.then(function(module) { return module?.firstScreen(waiting, mount); })
-        .catch(function() {}).finally(function() { clearTimeout(timer); start(); });
-    }
   }, { once: true });
 
   function watchAll(root) {

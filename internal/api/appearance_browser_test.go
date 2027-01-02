@@ -70,7 +70,7 @@ func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 		b.check(fmt.Sprintf(`(() => {
 				const label = document.querySelector('#appearance input[value=%q]')?.closest('label');
 				const name = label?.querySelector('.theme-preview[data-gallery-theme=%q][aria-hidden=true] strong');
-				return name?.textContent === %q && name.scrollWidth <= name.clientWidth;
+				return label.querySelectorAll("strong").length === 1 && name?.textContent === %q && name.scrollWidth <= name.clientWidth;
 			})()`, choice.ID, choice.ID, choice.Name))
 	}
 	// The radios stay native, visible controls under full-card labels, and the
@@ -147,7 +147,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
 	b.check(previewsShowBothModes)
 	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))))
-	b.check(`document.querySelector('#library-theme-name').textContent === 'Nightshade'`)
+	b.check(`document.querySelector('#library-theme-name').textContent === 'Dusk'`)
 	b.eval(`document.querySelector('#artifact-themes input:checked').focus()`)
 	b.run(chromedp.KeyEvent(kb.ArrowRight))
 	b.wait(`document.querySelector('#artifact-themes input[value=nightshade]').checked && !document.querySelector('[data-save-editor]').disabled`)
@@ -250,7 +250,7 @@ func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
 	b.wait(`window.oldPanelFinished && !document.querySelector('#theme-update-controls.htmx-request')`)
 	b.check(`document.documentElement.dataset.galleryTheme === 'nightshade' &&
 		document.querySelector('#artifact-themes input[value=nightshade]').checked &&
-		document.querySelector('#presentation-summary-text').textContent.includes('Nightshade') &&
+		document.querySelector('#presentation-summary-text').textContent.includes('Dusk') &&
 		document.querySelector('[data-save-editor]').disabled`)
 	require.Contains(t, exportGet(t, ro, id).Body.String(), `data-look="nightshade"`)
 }

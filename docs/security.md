@@ -1060,43 +1060,44 @@ metadata fails closed. Protected glances retain the path-pinned wrapper.
 The renderer rechecks the current blob on every request. Only presentational
 elements and attributes are serialized. The renderer escapes XML text and
 attributes, and emits stylesheets as CDATA only when they contain no closing
-delimiter. The browser's
+delimiter. For portable wrappers, the renderer supplies the owner's built-in
+theme separately. Author styles still go through the same checks. The browser's
 [SVG image processing mode](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode)
 isolates the result. The response also carries a sandbox CSP with no scripts,
 network, base URL, framing or forms, permits inline styles, denies device
 permissions and uses `no-store`. It contains no saved state, bridges or
 credentials. The eligibility hint never authorizes a request.
 
-**Gallery pictures for the current visit.** A small, unprotected gallery
-document containing the literal completion event name can include a
-presentation helper. It runs inside the same opaque frame after the
-ordinary render and state checks. The renderer skips declarative shadow
-markup. The helper tracks whether the document calls `attachShadow`
-successfully, including for closed roots. It retains only a boolean and
-leaves the frame in place in that case. It uses the existing image policy
-to draw eligible layouts to a canvas through a local SVG. No server runs
-guest code.
+**Live gallery frames.** A small, unprotected standards-mode glance can
+include a capture helper in its opaque frame after the usual state and
+access checks. The helper measures the themed layout in the guest. It skips
+declarative shadow markup and records whether a shadow root was attached,
+including closed roots. It uses the existing image policy to draw supported
+layouts through a local SVG. No server runs guest code.
+
 The gallery sends an empty `MessageChannel` port to that exact frame after
-its health report and the author's `jigsmith:glance-ready` event. They can
-arrive in either order. The latter is only a presentation hint and cannot
-clear a failed health check. The helper accepts the request from its app-origin parent
-only. The host accepts a single bounded `ImageBitmap` with the expected
-comparison key, card dimensions and current mount. It draws the pixels into
-a non-interactive canvas and removes the frame. The reply remains untrusted.
-No guest markup, URL or instruction is interpreted by the app. Disposing the
-mount or reaching the timeout closes the channel.
+a successful health report and a draw signal, in either order. If the source
+names `jigsmith:glance-ready`, the helper waits for it. Otherwise it signals
+shortly after load. Neither can clear a failed health check. The helper
+accepts the request only from its app-origin parent. The host accepts one
+bounded `ImageBitmap` for the expected comparison key, dimensions and
+current mount. It draws the untrusted pixels into a detached canvas. No
+guest markup, URL or instruction is interpreted by the app. Disposing the
+mount or reaching the timeout closes the channel. The frame stays live.
 
-The gallery keeps detached pictures in memory for a visit. When a card returns,
-the normal listing or owner/recipient refresh route must still authorize it.
-Only an eligible well from that response can select a picture. The comparison
-key covers the viewer, owner, artifact, immutable source and glance revisions,
-state-sharing mode, look and network settings. It uses a separate signing
-label and conveys no render or API authority. A changed glance cannot fill
-an old entry because the renderer derives its own key from the artifact it
-actually reads. Saved values can stay stale until a manual refresh. A
-connection-protected well never receives a key or a capture helper.
+A fresh listing or owner/recipient viewport refresh must authorize each
+card. Only unthemed static images can be reused under a revision key.
+Temporary pictures use a separate comparison key covering the viewer,
+owner, artifact, anonymous status, state-sharing mode and network settings.
+The renderer independently computes that key for the document it serves.
+Source, look and value changes can leave a stale picture visible briefly.
+At 500 ms the gallery allows one paint for a pending health report, with
+a separate 750 ms timeout if painting stalls. Neither timer extends the
+picture’s seven-day lifetime. Only the live frame supplies new pixels.
+Connection-protected frames receive neither a picture key nor a capture
+helper.
 
-**Pictures across visits.** A signed-in gallery listing can return a
+**Pictures across visits.** A signed-in listing or viewport refresh can return a
 separate key for each authorized, unprotected frame. The signer uses distinct
 HMAC labels for the login partition and the 256-bit picture key. The inputs
 bind the verified local or Clerk session, viewer and comparison key above.
@@ -1118,6 +1119,12 @@ on the listing anchors the age check, including time spent waiting for the
 page to load. The store holds up to 128 ciphertexts of at most 256 KiB each.
 Expired ciphertext may remain while the browser is closed. The gallery
 sweeps it on opening the store and hourly while it stays open.
+
+After a successful write the page can retain the last 16 detached canvases
+with their encrypted records. A return can use a canvas once to skip a disk
+read and PNG decode. It must still decrypt the record with the key from
+the fresh access check and pass the same age and viewport checks.
+Closing the store discards those canvases.
 
 A pull, sign-out, account deletion or change of login retires the local
 storage marker and requests deletion of the database. Pending encodes
@@ -1165,7 +1172,7 @@ Storage failures cannot prevent a confirmed login change from retiring
 the old gallery. A tab that cannot publish the change leaves the notice
 for other tabs. If Web Crypto, storage or a valid record is unavailable,
 the current render stays in charge. The previous picture covers a loading card only
-briefly. It never enters the in-memory reuse map or supplies a new
+briefly. Only a new capture from a live frame can supply a new
 encrypted record. Encryption protects the stored copy. A compromised app
 origin can still see what an authorized page shows.
 

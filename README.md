@@ -116,7 +116,7 @@ configuration reference.
 ## Use your own agent
 
 When your operator enables MCP, you can connect an external agent to your own
-library from **Settings → Connected agents**. The panel shows the endpoint address
+gallery from **Settings → Connected agents**. The panel shows the endpoint address
 and a ready-to-run Claude Code command before you issue any token. Copy the
 command, or replace `<MCP_URL>` below with the address shown there:
 
@@ -126,7 +126,7 @@ claude mcp add --transport http jigsmith <MCP_URL>
 
 Then run `/mcp` in Claude Code, choose **Authenticate**, and approve the connection
 in your browser. Other MCP clients connect to the same URL and sign in the same
-way. You approve access to your whole library; revoke the connection any time in
+way. You approve access to your whole gallery; revoke the connection any time in
 Settings. As a fallback, use **For clients without browser sign-in** in Connected
 agents to issue a copy-once token and configure an `Authorization: Bearer` header
 (Exh-17a5).
