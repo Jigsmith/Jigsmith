@@ -292,13 +292,21 @@ document.addEventListener('jigsmith:canvas-flush', event => {
   const check = ++nextStateDocumentCheck;
   event.detail.pending = new Promise(resolve => {
     let answered = false;
-    const timer = setTimeout(finish, 400);
+    // A busy renderer can deliver the reply after the spring has settled.
+    // Give only an unanswered, still-current guest another second. A known
+    // slow write or a document that navigated away keeps the usual deadline.
+    let timer = setTimeout(() => {
+      if (waitingForGuest() && !pendingStateWrites) timer = setTimeout(finish, 1000);
+      else finish();
+    }, 400);
+    function waitingForGuest() {
+      // A document that navigated away may no longer run the shim.
+      return !answered && liveStateDocument && !pendingStateDocumentCheck;
+    }
     function finish() {
       clearTimeout(timer);
       window.removeEventListener('message', confirm);
-      // A document that navigated away may no longer run the shim.
-      // A confirmed, still-current document must acknowledge dismissal.
-      resolve(answered || !liveStateDocument || !!pendingStateDocumentCheck);
+      resolve(!waitingForGuest());
     }
     function confirm(e) {
       const d = e.data;

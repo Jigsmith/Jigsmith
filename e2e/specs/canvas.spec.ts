@@ -624,6 +624,34 @@ test('a slow save triggered by dismissal keeps the viewer and the edit', async (
   await expect(item.locator('.window')).toHaveCount(0);
 });
 
+test('a second launch waits for a late focus acknowledgement without a false save warning', async ({ page, artifacts }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await artifacts.create('<p>Read only</p>', 'Guide');
+  await artifacts.create('<p>Another page</p>', 'Map');
+  await page.addInitScript(() => {
+    // A busy renderer can deliver the guest's reply after the spring settles.
+    function delayReply(event: MessageEvent) {
+      if (!event.data?.__avCanvasReleased) return;
+      event.stopImmediatePropagation();
+      window.removeEventListener('message', delayReply, true);
+      const { data, source, origin } = event;
+      const reply = Object.assign(new Event('message'), { data, source, origin });
+      setTimeout(() => window.dispatchEvent(reply), 650);
+    }
+    window.addEventListener('message', delayReply, true);
+  });
+  await page.goto('/canvas');
+  const item = piece(page, 'Guide');
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  await item.locator('.home').tap();
+  const next = piece(page, 'Map');
+  await next.locator('.launch').tap();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await expect(page.locator('#notice')).toBeHidden();
+  await expect(next.locator(full)).toBeVisible();
+});
+
 test('a missing focus acknowledgement leaves the draft available for a second dismissal', async ({ page, artifacts, api }) => {
   const { id } = await artifacts.create(notebook, 'Notebook');
   await page.addInitScript(() => {

@@ -161,6 +161,13 @@ function change(item, to, { fromHistory = false, keyboard = false } = {}) {
   }
   if (flight && flight.item !== item) {
     if (focused()) return;
+    // The previous artifact may already look like a glance while its
+    // document is still committing a field. Keep the latest tap until we
+    // can safely release it, without starting an extra viewer.
+    if (flight.flushing) {
+      flight.next = () => change(item, to, { fromHistory, keyboard });
+      return;
+    }
     land();
     focusAfterPaint = null;
     if (flight) return;
@@ -175,6 +182,7 @@ function change(item, to, { fromHistory = false, keyboard = false } = {}) {
   item.z = ++world.front;
   if (!flight) flight = { item, motion: new Motion(world.box(item, start)) };
   flight.flushing = null;
+  flight.next = null;
   if (to === 'window' && (!item.live || flight.collapsing)) {
     item.live = true;
     world.layoutVersion++;
@@ -192,8 +200,10 @@ function change(item, to, { fromHistory = false, keyboard = false } = {}) {
     pending?.then(confirmed => {
       if (flight?.flushing !== pending) return;
       flight.flushing = null;
-      if (confirmed) wake();
-      else {
+      if (confirmed) {
+        if (!document.hidden) flight.next?.();
+        wake();
+      } else {
         notice('saving');
         change(item, item.live ? 'window' : 'focus');
       }
@@ -339,8 +349,14 @@ function targetItem(event) {
   return world.byID.get(event.target.closest('.piece')?.dataset.id);
 }
 
-// A deliberate new interaction supersedes a pending keyboard landing.
-document.addEventListener('pointerdown', () => { focusAfterPaint = null; }, true);
+// A new gesture or navigation supersedes an activation waiting on a save.
+function interrupt(event) {
+  if (event.type === 'pointerdown') focusAfterPaint = null;
+  if (flight) flight.next = null;
+}
+for (const name of ['pointerdown', 'keydown', 'wheel', 'popstate']) {
+  window.addEventListener(name, interrupt, { capture: true, passive: true });
+}
 
 stage.addEventListener('click', event => {
   const item = targetItem(event);
