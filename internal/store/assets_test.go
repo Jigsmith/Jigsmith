@@ -107,7 +107,7 @@ func TestAnAssetBlobSharedByTwoArtifactsOutlivesTheFirstDeletion(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.NotContains(t, queued, "shared-wasm", "a2 still loads those bytes")
 
@@ -124,7 +124,7 @@ func TestAnAssetBlobSharedByTwoArtifactsOutlivesTheFirstDeletion(t *testing.T) {
 	require.Len(t, surviving, 1)
 
 	// The second deletion takes the last reference with it.
-	queued, err = fx.store.DeleteArtifact(ctx, 1, "a2")
+	queued, err = eraseArtifact(ctx, fx.store, 1, "a2")
 	require.NoError(t, err)
 	assert.Contains(t, queued, "shared-wasm")
 	_, err = fx.store.DrainBlobDeletions(ctx, fx.blobs, queued)
@@ -150,7 +150,7 @@ func TestADrainKeepsBytesThatWereReferencedAgainAfterBeingQueued(t *testing.T) {
 		[]ArtifactAsset{asset("as-1", "https://cdn.test/app.wasm", "wasm-shared")})
 	require.NoError(t, err)
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	require.Contains(t, queued, "wasm-shared")
 
@@ -173,7 +173,7 @@ func TestADrainKeepsBytesThatWereReferencedAgainAfterBeingQueued(t *testing.T) {
 	assert.Empty(t, pending)
 
 	// And it is a reprieve, not an amnesty: once a2 goes, the bytes go.
-	queued, err = fx.store.DeleteArtifact(ctx, 1, "a2")
+	queued, err = eraseArtifact(ctx, fx.store, 1, "a2")
 	require.NoError(t, err)
 	require.Contains(t, queued, "wasm-shared")
 	_, err = fx.store.DrainBlobDeletions(ctx, fx.blobs, queued)
@@ -193,7 +193,7 @@ func TestDeletingAnArtifactReclaimsItsAssetBytes(t *testing.T) {
 		[]ArtifactAsset{asset("as-1", "https://cdn.test/app.wasm", "only-wasm")})
 	require.NoError(t, err)
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.Contains(t, queued, "only-wasm")
 	assert.Contains(t, queued, "a1-body")

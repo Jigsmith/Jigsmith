@@ -101,12 +101,9 @@ func TestGalleryEditPageAssets(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS), "ArtifactEditor.mount")
-	// The delete warning is first-party copy: the script names it by key, and
-	// the English sentence ships in the browser catalog the page loads.
-	assert.Contains(t, string(editJS), `msg("edit.deleteConfirm"`)
-	editMessages, err := embeddedAssets.ReadFile("assets/gallery/messages-en.json")
-	require.NoError(t, err)
-	assert.Contains(t, string(editMessages), "Its versions, saved data, and share links will be deleted. This cannot be undone.")
+	// The delete dialog says the artifact can come back, and for how long.
+	assert.Contains(t, page, `id="delete-modal"`)
+	assert.Contains(t, page, "You can restore it from Settings for 30 days.")
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
 }
 

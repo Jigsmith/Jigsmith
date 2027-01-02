@@ -203,7 +203,7 @@ func TestConversationsGoWithTheirArtifact(t *testing.T) {
 	putVersioned(t, s, "a1")
 	saveConversation(t, s, "a1", "s1", "a\n")
 
-	_, err := s.DeleteArtifact(ctx, 1, "a1")
+	_, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	var n int
 	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM agent_transcripts`).Scan(&n))

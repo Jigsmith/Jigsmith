@@ -1,0 +1,37 @@
+{{/* The Trash section of Settings (Exh-aux9). Data: trashPanelView
+     (trash.go). trash.js restores and deletes through the API, then has htmx
+     re-render the list. */}}
+{{define "trashPanel"}}<section class="card" id="trash" aria-labelledby="trash-heading">
+  <h3 class="settings-h3" id="trash-heading" tabindex="-1"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.trash.heading"}}</h3>
+  <p class="settings-copy">{{msg "templates.trash.copy" "count" .RetentionDays}}</p>
+  <div id="trash-body"
+       hx-get="/partials/trash" hx-headers="{{.RefreshHeaders}}"
+       hx-trigger="jigsmith:trash-changed from:body"
+       hx-swap="innerHTML">{{template "trashPanelBody" .}}</div>
+  <p class="settings-status is-empty" id="trash-status" role="status" aria-live="polite"></p>
+</section>
+{{/* Outside the swapped list, as the shared modal requires. */}}
+<dialog id="trash-delete-modal" class="modal-dialog" aria-labelledby="trash-delete-title" aria-describedby="trash-delete-body" data-controller="modal">
+  <h2 id="trash-delete-title">{{msg "templates.trash.deleteTitle"}}</h2>
+  <p id="trash-delete-body"></p>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-sec" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+    <button type="button" class="btn btn-danger" id="trash-delete-confirm"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.trash.deletePermanently"}}</button>
+  </div>
+</dialog>{{end}}
+
+{{define "trashPanelBody"}}{{if .Artifacts}}
+<ul class="trash-list">{{range .Artifacts}}
+  <li>
+    <div class="trash-item">
+      <strong class="settings-name"><bdi>{{.Title}}</bdi></strong>
+      <span class="muted text-sm">{{msg "templates.trash.deletedAt" "date" .Deleted}}</span>
+      <span class="muted text-sm">{{msg "templates.trash.purgedAt" "date" .Purged}}</span>
+    </div>
+    <div class="trash-actions">
+      <button class="btn btn-sec" type="button" data-trash-restore="{{.ID}}" data-title="{{.Title}}" aria-label="{{msg "templates.trash.restoreAria" "title" .Title}}"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{msg "templates.trash.restore"}}</button>
+      <button class="btn btn-sec" type="button" data-trash-delete="{{.ID}}" data-title="{{.Title}}" aria-label="{{msg "templates.trash.deleteAria" "title" .Title}}">{{msg "templates.trash.deletePermanently"}}</button>
+    </div>
+  </li>{{end}}
+</ul>
+{{else}}<p class="muted text-sm trash-empty">{{msg "templates.trash.empty"}}</p>{{end}}{{end}}

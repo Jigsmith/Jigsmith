@@ -58,6 +58,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"state-import.test.mjs",
 		"share.test.mjs",
 		"agent-grants.test.mjs",
+		"trash.test.mjs",
 		"tags.test.mjs",
 		"modal.test.mjs",
 		"help-tip.test.mjs",

@@ -96,14 +96,14 @@ func TestDuplicateArtifactCopiesContentAndRemapsIndependentAssets(t *testing.T) 
 			assert.Equal(t, wasm, content)
 		}
 	}
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, ro, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, ro, id).Code)
 	assert.Equal(t, copiedBody, getArtifactBody(t, ro, a.ID))
 	for _, asset := range copied {
 		_, err := ro.readBlobString(ctx, asset.BlobID)
 		require.NoError(t, err, "deleting original must keep all clone bytes")
 	}
 	patchArtifact(t, ro, a.ID, map[string]any{"body": "Changed copy"})
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, ro, a.ID).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, ro, a.ID).Code)
 }
 
 func TestDuplicateArtifactOptionsValidationAndOwnerBoundaries(t *testing.T) {
@@ -179,7 +179,7 @@ func TestDuplicateArtifactQuotaAndIdempotentRetries(t *testing.T) {
 	replay := duplicateResult(t, ro, id, req)
 	assert.Equal(t, a.ID, replay.ID)
 	assert.Equal(t, before, quotaBlobContents(t, dir))
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, ro, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, ro, id).Code)
 	replay = duplicateResult(t, ro, id, req)
 	assert.Equal(t, a.ID, replay.ID)
 }
@@ -280,7 +280,7 @@ func TestDuplicateArtifactReusesExistingAssetBlobsWithoutRewriting(t *testing.T)
 	assert.Equal(t, used+6, storageUsed(t, ro))
 	before := quotaBlobContents(t, dir)
 	assert.Equal(t, payload, before[blobID])
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, ro, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, ro, id).Code)
 	stored, err := ro.readBlobString(ctx, blobID)
 	require.NoError(t, err)
 	assert.Equal(t, payload, stored)

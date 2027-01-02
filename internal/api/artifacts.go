@@ -1294,38 +1294,6 @@ func sameAssetGeneration(ownerID int64, collected []snapshot.RuntimeAsset, curre
 	return true
 }
 
-func (ro *Router) deleteArtifact(w http.ResponseWriter, r *http.Request) {
-	id := urlParamID(r, "artifactID")
-	ownerID := ownerIDFromCtx(r.Context())
-
-	// No pre-read to establish that the artifact exists: the delete itself
-	// answers ErrNotFound (as 404) for an id this owner cannot see, and the
-	// blob ids the handler needs come back from the same call rather than from
-	// a row it looked up beforehand — which is also what keeps them consistent
-	// with what the transaction actually removed.
-	queued, err := ro.cfg.Store.DeleteArtifact(r.Context(), ownerID, id)
-	if err != nil {
-		writeArtifactError(w, r, "delete artifact", err)
-		return
-	}
-
-	slog.InfoContext(r.Context(), "artifact deleted", slog.String("id", id))
-
-	// The rows are gone and the bytes are condemned in writing; now remove
-	// them (av-8gyd). A 500 here reports a delete that only half happened —
-	// the artifact has left the library but its file is still on disk — and
-	// that is the honest status even though retrying the request now 404s.
-	// What it no longer reports is a *permanent* leak: the queue row survives
-	// the failure, so the next startup finishes the job whether or not anybody
-	// reads the log.
-	if err := ro.reclaimBlobs(r.Context(), queued); err != nil {
-		serverError(w, r, "delete artifact blobs", err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // reclaimBlobs removes the bytes of the ids a delete operation just queued,
 // and retires their queue rows. Call it *after* the transaction that condemned
 // them committed.
@@ -1345,8 +1313,8 @@ func (ro *Router) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 // not report success.
 //
 // Only this operation's own ids are passed, never the whole queue, so no
-// request ever walks a backlog; the backlog is the startup drain's job
-// (cmd/server/main.go).
+// request ever walks a backlog; the backlog is for the startup drain
+// (cmd/server/main.go) and the hourly trash purge (trash.go).
 func (ro *Router) reclaimBlobs(ctx context.Context, queued []string) error {
 	if len(queued) == 0 {
 		return nil

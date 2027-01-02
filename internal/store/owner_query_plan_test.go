@@ -71,8 +71,8 @@ func TestOwnerScopedQueryPlans(t *testing.T) {
 	t.Run("ListArtifacts", func(t *testing.T) {
 		query, args := listArtifactsQuery(ListOptions{OwnerID: alice, Limit: 24})
 		plan := explainQueryPlan(t, s, query, args...)
-		assert.Contains(t, plan, "SEARCH a USING INDEX artifacts_owner (owner_id=?)")
-		assert.NotContains(t, plan, "SCAN a ")
+		assert.Contains(t, plan, "SEARCH artifacts USING INDEX artifacts_owner (owner_id=?)")
+		assert.NotContains(t, plan, "SCAN artifacts ")
 		// created_at is ordered by julianday(), so sorting still needs a
 		// temporary B-tree; artifacts_owner only narrows the owner's rows.
 		assert.Contains(t, plan, "USE TEMP B-TREE FOR ORDER BY")
@@ -100,12 +100,12 @@ func TestOwnerScopedQueryPlans(t *testing.T) {
 	t.Run("SpaceCounts", func(t *testing.T) {
 		plan := explainQueryPlan(t, s, spaceCountsQuery(), bob, bob, bob)
 		assertRecipientQueryPlan(t, plan)
-		assert.Contains(t, plan, "SEARCH a USING INDEX artifacts_owner (owner_id=?)")
+		assert.Contains(t, plan, "SEARCH artifacts USING INDEX artifacts_owner (owner_id=?)")
 	})
 	t.Run("ListArtifacts/SharedOnly", func(t *testing.T) {
 		query, args := listArtifactsQuery(ListOptions{OwnerID: alice, SharedOnly: true})
 		plan := explainQueryPlan(t, s, query, args...)
-		assert.Contains(t, plan, "SEARCH a USING INDEX artifacts_owner (owner_id=?)")
+		assert.Contains(t, plan, "SEARCH artifacts USING INDEX artifacts_owner (owner_id=?)")
 		assertNoSharingTableScans(t, plan)
 	})
 }
@@ -113,7 +113,7 @@ func TestOwnerScopedQueryPlans(t *testing.T) {
 func assertRecipientQueryPlan(t *testing.T, plan string) {
 	t.Helper()
 	assert.Regexp(t, `SEARCH share_grants USING (?:COVERING )?INDEX share_grants_by_recipient \(recipient_id=\?\)`, plan)
-	assert.Contains(t, plan, "SEARCH a USING INDEX sqlite_autoindex_artifacts_1 (id=?)")
+	assert.Contains(t, plan, "SEARCH artifacts USING INDEX sqlite_autoindex_artifacts_1 (id=?)")
 	assertNoSharingTableScans(t, plan)
 }
 

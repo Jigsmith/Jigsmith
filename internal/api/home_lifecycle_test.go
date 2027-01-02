@@ -123,7 +123,7 @@ func TestHomeQuotaAndBlobLifecycle(t *testing.T) {
 	current = homeJSON[homeDocument](t, doJSON(t, r, "DELETE", api, draft), 200)
 	require.Empty(t, current.Body)
 	require.Equal(t, n+8, storageUsed(t, r))
-	require.Equal(t, 204, doJSON(t, r, "DELETE", "/api/artifacts/"+id, nil).Code)
+	require.Equal(t, 204, eraseArtifactReq(t, r, id).Code)
 	require.Empty(t, quotaBlobContents(t, dir))
 }
 

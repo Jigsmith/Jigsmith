@@ -82,7 +82,7 @@ func readActionPolicy(ctx context.Context, q actionReader, owner int64, id strin
 	var p ActionPolicy
 	var grants, blob string
 	err := q.QueryRowContext(ctx, `SELECT a.source_blob_id,COALESCE(p.approval,''),COALESCE(p.source_revision,''),COALESCE(p.modify,0),COALESCE(p.grants,'[]')
- FROM artifacts a LEFT JOIN artifact_action_policy p ON p.artifact_id=a.id WHERE a.id=? AND a.owner_id=?`, id, owner).Scan(&blob, &p.Approval, &p.SourceRevision, &p.Modify, &grants)
+ FROM live_artifacts a LEFT JOIN artifact_action_policy p ON p.artifact_id=a.id WHERE a.id=? AND a.owner_id=?`, id, owner).Scan(&blob, &p.Approval, &p.SourceRevision, &p.Modify, &grants)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, "", ErrNotFound
 	}
@@ -162,7 +162,7 @@ func actionSnapshot(ctx context.Context, tx *sql.Tx, t ActionTarget, operationID
 	err := tx.QueryRowContext(ctx, `SELECT owner_id,share_state_mode,source_blob_id,
  EXISTS (SELECT 1 FROM users WHERE id=? AND disabled_at IS NOT NULL),
  (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id=artifacts.id)
- FROM artifacts WHERE id=? AND `+readableByViewer, t.Viewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &disabled, &version)
+ FROM live_artifacts AS artifacts WHERE id=? AND `+readableByViewer, t.Viewer, t.ArtifactID, t.Viewer, t.Viewer).Scan(&a.OwnerID, &a.ShareStateMode, &blob, &disabled, &version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, 0, ErrNotFound
 	}

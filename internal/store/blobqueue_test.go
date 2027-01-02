@@ -79,7 +79,7 @@ func TestDeleteArtifactQueuesItsBlobsAndDrainRemovesThem(t *testing.T) {
 		ID: "a1", OwnerID: 1, Title: "Tracker", SourceBlobID: "body-1", WidgetBlobID: "widget-1", Tier: Tier1,
 	}))
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"body-1", "widget-1"}, queued,
 		"both of an artifact's blobs lose their last reference at once")
@@ -116,7 +116,7 @@ func TestCrashBetweenDeleteAndUnlinkIsFinishedByTheNextStartup(t *testing.T) {
 	}))
 
 	// The transaction commits…
-	_, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	_, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	// …and the process dies here, before anything is unlinked.
 	fx.restart(t)
@@ -149,7 +149,7 @@ func TestDrainingTwiceIsHarmless(t *testing.T) {
 	require.NoError(t, fx.store.PutArtifact(ctx, &Artifact{
 		ID: "a1", OwnerID: 1, Title: "Twice", SourceBlobID: "body-2", Tier: Tier1,
 	}))
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 
 	// A drain that unlinked the file and then died before deleting its queue
@@ -183,7 +183,7 @@ func TestSharedBlobIsQueuedOnlyWhenItsLastReferenceGoes(t *testing.T) {
 		}))
 	}
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.Empty(t, queued, "a2 still names those bytes")
 
@@ -202,7 +202,7 @@ func TestSharedBlobIsQueuedOnlyWhenItsLastReferenceGoes(t *testing.T) {
 	require.FileExists(t, fx.path("shared-body"))
 
 	// The second delete takes the last reference with it.
-	queued, err = fx.store.DeleteArtifact(ctx, 1, "a2")
+	queued, err = eraseArtifact(ctx, fx.store, 1, "a2")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"shared-body"}, queued)
 
@@ -227,13 +227,13 @@ func TestDeletingABodySharedWithAWidgetQueuesNothing(t *testing.T) {
 		ID: "a2", OwnerID: 1, Title: "tile", SourceBlobID: "own-body", WidgetBlobID: "dual-use", Tier: Tier1,
 	}))
 
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 	assert.Empty(t, queued, "a2's widget is still that blob")
 	require.FileExists(t, fx.path("dual-use"))
 
 	// Once the other reference goes, the id is condemned exactly once.
-	queued, err = fx.store.DeleteArtifact(ctx, 1, "a2")
+	queued, err = eraseArtifact(ctx, fx.store, 1, "a2")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"dual-use", "own-body"}, queued)
 }
@@ -349,7 +349,7 @@ func TestAFailedUnlinkKeepsItsQueueRow(t *testing.T) {
 	require.NoError(t, fx.store.PutArtifact(ctx, &Artifact{
 		ID: "a1", OwnerID: 1, Title: "Stubborn", SourceBlobID: "body-3", Tier: Tier1,
 	}))
-	queued, err := fx.store.DeleteArtifact(ctx, 1, "a1")
+	queued, err := eraseArtifact(ctx, fx.store, 1, "a1")
 	require.NoError(t, err)
 
 	n, err := fx.store.DrainBlobDeletions(ctx, refusingBlobs{}, queued)

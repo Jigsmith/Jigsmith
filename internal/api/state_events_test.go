@@ -209,7 +209,7 @@ func TestStateEventsSkipIdleLookupsOnlyForTheOwner(t *testing.T) {
 				req.AddCookie(in.cookieTwo)
 			}
 			w := &deleteOnReady{httptest.NewRecorder(), func() {
-				_, err := in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+				err := in.ro.cfg.Store.TrashArtifact(t.Context(), in.ownerOne, in.granted, time.Now().Add(time.Hour))
 				require.NoError(t, err)
 			}}
 			in.ro.ServeHTTP(w, req)

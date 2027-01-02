@@ -361,7 +361,7 @@ func TestDeletingTheArtifactTakesItsGrants(t *testing.T) {
 	require.NoError(t, createdGrantErr)
 	require.Equal(t, 1, countShareRowsFor(t, s, bob))
 
-	_, err := s.DeleteArtifact(ctx, alice, "alices")
+	_, err := eraseArtifact(ctx, s, alice, "alices")
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, countShareRowsFor(t, s, bob),

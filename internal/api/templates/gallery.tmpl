@@ -126,6 +126,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 {{/* Cards share their tile, title, status marks, and action menu with every
      gallery fragment. Card clicks open the viewer; menu actions have their
      own controls and are handled through delegation after htmx swaps. */}}
+<p class="gallery-notice" data-trash-notice role="status" hidden></p>
 <p class="gallery-error" data-gallery-action-error role="alert" hidden>{{msg "templates.gallery.actionError"}}</p>
 {{if .Grid.Activity}}{{template "activityOverview" .Grid}}{{end}}
 {{template "galleryResults" .Grid}}

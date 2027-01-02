@@ -75,7 +75,7 @@ func (s connectionRequests) reconcile(ctx context.Context, tx *sql.Tx, ownerID i
 	rows, err := tx.QueryContext(ctx, `SELECT `+columns+`
  FROM artifact_connection_grants g
  JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id
- JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+ JOIN live_artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
  WHERE g.artifact_id=? AND g.viewer_id=? AND c.status='active' AND c.kind!='native'
    AND (c.provider=? OR c.provider IN (
      SELECT provider FROM artifact_connection_requests WHERE artifact_id=g.artifact_id AND owner_id=g.viewer_id
@@ -135,7 +135,7 @@ func (s connectionRequests) RequestArtifactConnection(ctx context.Context, owner
 	}
 	defer func() { _ = tx.Rollback() }()
 	var owned bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, artifactID, ownerID).Scan(&owned); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)`, artifactID, ownerID).Scan(&owned); err != nil {
 		return nil, err
 	}
 	if !owned {
@@ -215,7 +215,7 @@ func (s connectionRequests) ListArtifactConnectionRequests(ctx context.Context, 
 // Retire unbound or reassigned requests before display, retry or quota checks.
 func (s connectionRequests) pending(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string) ([]ArtifactConnectionRequest, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.owner_id,r.artifact_id,r.provider,r.reason,r.created_at,r.seen
-		FROM artifact_connection_requests r JOIN artifacts a ON a.id=r.artifact_id AND a.owner_id=r.owner_id
+		FROM artifact_connection_requests r JOIN live_artifacts a ON a.id=r.artifact_id AND a.owner_id=r.owner_id
 		WHERE r.owner_id=? AND r.artifact_id=? ORDER BY r.created_at,r.id`, ownerID, artifactID)
 	if err != nil {
 		return nil, err
@@ -259,12 +259,12 @@ func (s *SQLiteStore) MarkConnectionRequestsSeen(ctx context.Context, ownerID in
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE artifact_connection_requests SET seen=1
 		WHERE owner_id=? AND artifact_id=? AND seen=0 AND id IN (SELECT value FROM json_each(?))
-		AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, ownerID, artifactID, string(data), artifactID, ownerID)
+		AND EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)`, ownerID, artifactID, string(data), artifactID, ownerID)
 	return err
 }
 
 func (s *SQLiteStore) DeleteArtifactConnectionRequest(ctx context.Context, ownerID int64, artifactID, requestID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM artifact_connection_requests WHERE id=? AND owner_id=? AND artifact_id=?
-		AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, requestID, ownerID, artifactID, artifactID, ownerID)
+		AND EXISTS(SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?)`, requestID, ownerID, artifactID, artifactID, ownerID)
 	return err
 }

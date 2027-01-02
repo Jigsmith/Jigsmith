@@ -158,7 +158,7 @@ func TestOAuthSetupRepairsExistingIdentityAndBindsToolContext(t *testing.T) {
 	require.Len(t, grants, 1)
 	// A tool removed after consent began cannot complete setup or return its context.
 	state := begin()
-	_, err = s.cfg.Store.DeleteArtifact(ctx, 1, "app")
+	err = s.cfg.Store.TrashArtifact(ctx, 1, "app", time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	_, bound, err = s.CompleteOAuthFor(ctx, 1, "browser", state, "code", UnlimitedLimits())
 	assert.ErrorIs(t, err, store.ErrNotFound)

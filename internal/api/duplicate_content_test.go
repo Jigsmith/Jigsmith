@@ -114,7 +114,7 @@ func TestDuplicateArtifactPreservesReferencedHistoricalAssetsAfterRefetch(t *tes
 	require.NoError(t, err)
 	assert.Len(t, versions, 1, "dependencies are copied without importing version history")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, ro, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, ro, id).Code)
 	for oldID, newID := range ids {
 		asset, err := ro.cfg.Store.GetArtifactAsset(ctx, 1, a.ID, newID)
 		require.NoError(t, err)

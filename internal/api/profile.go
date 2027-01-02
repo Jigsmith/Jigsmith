@@ -106,6 +106,7 @@ type profilePageData struct {
 	Favicon     template.URL
 	Account     profileAccount
 	AgentGrants *agentGrantsPanelView
+	Trash       *trashPanelView
 	Devices     []mobileDeviceView
 	AI          *aiSettingsView
 	// Agent is the BYOK agent setup section (Exh-mwgn), nil in platform mode
@@ -193,6 +194,12 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	trash, err := ro.trashPanel(r)
+	if err != nil {
+		serverError(w, r, "profile trash", err)
+		return
+	}
+
 	aiSettings, err := ro.aiSettings(r)
 	if err != nil {
 		serverError(w, r, "profile ai settings", err)
@@ -230,6 +237,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 		Favicon:         template.URL(faviconDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
+		Trash:           trash,
 		Devices:         newMobileDeviceViews(requestLocale(r), devices),
 		AI:              aiSettings,
 		Agent:           ro.agentSettings(),
@@ -259,8 +267,8 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 // typed, and the API requires to be sent.
 //
 // A typed phrase rather than a second button, because a click can be a
-// mis-tap and this operation has no undo anywhere near it (there is no soft
-// delete, no trash, and no snapshot — av-1rvm covers state durability
+// mis-tap and this operation has no undo: it erases the trash along with
+// everything else, and keeps no snapshot (av-1rvm covers state durability
 // separately). It is checked server-side as well as in the page for the usual
 // reason: the page is a client, and a client-side interlock is a courtesy to
 // whoever is clicking, never a control.

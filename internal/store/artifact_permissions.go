@@ -52,7 +52,7 @@ func readPermissions(ctx context.Context, q rowQueryer, ownerID int64, id, site,
 		COALESCE((SELECT decision FROM artifact_network_origins WHERE artifact_id=a.id AND origin=?3),''),
 		COALESCE((SELECT decision FROM artifact_setup_decisions WHERE artifact_id=a.id AND item='site:'||?3),''),
 		CASE WHEN ?4 THEN `+artifactAccessSQL+` ELSE '' END
-		FROM artifacts a
+		FROM live_artifacts a
 		LEFT JOIN artifact_setups s INDEXED BY artifact_setup_metadata
 			ON s.artifact_id=a.id AND s.source_blob_id=a.source_blob_id
 		LEFT JOIN artifact_action_policy p ON p.artifact_id=a.id
@@ -129,19 +129,19 @@ func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id str
 	// before looking up decisions, so overlapping sites count only once.
 	rows, err := s.db.QueryContext(ctx, `WITH page AS (
 			SELECT o.origin FROM artifact_network_origins o
-			JOIN artifacts a ON a.id=o.artifact_id
+			JOIN live_artifacts a ON a.id=o.artifact_id
 			WHERE a.id=?1 AND a.owner_id=?2 AND o.decision='allow' AND o.origin>?5
 				AND length(CAST(o.origin AS BLOB))<=?3
 			UNION
 			SELECT p.origin FROM artifact_setup_sites p
 			JOIN artifact_setups s ON s.artifact_id=p.artifact_id
-			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
+			JOIN live_artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 			WHERE a.id=?1 AND a.owner_id=?2 AND p.origin>?5
 				AND length(CAST(p.origin AS BLOB))<=?3
 			UNION
 			SELECT j.value FROM json_each(?6) j
 			JOIN artifact_setups s ON s.id=?7 AND s.artifact_id=?1
-			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
+			JOIN live_artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 			WHERE a.owner_id=?2 AND j.value>?5 AND length(CAST(j.value AS BLOB))<=?3
 			ORDER BY 1 LIMIT ?4
 		)

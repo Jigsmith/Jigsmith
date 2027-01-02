@@ -114,6 +114,10 @@ func main() {
 	if err != nil {
 		fatal("configure the request body limit", err)
 	}
+	trashRetentionDays, err := api.TrashRetentionDaysFromEnv()
+	if err != nil {
+		fatal("configure the trash", err)
+	}
 
 	slog.Info("jigsmith starting",
 		slog.String("app_origin", appOrigin),
@@ -349,6 +353,7 @@ func main() {
 		ShareAttributionEnabled: api.ShareAttributionFromEnv(),
 		Chromium:                browser,
 		MaxRequestBodyBytes:     maxBodyBytes,
+		TrashRetentionDays:      trashRetentionDays,
 	}
 	if hostedLogin != nil {
 		routerConfig.AuthToken = os.Getenv("AUTH_TOKEN")
@@ -373,6 +378,7 @@ func main() {
 	defer stopMaintenance()
 	router.StartRelaySchedules(maintenanceCtx)
 	router.StartConnectorMaintenance(maintenanceCtx)
+	router.StartTrashPurge(maintenanceCtx)
 
 	// One listener or two (av-xath). Two is the default and the shape an
 	// operator-supplied proxy expects: a hostname mapped to each port. A

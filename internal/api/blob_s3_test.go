@@ -78,7 +78,7 @@ func TestArtifactLifecycleAgainstABucket(t *testing.T) {
 	assert.Equal(t, widget, got.Body)
 
 	// Delete takes the row and both objects.
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 	req = httptest.NewRequest("GET", "/api/artifacts/"+id, nil)
 	req.Header.Set("Authorization", authHeader())
 	w = httptest.NewRecorder()
@@ -128,6 +128,6 @@ func TestDeleteArtifactWhoseObjectsAreAlreadyGone(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(artifactField(t, r, id, "source_blob_id")), &blobID))
 	require.NoError(t, r.cfg.Blob.Delete(context.Background(), blobID))
 
-	assert.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code,
+	assert.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code,
 		"a delete must not fail on bytes a previous attempt already removed")
 }

@@ -100,7 +100,7 @@ func TestDuplicateArtifactOptionsAndIndependentMetadata(t *testing.T) {
 				state, err = s.GetState(ctx, OwnerID(alice), "source", ViewerID(alice))
 				require.NoError(t, err)
 				assert.Equal(t, "owner data", state["mine"])
-				_, err = s.DeleteArtifact(ctx, alice, "source")
+				_, err = eraseArtifact(ctx, s, alice, "source")
 				require.NoError(t, err)
 				// Same identity is a receipt after deletion and never overwrites edits.
 				d.Title = "Overwritten"

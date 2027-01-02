@@ -103,6 +103,8 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/mobile/authorize", scopedByHandler: true, coveredBy: "mobile_test.go", why: "Requires a browser session and shows its account on the device consent page"},
 	{route: "/api/mobile/v1/capabilities", why: "Public protocol negotiation contains no account data"},
 	{route: "/api/mobile/v1/library", why: "Only the mobile foreground principal can list its accessible tools, tested in mobile_test.go"},
+	{route: "/api/trash", why: "API group, covered by trash_test.go"},
+	{route: "/partials/trash", scopedByHandler: true, coveredBy: "trash_test.go", why: "Lists only the caller’s deleted artifacts, with no owner id accepted"},
 	{route: "/api/devices", why: "Session-only device management, tested in mobile_test.go"},
 	{route: "/oauth/authorize", scopedByHandler: true, coveredBy: "oauth_test.go", why: "Consent reads no artifacts; approval binds the grant to the session owner, or the no-login operator"},
 	{route: "/api/library/look", scopedByHandler: true, coveredBy: "library_look_test.go", why: "Reads the authenticated owner’s library default without accepting an owner ID"},

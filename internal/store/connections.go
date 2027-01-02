@@ -87,7 +87,7 @@ type ConnectionDataPolicy struct {
 // need an owner's shared policy without an authenticated viewer account.
 func (s *SQLiteStore) ListConnectionDataPolicies(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionDataPolicy, error) {
 	rows, err := s.reads.QueryContext(ctx, `SELECT p.artifact_id,p.connection_id,p.viewer_id,p.origins_json,0
- FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ FROM artifact_connection_data_policies p JOIN live_artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND (p.viewer_id=? OR a.share_state_mode='shared')
  ORDER BY p.viewer_id,p.connection_id`, artifactID, viewerID)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *SQLiteStore) RetainSharedConnectionDataPolicies(ctx context.Context, vi
 func hasSharedConnectionDataPolicies(ctx context.Context, q rowQueryer, artifactID string) (bool, error) {
 	var found bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1
- FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ FROM artifact_connection_data_policies p JOIN live_artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND a.share_state_mode='shared')`, artifactID).Scan(&found)
 	return found, err
 }
@@ -145,7 +145,7 @@ func retainSharedConnectionDataPoliciesTx(ctx context.Context, tx *sql.Tx, viewe
 	// Preserve the owner's custody before account/grant removal or a mode change.
 	_, err := tx.ExecContext(ctx, `INSERT INTO artifact_connection_data_policies(artifact_id,viewer_id,connection_id,origins_json,share_with_recipients)
  SELECT p.artifact_id,a.owner_id,p.connection_id,p.origins_json,0
- FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ FROM artifact_connection_data_policies p JOIN live_artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND a.share_state_mode='shared' AND p.viewer_id!=a.owner_id
  AND (a.owner_id=? OR EXISTS(SELECT 1 FROM share_grants WHERE share_grants.artifact_id=a.id AND share_grants.recipient_id=?))
  ON CONFLICT(artifact_id,viewer_id,connection_id) DO UPDATE SET origins_json=(
@@ -157,7 +157,7 @@ func retainSharedConnectionDataPoliciesTx(ctx context.Context, tx *sql.Tx, viewe
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_connection_data_policies(artifact_id,viewer_id,connection_id,origins_json,share_with_recipients)
  SELECT p.artifact_id,?,p.connection_id,p.origins_json,0
- FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ FROM artifact_connection_data_policies p JOIN live_artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND a.share_state_mode='shared' AND p.viewer_id!=?
  AND EXISTS(SELECT 1 FROM share_grants WHERE share_grants.artifact_id=a.id AND share_grants.recipient_id=?)
  ON CONFLICT(artifact_id,viewer_id,connection_id) DO UPDATE SET origins_json=(
@@ -201,7 +201,7 @@ func (s *SQLiteStore) ClearConnectionData(ctx context.Context, viewerID int64, a
 	}
 	defer tx.Rollback()
 	var artifact Artifact
-	err = tx.QueryRowContext(ctx, `SELECT artifacts.owner_id,artifacts.share_state_mode FROM artifacts WHERE artifacts.id=? AND `+readableByViewer, artifactID, viewerID, viewerID).Scan(&artifact.OwnerID, &artifact.ShareStateMode)
+	err = tx.QueryRowContext(ctx, `SELECT artifacts.owner_id,artifacts.share_state_mode FROM live_artifacts AS artifacts WHERE artifacts.id=? AND `+readableByViewer, artifactID, viewerID, viewerID).Scan(&artifact.OwnerID, &artifact.ShareStateMode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -256,7 +256,7 @@ func (s *SQLiteStore) ConnectionArtifacts(ctx context.Context, ownerID int64, id
 	if _, err := s.GetConnection(ctx, ownerID, id); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT g.artifact_id,a.title,g.viewer_id,g.permitted_egress_json,g.share_with_recipients FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id JOIN connections c ON c.id=g.connection_id WHERE c.id=? AND c.owner_id=? ORDER BY a.title,g.viewer_id`, id, ownerID)
+	rows, err := s.db.QueryContext(ctx, `SELECT g.artifact_id,a.title,g.viewer_id,g.permitted_egress_json,g.share_with_recipients FROM artifact_connection_grants g JOIN live_artifacts a ON a.id=g.artifact_id JOIN connections c ON c.id=g.connection_id WHERE c.id=? AND c.owner_id=? ORDER BY a.title,g.viewer_id`, id, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +384,7 @@ func (s *SQLiteStore) GetConnection(ctx context.Context, ownerID int64, id strin
 // stay visible so an expired credential cannot become an unauthenticated relay.
 func (s *SQLiteStore) GetGrantedConnection(ctx context.Context, viewerID int64, artifactID, id string) (*ConnectionRecord, error) {
 	return scanConnection(s.reads.QueryRowContext(ctx, `SELECT `+prefixedConnectionColumns()+` FROM connections c WHERE c.id=? AND c.owner_id=? AND c.status IN ('active','reconnect') AND EXISTS (
- SELECT 1 FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id
+ SELECT 1 FROM artifact_connection_grants g JOIN live_artifacts a ON a.id=g.artifact_id
  WHERE g.connection_id=c.id AND g.artifact_id=? AND g.viewer_id=c.owner_id)`, id, viewerID, artifactID))
 }
 
@@ -501,7 +501,7 @@ func approveConnectionOriginsTx(ctx context.Context, tx *sql.Tx, g ConnectionGra
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT c.origins_json
  FROM artifact_connection_grants g
- JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+ JOIN live_artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
  JOIN `+connectionGrantAccounts+` c ON c.id=g.connection_id AND c.owner_id=g.viewer_id AND c.status='active'
  WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND c.origins_json IS NOT NULL`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -535,7 +535,7 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 	// Each viewer chooses their own account for an origin. A disconnected
 	// account keeps its binding reserved until repaired or explicitly removed.
 	var overlap bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifacts a
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM live_artifacts a
 	 JOIN `+connectionGrantAccounts+` nc ON nc.id=? AND nc.owner_id=?
 	 JOIN json_each(nc.origins_json) no
 	 JOIN artifact_connection_grants og ON og.artifact_id=a.id AND og.connection_id!=nc.id
@@ -550,7 +550,7 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 	}
 	// An account is usable only by its owner, including on shared tools.
 	err = execOwnedTx(ctx, tx, `INSERT INTO artifact_connection_grants(artifact_id,connection_id,viewer_id,permitted_egress_json,share_with_recipients)
- SELECT ?,c.id,?,?,0 FROM `+connectionGrantAccounts+` c JOIN artifacts a ON a.id=?
+ SELECT ?,c.id,?,?,0 FROM `+connectionGrantAccounts+` c JOIN live_artifacts a ON a.id=?
  WHERE c.id=? AND c.owner_id=? AND c.status='active' AND c.origins_json IS NOT NULL
  ON CONFLICT(artifact_id,connection_id,viewer_id) DO UPDATE SET permitted_egress_json=excluded.permitted_egress_json,share_with_recipients=0`, g.ArtifactID, g.ViewerID, raw, g.ArtifactID, g.ConnectionID, g.ViewerID)
 	if err != nil {
@@ -581,7 +581,7 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 
 func (s *SQLiteStore) ListConnectionGrants(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionGrantRecord, error) {
 	rows, err := s.reads.QueryContext(ctx, `SELECT g.artifact_id,g.connection_id,g.viewer_id,g.permitted_egress_json,0,g.created_at
- FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id JOIN connections c ON c.id=g.connection_id
+ FROM artifact_connection_grants g JOIN live_artifacts a ON a.id=g.artifact_id JOIN connections c ON c.id=g.connection_id
  WHERE g.artifact_id=? AND c.status IN ('active','reconnect') AND g.viewer_id=? AND c.owner_id=g.viewer_id ORDER BY g.connection_id`, artifactID, viewerID)
 	if err != nil {
 		return nil, err

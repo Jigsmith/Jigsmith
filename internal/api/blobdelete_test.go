@@ -44,7 +44,7 @@ func TestDeleteArtifactRemovesItsBodyFromDisk(t *testing.T) {
 	bodyPath := blobPath(t, r, blobDir, id, "source_blob_id")
 	require.FileExists(t, bodyPath, "the ingest should have written the body")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 
 	_, err := os.Stat(bodyPath)
 	assert.True(t, os.IsNotExist(err),
@@ -69,7 +69,7 @@ func TestDeleteArtifactRemovesItsWidgetFromDisk(t *testing.T) {
 	require.FileExists(t, bodyPath)
 	require.FileExists(t, widgetPath)
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 
 	for _, p := range []string{bodyPath, widgetPath} {
 		_, err := os.Stat(p)
@@ -97,7 +97,7 @@ func TestDeleteArtifactAfterEditLeavesNoBlobBehind(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 2, "the replaced body is kept")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 
 	entries, err = os.ReadDir(blobDir)
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestRemovingAWidgetKeepsItsBytesForTheVersionThatHadIt(t *testing.T) {
 	assert.Equal(t, `""`, artifactField(t, r, id, "widget_blob_id"), "the artifact has no widget now")
 	require.FileExists(t, widgetPath, "but the version that had it still does")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 	_, err := os.Stat(widgetPath)
 	assert.True(t, os.IsNotExist(err), "deleting the artifact takes the widget's bytes, got %v", err)
 }
@@ -144,7 +144,7 @@ func TestDeleteArtifactLeavesNothingQueued(t *testing.T) {
 		"body":              "<html><body>bytes</body></html>",
 		"network_allowlist": []string{},
 	})
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, id).Code)
 
 	pending, err := r.cfg.Store.PendingBlobDeletions(context.Background())
 	require.NoError(t, err)
@@ -172,7 +172,7 @@ func TestDeletingOneOfTwoArtifactsSharingABlobKeepsTheBytes(t *testing.T) {
 	}
 	sharedPath := filepath.Join(blobDir, "shared-blob")
 
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, "twin-a").Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, "twin-a").Code)
 
 	pending, err := r.cfg.Store.PendingBlobDeletions(ctx)
 	require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestDeletingOneOfTwoArtifactsSharingABlobKeepsTheBytes(t *testing.T) {
 		"the surviving artifact must still render its body")
 
 	// The second delete takes the last reference, so now the bytes go.
-	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, "twin-b").Code)
+	require.Equal(t, http.StatusNoContent, eraseArtifactReq(t, r, "twin-b").Code)
 	assert.NoFileExists(t, sharedPath)
 	pending, err = r.cfg.Store.PendingBlobDeletions(ctx)
 	require.NoError(t, err)
@@ -207,6 +207,14 @@ func deleteArtifactReq(t *testing.T, r *Router, id string) *httptest.ResponseRec
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
+}
+
+// eraseArtifactReq deletes an artifact and then deletes it from the trash,
+// which is when its bytes go.
+func eraseArtifactReq(t *testing.T, r *Router, id string) *httptest.ResponseRecorder {
+	t.Helper()
+	require.Equal(t, http.StatusNoContent, deleteArtifactReq(t, r, id).Code)
+	return doJSON(t, r, "DELETE", "/api/trash/"+id, nil)
 }
 
 func patchArtifact(t *testing.T, r *Router, id string, updates map[string]any) {

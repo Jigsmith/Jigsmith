@@ -55,7 +55,7 @@ func (s *SQLiteStore) ImportState(ctx context.Context, ownerID int64, artifactID
 
 func checkImport(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string, replace bool, countQuery string, args ...any) error {
 	var exists int
-	err := tx.QueryRowContext(ctx, "SELECT 1 FROM artifacts WHERE id=? AND owner_id=?", artifactID, ownerID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, "SELECT 1 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?", artifactID, ownerID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

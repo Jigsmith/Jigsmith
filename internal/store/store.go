@@ -511,6 +511,7 @@ type ArtifactSnapshot struct {
 // their doc comments.
 type Store interface {
 	ArtifactStore
+	TrashStore
 	MobileStore
 	VersionStore
 	AssetStore
@@ -662,13 +663,6 @@ type ArtifactStore interface {
 	// All new blobs must already be stored. An empty SourceBlobID keeps the
 	// body; nil Assets keeps the current generation.
 	ReplaceArtifactSnapshot(ctx context.Context, ownerID int64, id string, snapshot ArtifactSnapshot) ([]string, error)
-	// DeleteArtifact removes the artifact and returns the blob ids it queued
-	// for deletion. It enqueues inside the transaction that dropped the
-	// reference, and only for a blob no remaining row names (blobqueue.go) —
-	// every version of the artifact is among the rows dropped, so every blob
-	// only they named is queued. The caller hands what comes back to
-	// DrainBlobDeletions.
-	DeleteArtifact(ctx context.Context, ownerID int64, id string) ([]string, error)
 }
 
 // VersionStore manages artifact versions scoped to their owner.

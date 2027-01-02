@@ -287,12 +287,31 @@ POST   /api/artifacts/:id/refetch  Re-fetch body from source_url (URL-ingested a
                                    Never writes the allowlist; returns {artifact, updated,
                                    network_footprint, footprint_changed,
                                    undecided_origins, snapshot}
-DELETE /api/artifacts/:id          Delete artifact, its associated rows, and its blobs
-                                   (body + widget) — except a blob another artifact
-                                   still references. 500 if a blob could not be removed:
-                                   the row is already gone, but a delete that left bytes
-                                   on disk must not report success
+DELETE /api/artifacts/:id          Move the artifact to the trash (204; see below)
 ```
+
+### Trash
+
+```
+GET    /api/trash                  The owner's deleted artifacts, most recent first:
+                                   [{"id", "title", "trashed_at", "purge_at"}]
+POST   /api/trash/:id/restore      Return one to the gallery (204)
+DELETE /api/trash/:id              Erase one now: its rows and its blobs, except a blob
+                                   another artifact still references (204). 500 if a blob
+                                   could not be removed: the artifact is already gone, and
+                                   the server retries the blob, but a delete that left
+                                   bytes on disk must not report success
+```
+
+A trashed artifact keeps its versions, saved data, tags, assets and shares, and
+restoring it brings them all back. Until then every other route answers as if it
+did not exist, for its owner, recipients, agents and share links alike. The
+server erases it after `purge_at`, which is fixed when it is deleted
+([`TRASH_RETENTION_DAYS`](deployment.md#82-the-trash), 30 by default). It counts
+toward storage until it is erased. Both writes answer 404 for an artifact that is
+not in the caller's trash, so a stale page cannot erase a restored artifact.
+These routes have the same callers as deletion; agent credentials and public
+visitors are refused.
 
 **Reclaiming bytes is automatic and invisible.** Rows and files live in two
 stores that cannot commit together, so the transaction that removes the last
@@ -360,7 +379,8 @@ The check uses current usage plus additional bytes. Historical versions retain
 old bodies and widgets, so even a smaller rewrite adds its full byte length.
 Snapshots are checked after vendoring; their request size cannot predict their
 stored size. Saves that change no bytes and metadata-only edits need no space.
-Reads, rendering, export and deletion remain available when over quota, and
+Reads, rendering, export and deletion remain available when over quota. Deleting
+frees space only once the artifact leaves the [trash](#trash), and
 lowering an entitlement never deletes artifacts. An unresolved entitlement or
 unknown storage usage produces `500` and refuses the write. With enforcement
 off, quota checks are bypassed.
@@ -937,7 +957,7 @@ Without login the panel uses the render URL directly.
 DELETE /api/account                {"confirm":"delete my gallery"}   → 204
 ```
 
-Erases the caller's account and everything this instance holds for it: every artifact and its file (bytes, not only rows), all saved state, tags, collections, share links, the stored agent key and its transcripts, and the `users` row itself. It is permanent — there is no soft delete, no trash and no snapshot — and it revokes every share link over that library at once, for holders who have no account here and are not notified.
+Erases the caller's account and everything this instance holds for it: every artifact and its file (bytes, not only rows), all saved state, tags, collections, share links, the stored agent key and its transcripts, and the `users` row itself. It is permanent — it empties the trash too and keeps no snapshot — and it revokes every share link over that library at once, for holders who have no account here and are not notified.
 
 The route takes **no id**. It acts on the account the request's own session resolved to and cannot name another, which is why a session is the whole authorization for it; `/api/admin/*` is where acting on somebody else lives. A request carrying the service token instead of a session is answered `404`: that credential is not a person, and would otherwise resolve to the single-user default owner. The exact `confirm` phrase is required (`400` otherwise); the earlier phrase, `delete my library`, still works, and the instance's last enabled admin is refused (`409`) — promote somebody else first.
 

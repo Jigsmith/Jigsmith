@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/connectors"
 	"github.com/momja/Jigsmith/internal/mcpapi"
@@ -343,7 +344,7 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	// open a fresh page instead of mixing new code with these old prompts.
 	require.Equal(t, 200, doWithCookie(t, ro, "PATCH", "/api"+path, in.cookieOne, map[string]string{"body": "<p>Updated</p>"}).Code)
 	require.NotContains(t, preview(in.ownerOne, in.cookieOne).Body.String(), "setup_id")
-	_, err = ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, id)
+	err = ro.cfg.Store.TrashArtifact(t.Context(), in.ownerOne, id, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	checkMissing()
 }

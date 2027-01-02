@@ -1,18 +1,16 @@
 package api
 
 import (
-	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestDeleteArtifact verifies DELETE returns 204 and the artifact is gone afterwards.
+// TestDeleteArtifact verifies DELETE returns 204 and the artifact is gone
+// afterwards. What becomes of it is in trash_test.go.
 func TestDeleteArtifact(t *testing.T) {
 	r := newTestRouter(t)
 
@@ -35,49 +33,4 @@ func TestDeleteArtifact(t *testing.T) {
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-// TestDeleteArtifactCascadesState proves that deleting an artifact also removes its
-// associated shim state (via ON DELETE CASCADE in the schema).
-func TestDeleteArtifactCascadesState(t *testing.T) {
-	r := newTestRouter(t)
-
-	id := createArtifact(t, r, map[string]any{
-		"title":             "Stateful",
-		"body":              "<html></html>",
-		"network_allowlist": []string{},
-	})
-
-	// Write some shim state.
-	stateBody := map[string]any{"key": "counter", "value": "42"}
-	sb, _ := json.Marshal(stateBody)
-	req := httptest.NewRequest("PUT", "/api/artifacts/"+id+"/state", bytes.NewReader(sb))
-	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNoContent, w.Code)
-
-	// Confirm the state is readable.
-	req = httptest.NewRequest("GET", "/api/artifacts/"+id+"/state", nil)
-	req.Header.Set("Authorization", authHeader())
-	w = httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-	var state map[string]string
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&state))
-	require.Equal(t, "42", state["counter"])
-
-	// Delete the artifact.
-	req = httptest.NewRequest("DELETE", "/api/artifacts/"+id, nil)
-	req.Header.Set("Authorization", authHeader())
-	w = httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNoContent, w.Code)
-
-	// The cascade removed all rows referencing the artifact, including its state.
-	// Query the store directly — the artifact row is gone, so no state can remain.
-	got, err := r.cfg.Store.GetState(req.Context(), store.OwnerID(defaultOwnerID), id, store.ViewerID(defaultOwnerID))
-	require.NoError(t, err)
-	assert.Empty(t, got, "shim state should be removed by ON DELETE CASCADE")
 }

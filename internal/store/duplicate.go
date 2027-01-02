@@ -35,6 +35,7 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The copy may already be made and since trashed, so look at every row.
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, d.ID, ownerID).Scan(&exists); err != nil {
 		return false, err
@@ -42,7 +43,7 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 	if exists {
 		return false, nil
 	}
-	a, err := scanArtifact(tx.QueryRowContext(ctx, `SELECT `+artifactCols+` FROM artifacts WHERE id=? AND owner_id=?`, sourceID, ownerID))
+	a, err := scanArtifact(tx.QueryRowContext(ctx, `SELECT `+artifactCols+` FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?`, sourceID, ownerID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
@@ -70,7 +71,7 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 	 links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, agent_state_private, widget_blob_id, source_text, share_state_mode, share_attribution, look, created_at, updated_at)
 	 SELECT ?, owner_id, ?, ?, source_url, tier, downloads_approved, clipboard_approved,
 	 links_approved, camera_approved, microphone_approved, geolocation_approved, inference_approved, network_unrestricted, agent_state_private, ?, ?, CASE WHEN ? THEN share_state_mode ELSE 'own' END, CASE WHEN ? THEN share_attribution ELSE 'inherit' END, look, ?, ?
-	 FROM artifacts WHERE id=? AND owner_id=?`, d.ID, d.Title, d.BodyBlobID, d.WidgetBlobID, d.SourceText, d.CopyShareSettings, d.CopyShareSettings, now, now, sourceID, ownerID)
+	 FROM live_artifacts AS artifacts WHERE id=? AND owner_id=?`, d.ID, d.Title, d.BodyBlobID, d.WidgetBlobID, d.SourceText, d.CopyShareSettings, d.CopyShareSettings, now, now, sourceID, ownerID)
 	if err != nil {
 		return false, err
 	}

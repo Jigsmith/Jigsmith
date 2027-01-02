@@ -111,7 +111,7 @@ func TestSharedBlobIsChargedInFullToEachOwnerAndOnceWithinOne(t *testing.T) {
 
 	// And the stability half of the claim: owner 2 deleting their copy leaves
 	// owner 1's total exactly where it was.
-	_, err := s.DeleteArtifact(context.Background(), 2, "theirs")
+	_, err := eraseArtifact(context.Background(), s, 2, "theirs")
 	require.NoError(t, err)
 	assert.Equal(t, int64(5000), usage(t, s, 1))
 	assert.Zero(t, usage(t, s, 2))
@@ -125,7 +125,7 @@ func TestDeletingAnArtifactDropsItsBytes(t *testing.T) {
 	putSized(t, s, "a1", 1, "a1-body", 1000, "a1-widget", 200)
 	putSized(t, s, "a2", 1, "a2-body", 40, "", 0)
 
-	_, err := s.DeleteArtifact(ctx, 1, "a1")
+	_, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	assert.Equal(t, int64(40), usage(t, s, 1), "both of the artifact's blobs stop counting")
 }
@@ -145,7 +145,7 @@ func TestVersionsKeepReplacedBytesCharged(t *testing.T) {
 	require.NoError(t, s.RecordBlobSize(ctx, newBody, 50))
 	assert.Equal(t, int64(1250), usage(t, s, 1), "the old body and widget are held by version 1")
 
-	_, err = s.DeleteArtifact(ctx, 1, "a1")
+	_, err = eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), usage(t, s, 1), "every version's bytes stop being charged with the artifact")
 }
@@ -162,9 +162,9 @@ func TestForgetBlobSizesKeepsStillReferencedLengths(t *testing.T) {
 	putSized(t, s, "solo", 1, "solo-body", 70, "", 0)
 
 	// Owner 1 deletes both of theirs and asks for every id to be forgotten.
-	_, err := s.DeleteArtifact(ctx, 1, "mine")
+	_, err := eraseArtifact(ctx, s, 1, "mine")
 	require.NoError(t, err)
-	_, err = s.DeleteArtifact(ctx, 1, "solo")
+	_, err = eraseArtifact(ctx, s, 1, "solo")
 	require.NoError(t, err)
 	require.NoError(t, s.ForgetBlobSizes(ctx, []string{shared, "solo-body"}))
 
@@ -471,7 +471,7 @@ func TestForgettingOneArtifactsAssetKeepsALengthAnotherStillUses(t *testing.T) {
 	}
 
 	// a1 goes; a2 still loads the same payload.
-	_, err := s.DeleteArtifact(ctx, 1, "a1")
+	_, err := eraseArtifact(ctx, s, 1, "a1")
 	require.NoError(t, err)
 	require.NoError(t, s.ForgetBlobSizes(ctx, []string{"a1-body", shared}))
 

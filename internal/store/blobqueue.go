@@ -25,11 +25,10 @@
 //   - It costs nothing when idle, because it is normally empty. A scan's cost
 //     grows with the library.
 //
-// There is deliberately no ticker, no worker pool and no scheduler: the drain
-// runs synchronously after a delete (for that operation's own ids) and over
-// the whole queue at startup, which is where a crashed process's leftovers are
-// reclaimed. A crashed process gets restarted, so the restart is the natural
-// pairing.
+// There is deliberately no worker pool and no scheduler of its own: the drain
+// runs synchronously after a delete (for that operation's own ids), and over
+// the whole queue at startup, where a crashed process's leftovers are
+// reclaimed, and after each hourly purge of the trash.
 package store
 
 import (
@@ -252,8 +251,8 @@ func (s *SQLiteStore) DrainBlobDeletions(ctx context.Context, blobs BlobDeleter,
 	return drained, firstErr
 }
 
-// DrainAllBlobDeletions drains the entire queue. This is the startup pass, and
-// the point at which a crash's leftovers are reclaimed: whatever a dead
+// DrainAllBlobDeletions drains the entire queue, at startup and after each
+// trash purge. This is how a crash's leftovers are reclaimed: whatever a dead
 // process enqueued and did not finish is still here, and finishing it is the
 // same idempotent work the original request would have done.
 //

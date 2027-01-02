@@ -131,11 +131,11 @@ var accountTables = map[string]accountTable{
 	"artifact_version_assets": {reachCascade, "cascades from artifact_versions; retained payloads are included in blob_references",
 		"SELECT COUNT(*) FROM artifact_version_assets WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_versions": {reachCascade,
-		"cascades from artifacts(id) — and DeleteArtifact and DeleteAccount read every version's blob ids " +
+		"cascades from artifacts(id) — and DeleteTrashedArtifact and DeleteAccount read every version's blob ids " +
 			"out first, since an older version's body is named by no other row",
 		"SELECT COUNT(*) FROM artifact_versions WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_assets": {reachCascade,
-		"cascades from artifacts(id) — and DeleteArtifact reads the blob ids out first, " +
+		"cascades from artifacts(id) — and DeleteTrashedArtifact reads the blob ids out first, " +
 			"because once these rows are gone nothing names those bytes (av-20fk)",
 		"SELECT COUNT(*) FROM artifact_assets WHERE artifact_id = '" + deletedArtifact + "'"},
 	// Two cascades reach this table, and the second one is the reason a grant

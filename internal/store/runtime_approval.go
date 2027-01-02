@@ -26,7 +26,7 @@ func runtimePromptRevision(ctx context.Context, q rowQueryer, viewer int64, arti
 			FROM artifact_network_origins WHERE artifact_id=artifacts.id AND decision='allow') END,
 		CASE WHEN ?2='relay' THEN (SELECT json_group_array(connection_id ORDER BY connection_id)
 			FROM artifact_connection_grants WHERE artifact_id=artifacts.id AND viewer_id=?1) END)
-		FROM artifacts WHERE id=?3 AND `+readableByViewer, viewer, kind, artifactID, viewer, viewer).Scan(&snapshot)
+		FROM live_artifacts AS artifacts WHERE id=?3 AND `+readableByViewer, viewer, kind, artifactID, viewer, viewer).Scan(&snapshot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}

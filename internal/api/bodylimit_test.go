@@ -91,6 +91,8 @@ var writeRoutes = []struct {
 	{"POST", "/api/mobile/v1/token", false},
 	{"POST", "/api/mobile/v1/logout", false},
 	{"DELETE", "/api/devices/{deviceID}", false},
+	{"POST", "/api/trash/{artifactID}/restore", false},
+	{"DELETE", "/api/trash/{artifactID}", false},
 	{"POST", "/api/artifacts/", true},
 	{"PATCH", "/api/artifacts/{artifactID}/", true},
 	{"DELETE", "/api/artifacts/{artifactID}/", false},

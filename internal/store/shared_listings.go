@@ -16,7 +16,7 @@ const artifactHasShares = `(EXISTS (SELECT 1 FROM share_grants WHERE share_grant
 // An unbounded artifact query with a correlated grant EXISTS would instead
 // visit the whole library. The grant PK also makes each incoming artifact unique.
 const sharedWithFrom = ` FROM share_grants
-	CROSS JOIN artifacts a ON a.id = share_grants.artifact_id`
+	CROSS JOIN live_artifacts a ON a.id = share_grants.artifact_id`
 const sharedWithWhere = ` WHERE share_grants.recipient_id = ? AND a.owner_id != ?`
 
 func listArtifactsSharedWithQuery(viewer ViewerID, opts SharedListOptions) (string, []any) {
@@ -110,7 +110,7 @@ func (s *SQLiteStore) SharedWithOwners(ctx context.Context, viewer ViewerID) ([]
 
 func spaceCountsQuery() string {
 	return `SELECT (SELECT COUNT(*)` + sharedWithFrom + sharedWithWhere + `),
-		(SELECT COUNT(*) FROM artifacts a WHERE a.owner_id = ? AND ` + artifactHasShares + `)`
+		(SELECT COUNT(*) FROM live_artifacts a WHERE a.owner_id = ? AND ` + artifactHasShares + `)`
 }
 
 func (s *SQLiteStore) SpaceCounts(ctx context.Context, viewer ViewerID) (sharedWith, sharedBy int, err error) {

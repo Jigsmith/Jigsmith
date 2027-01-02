@@ -58,6 +58,7 @@ type Store interface {
 	store.VersionStore
 	store.AssetStore
 	store.BlobQueueStore
+	store.TrashStore
 	store.OriginStore
 	store.CollectionStore
 	store.TagStore
@@ -181,8 +182,12 @@ type Config struct {
 	// environment by MaxRequestBodyBytesFromEnv (bodylimit.go), which also
 	// carries the measurements behind the default.
 	MaxRequestBodyBytes int64
-	Relay               RelayConfig
-	Connections         *connectors.Service
+	// TrashRetentionDays is how long a deleted artifact can be restored. Zero
+	// means DefaultTrashRetentionDays. Read from the environment by
+	// TrashRetentionDaysFromEnv (trash.go).
+	TrashRetentionDays int
+	Relay              RelayConfig
+	Connections        *connectors.Service
 	// Saved connection provenance and sharing controls outlive acquisition.
 	// Network authority always comes from the artifact's origin approvals.
 	ConnectionPolicy *connectors.Service
@@ -615,6 +620,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/partials/share-panel", ro.sharePanelPartial)
 		r.Get("/partials/agent-grants", ro.agentGrantsPanelPartial)
 		r.Get("/partials/ai-permissions", ro.aiPermissionsPartial)
+		r.Get("/partials/trash", ro.trashPartial)
 		// The Settings library-look choices (mct-4egj, owner slice),
 		// re-rendered after a successful PUT so the radios always show the
 		// persisted default. Scoped to jigsmith:library-look-changed so
@@ -801,6 +807,11 @@ func (ro *Router) setupRoutes() {
 			})
 		})
 
+		// Deleted artifacts, until they are restored or erased (trash.go). Apart
+		// from /api/artifacts, so no agent or public rule for those covers it.
+		r.Get("/api/trash", ro.listTrash)
+		r.Post("/api/trash/{artifactID}/restore", ro.restoreTrashedArtifact)
+		r.Delete("/api/trash/{artifactID}", ro.deleteTrashedArtifact)
 		r.Get("/api/devices", ro.listDevices)
 		r.Delete("/api/devices/{deviceID}", ro.revokeDevice)
 		r.Get("/api/agent-grants", ro.listAgentGrants)

@@ -18,9 +18,8 @@ import (
 func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	registerOriginNormalizationMigration()
 	path := newMigratedTo(t, 69)
-	db, err := sql.Open("sqlite", path)
-	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db, reads: db}
+	legacy, finish := legacyStore(t, path)
+	db := legacy.db
 	ctx := context.Background()
 
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "a-folio", OwnerID: alice, Title: "Folio tool", SourceText: "visible dashboard", SourceBlobID: "b1", Tier: Tier1, Look: LookFolio}))
@@ -32,7 +31,7 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	require.NoError(t, legacy.SetState(ctx, OwnerID(alice), "a-folio", ViewerID(alice), "result", "owner data"))
 	require.NoError(t, legacy.CreateTag(ctx, &Tag{ID: "tag-look", OwnerID: alice, Name: "kept"}))
 	require.NoError(t, legacy.AddArtifactTag(ctx, alice, "a-folio", "tag-look"))
-	_, err = legacy.CreateAnonymousLink(ctx, alice, "a-folio")
+	_, err := legacy.CreateAnonymousLink(ctx, alice, "a-folio")
 	require.NoError(t, err)
 	versions, err := legacy.ListVersions(ctx, alice, "a-folio")
 	require.NoError(t, err)
@@ -43,7 +42,7 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	// The old CHECK is really the old CHECK: a new look cannot land yet.
 	_, err = db.ExecContext(ctx, `UPDATE artifacts SET look = 'grove' WHERE id = 'a-inherit'`)
 	require.Error(t, err, "069 rejects Grove")
-	require.NoError(t, db.Close())
+	finish()
 
 	s, err := OpenSQLite(path)
 	require.NoError(t, err, "a database at 069 must still open after widening the checks")
@@ -231,10 +230,7 @@ func TestNightshadeUpgradeAndRollback(t *testing.T) {
 func TestPortableLookUpgradeFromHostedActions(t *testing.T) {
 	registerOriginNormalizationMigration()
 	path := newMigratedTo(t, 62)
-	db, err := sql.Open("sqlite", path)
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1)
-	legacy := &SQLiteStore{db: db, reads: db}
+	legacy, finish := legacyStore(t, path)
 	require.Equal(t, int64(62), currentVersion(t, legacy))
 	ctx := t.Context()
 	putVersioned(t, legacy, "a")
@@ -247,7 +243,7 @@ func TestPortableLookUpgradeFromHostedActions(t *testing.T) {
 	change := ActionCommit{Version: before.Version, Revision: before.Revision, OperationID: "op", Fingerprint: "f1", RecordID: "record", Value: "saved"}
 	receipt, err := legacy.CommitAction(ctx, target, change)
 	require.NoError(t, err)
-	require.NoError(t, legacy.Close())
+	finish()
 
 	s, err := OpenSQLite(path)
 	require.NoError(t, err)
@@ -355,12 +351,13 @@ func TestPortableLookUpgradeFromPreviews(t *testing.T) {
 				_, err := db.Exec("INSERT INTO goose_db_version(version_id, is_applied) VALUES (59, 1), (60, 1), (61, 1)")
 				require.NoError(t, err)
 			}
-			legacy := &SQLiteStore{db: db, reads: db}
+			require.NoError(t, db.Close())
+			legacy, finish := legacyStore(t, path)
 			ctx := t.Context()
 			require.NoError(t, legacy.SetLibraryLook(ctx, 1, tc.look))
 			putVersioned(t, legacy, "a")
 			require.NoError(t, legacy.UpdateArtifact(ctx, 1, "a", map[string]any{"look": tc.look}))
-			require.NoError(t, legacy.Close())
+			finish()
 
 			// Check the original selections, then save Nightshade on both
 			// tables and verify that a second startup preserves the change.

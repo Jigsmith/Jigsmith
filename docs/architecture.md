@@ -54,6 +54,14 @@ policies is the one exception: `GetStateAsViewer` and
 `RetainSharedConnectionDataPolicies` ask `reads` whether there is anything to
 retain, then decide again inside a transaction on `db`.
 
+Read artifacts through the `live_artifacts` view, never the `artifacts` table.
+Deleting sets `trashed_at`, and the view leaves those rows out, so a trashed
+artifact is missing everywhere, even to its owner, while its versions, saved
+data and shares wait untouched. Start a query about an artifact's child rows
+from the view too. An `UPDATE` cannot go through a view, so it repeats
+`trashed_at IS NULL`. `internal/store/trash.go` alone lists, restores and erases
+the trash; `trash_guard_test.go` lists the other exceptions.
+
 Two separate reads can see different commits. When one read decides who may
 see another's rows, run both in one transaction on `reads`, as
 `GetRenderState` does.
@@ -83,8 +91,8 @@ owner's deletions cannot change storage usage. When enforcing
 storage lock from projection through commit.
 
 Take `LockBlobs` before writing bytes or opening a transaction. Release
-after commit, before draining, to avoid deadlock. In `DeleteArtifact`,
-collect IDs before cascades and queue unreferenced blobs in the same
+after commit, before draining, to avoid deadlock. When erasing an artifact
+(`internal/store/trash.go`), collect IDs before cascades and queue unreferenced blobs in the same
 transaction. The drain takes the same locks and rechecks references before
 deleting because a writer may have reused the bytes.
 

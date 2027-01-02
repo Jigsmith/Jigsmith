@@ -546,6 +546,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		StateKeys:        stateCount,
 		StateKnown:       stateKnown,
 		ThemeJob:         themeJob,
+		TrashDays:        ro.cfg.trashRetentionDays(),
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
@@ -1582,6 +1583,8 @@ type editPageData struct {
 	Versions []versionView
 	// SettingsNav is the grouped index linking to each section below.
 	SettingsNav settingsNavView
+	// TrashDays is how long the artifact can be restored once deleted.
+	TrashDays int
 }
 
 // versionView is one row of the Versions panel.
@@ -1649,6 +1652,8 @@ type editPageInstance struct {
 	StateKeys  int
 	StateKnown bool
 	ThemeJob   *themeUpdateJob
+	// TrashDays is how long the artifact can be restored once deleted.
+	TrashDays int
 }
 
 type themeControls struct {
@@ -1756,6 +1761,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
 		AgentStatePrivate:   a.AgentStatePrivate,
+		TrashDays:           inst.TrashDays,
 	})
 }
 

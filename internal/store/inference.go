@@ -76,7 +76,7 @@ func (s *SQLiteStore) OwnerInferenceSpend(ctx context.Context, ownerID int64, si
 // read the artifact.
 func (s *SQLiteStore) InferenceUsageByArtifact(ctx context.Context, payerID int64, since time.Time) ([]InferenceUsage, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT u.artifact_id, COALESCE((SELECT a.title FROM artifacts a WHERE a.id = u.artifact_id AND
+		SELECT u.artifact_id, COALESCE((SELECT a.title FROM live_artifacts a WHERE a.id = u.artifact_id AND
 		         (a.owner_id = ? OR EXISTS (SELECT 1 FROM share_grants g WHERE g.artifact_id = a.id AND g.recipient_id = ?))), ''),
 		       u.kind, u.paid_by, COUNT(*), `+usageSumColumns+`
 		  FROM agent_usage u
@@ -108,8 +108,9 @@ func (s *SQLiteStore) InferenceUsageByArtifact(ctx context.Context, payerID int6
 func (s *SQLiteStore) HasInferenceConsent(ctx context.Context, viewerID ViewerID, artifactID string) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM artifact_inference_consents WHERE artifact_id=? AND viewer_id=?`,
-		artifactID, int64(viewerID)).Scan(&n)
+		`SELECT COUNT(*) FROM artifact_inference_consents WHERE viewer_id=?
+			AND artifact_id IN (SELECT id FROM live_artifacts WHERE id=?)`,
+		int64(viewerID), artifactID).Scan(&n)
 	return n > 0, err
 }
 
@@ -125,7 +126,7 @@ func (s *SQLiteStore) SetInferenceConsent(ctx context.Context, viewerID ViewerID
 	}
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO artifact_inference_consents (artifact_id, viewer_id)
-		SELECT id, ? FROM artifacts WHERE id=? AND `+readableByViewer+`
+		SELECT id, ? FROM live_artifacts AS artifacts WHERE id=? AND `+readableByViewer+`
 		ON CONFLICT (artifact_id, viewer_id) DO NOTHING`,
 		int64(viewerID), artifactID, int64(viewerID), int64(viewerID))
 	if err != nil {
@@ -150,10 +151,10 @@ func (s *SQLiteStore) SetInferenceConsent(ctx context.Context, viewerID ViewerID
 // readability), and it is removed with the artifact.
 func (s *SQLiteStore) ListInferencePermissions(ctx context.Context, viewerID ViewerID) ([]InferencePermission, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, 1 FROM artifacts WHERE owner_id=? AND inference_approved=1
+		SELECT id, title, 1 FROM live_artifacts AS artifacts WHERE owner_id=? AND inference_approved=1
 		UNION ALL
 		SELECT a.id, a.title, 0 FROM artifact_inference_consents c
-		  JOIN artifacts a ON a.id = c.artifact_id
+		  JOIN live_artifacts a ON a.id = c.artifact_id
 		 WHERE c.viewer_id=? AND a.owner_id != ?
 		   AND EXISTS (SELECT 1 FROM share_grants g WHERE g.artifact_id = a.id AND g.recipient_id = ?)
 		ORDER BY 3 DESC, 2 COLLATE NOCASE, 1`,

@@ -128,7 +128,7 @@ func TestAccountDeletionErasesPersonalPreferencesOnReceivedArtifacts(t *testing.
 	retained, err := s.ArtifactPreferences(ctx, ViewerID(alice), []string{"shared-tool"})
 	require.NoError(t, err)
 	assert.True(t, retained["shared-tool"].Starred, "another viewer's preference survives")
-	_, err = s.DeleteArtifact(ctx, alice, "shared-tool")
+	_, err = eraseArtifact(ctx, s, alice, "shared-tool")
 	require.NoError(t, err)
 	retained, err = s.ArtifactPreferences(ctx, ViewerID(alice), []string{"shared-tool"})
 	require.NoError(t, err)
