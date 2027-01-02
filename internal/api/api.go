@@ -590,6 +590,7 @@ func (ro *Router) setupRoutes() {
 		// doesn't already have — so they sit with the pages, outside the
 		// API's auth group and under the same owner resolution.
 		r.Get("/partials/gallery-grid", ro.galleryGridPartial)
+		r.Get("/partials/storage-usage", ro.storageUsagePartial)
 		r.Get("/partials/network-warnings", ro.networkWarningsPartial)
 		r.Get("/partials/network-approval", ro.networkApprovalPartial)
 		r.Get("/partials/agent-connection-requests", ro.agentConnectionRequestsPartial)

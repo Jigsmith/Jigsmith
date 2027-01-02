@@ -1,14 +1,34 @@
 {{/* Spaces and filters share a desktop rail. Only spaces become phone tabs. */}}
 {{define "gallerySpaces"}}<aside class="gallery-rail"{{if .Spaces}} data-controller="space-tabs"{{end}}>
-  {{if .Spaces}}<nav class="gallery-spaces" aria-label="{{msg "templates.gallerySpaces.label"}}">
-    <ul>{{range .Spaces}}
-      <li><a href="{{.Path}}"{{if .Active}} aria-current="page"{{end}} data-gallery-space-link
-        hx-get="{{.Path}}" hx-target="#gallery-content" hx-swap="outerHTML" hx-push-url="true" hx-sync="#gallery-shell:replace">
-        <i class="ph {{.Icon}}" aria-hidden="true"></i>
-        <span class="space-label">{{.Label}}</span>
-        {{if .ShowCount}}<span class="space-count">{{number .Count}}</span>{{end}}
-      </a></li>{{end}}
-    </ul>
-  </nav>{{end}}
-  <div id="{{.Grid.ID}}-rail-filters" class="gallery-rail-filters" hx-target:inherited="#{{.Grid.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.Grid.ID}}:replace" hx-include:inherited="#{{.Grid.ID}}-search [name=q]">{{template "galleryFilterOptions" .Grid}}</div>
+  <div class="gallery-rail-scroll">
+    {{if .Spaces}}<nav class="gallery-spaces" aria-label="{{msg "templates.gallerySpaces.label"}}">
+      <ul>{{range .Spaces}}
+        <li><a href="{{.Path}}"{{if .Active}} aria-current="page"{{end}} data-gallery-space-link
+          hx-get="{{.Path}}" hx-target="#gallery-content" hx-swap="outerHTML" hx-push-url="true" hx-sync="#gallery-shell:replace">
+          <i class="ph {{.Icon}}" aria-hidden="true"></i>
+          <span class="space-label">{{.Label}}</span>
+          {{if .ShowCount}}<span class="space-count">{{number .Count}}</span>{{end}}
+        </a></li>{{end}}
+      </ul>
+    </nav>{{end}}
+    <div id="{{.Grid.ID}}-rail-filters" class="gallery-rail-filters" hx-target:inherited="#{{.Grid.ID}}-results" hx-swap:inherited="innerHTML" hx-sync:inherited="#{{.Grid.ID}}:replace" hx-include:inherited="#{{.Grid.ID}}-search [name=q]">{{template "galleryFilterOptions" .Grid}}</div>
+  </div>
+  {{/* The ring is desktop-only. CSS hides this slot on phones, so HTMX's
+       intersect trigger never observes it there and the ring fragment never
+       ships to the frontend. On desktop it loads on arrival, after a space
+       swap, and whenever a narrowed or widened viewport reveals it again. */}}
+  <div id="gallery-rail-usage" class="gallery-rail-usage" data-gallery-usage hx-get="/partials/storage-usage" hx-trigger="intersect, jigsmith:artifacts-changed[window.matchMedia('(min-width: 768px)').matches] from:body" hx-swap="innerHTML"></div>
 </aside>{{end}}
+
+{{/* Data: storageUsageView. The ring shows the owner's stored bytes against
+     their resolved storage ceiling. It is only rendered by the desktop partial;
+     an unlimited instance answers an empty 200 fragment and leaves the rail
+     empty. */}}
+{{define "storageUsage"}}{{if .}}{{$label := msg "templates.galleryUsage.label" "used" .Used "limit" .Limit "percent" (number .Percent)}}{{if .Href}}<a class="gallery-usage-ring" href="{{.Href}}" data-usage-level="{{.Level}}" aria-label="{{$label}}" title="{{$label}}">{{template "storageUsageRingBody" .}}</a>{{else}}<div class="gallery-usage-ring" role="img" data-usage-level="{{.Level}}" aria-label="{{$label}}" title="{{$label}}">{{template "storageUsageRingBody" .}}</div>{{end}}{{end}}{{end}}
+
+{{define "storageUsageRingBody"}}
+  <svg viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+    <circle class="gallery-usage-track" cx="22" cy="22" r="18"></circle>
+    {{if .Percent}}<circle class="gallery-usage-value" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="{{.Percent}} 100"></circle>{{end}}
+  </svg>
+  <span class="gallery-usage-percent">{{msg "templates.galleryUsage.percent" "percent" (number .Percent)}}</span>{{end}}

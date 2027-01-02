@@ -82,6 +82,13 @@ export function initializeGallery(root) {
       requests.set(ctx, revision);
       return;
     }
+    // The usage ring is independent of search revisions and carries no query.
+    // Recheck visibility when a queued request starts, not only when its event
+    // fired: narrowing to the phone layout must not start a request there.
+    if (ctx.sourceElement.closest('[data-gallery-usage]')) {
+      if (!window.matchMedia('(min-width: 768px)').matches || !ctx.sourceElement.getClientRects().length) event.preventDefault();
+      return;
+    }
     const requestQuery = (new URL(ctx.request.action, window.location.href).searchParams.get('q') || '').trim();
     if (requestQuery !== query) {
       event.preventDefault();
