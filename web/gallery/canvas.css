@@ -95,9 +95,9 @@ i.ph{pointer-events:none}
 .keep{flex:none;width:var(--hit);height:var(--hit);font-size:22px;border-radius:24px;color:var(--color-ink-mid)}
 .held .face,.held .window{box-shadow:0 2px 3px var(--shade),0 16px 38px var(--shade),0 0 0 2px var(--edge)}
 .held :is(.launch,.name,.handle){cursor:grabbing}
-.hand .piece *{pointer-events:none!important}
-.hand .piece{pointer-events:none}
 .window{
+  --full-bar:calc(48px + max(4px,env(safe-area-inset-top)));
+  --full-home:calc(44px + env(safe-area-inset-bottom));
   display:grid;grid-template-rows:auto minmax(0,1fr) auto;isolation:isolate;cursor:default;
   box-shadow:0 0 0 1px var(--edge),0 2px 4px var(--shade),0 16px 34px -10px var(--shade);
 }
@@ -111,12 +111,12 @@ i.ph{pointer-events:none}
 .window:not(.full) .bar :is(a,button){height:var(--hit)}
 .window:not(.full) .bar :is(a,button:not(.handle)){min-width:var(--hit)}
 .distant .window:not(.full) :is(.details,.resize){display:none}
-.full .bar{padding:max(4px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) 4px max(8px,env(safe-area-inset-left))}
+.full .bar{height:var(--full-bar);align-items:flex-end;padding:0 max(8px,env(safe-area-inset-right)) 4px max(8px,env(safe-area-inset-left))}
 .full .handle{cursor:ns-resize;font-size:16px;padding-left:4px}
 .full :is(.handle i,.resize,.expand,.minimize),.window:not(.full) :is(.back,.leave,.home){display:none}
 .full.pinned .leave{display:none}
 .full.pinned .minimize{display:flex;order:1}
-.window .home{height:calc(44px + env(safe-area-inset-bottom));background:var(--color-panel);cursor:ns-resize;touch-action:none;
+.window .home{height:var(--full-home);background:var(--color-panel);cursor:ns-resize;touch-action:none;
   padding-bottom:min(16px,env(safe-area-inset-bottom));width:100%}
 .home::before{content:"";width:clamp(90px,30%,138px);height:5px;background:currentColor;border-radius:8px}
 .home:focus-visible{outline-offset:-4px}
@@ -131,6 +131,10 @@ i.ph{pointer-events:none}
 .runner.travel iframe{position:absolute;top:0;left:50%;width:var(--travel-width);
   height:max(calc(100% + var(--travel-crop)),100% / var(--travel-scale));
   transform-origin:top center;transform:translateX(-50%) scale(var(--travel-scale))}
+/* Keep the entire line visible and its vertical position steady. The
+   enclosing window clips the bottom until the document can reflow once. */
+.runner.travel.column iframe{height:max(100%,var(--travel-height) - var(--full-bar) - var(--full-home));
+  left:0;transform-origin:top left;transform:scaleX(var(--travel-scale))}
 /* A child process can still be displaying its previous, smaller surface.
    Keep its leading edge aligned until the window starts opening out. */
 .runner.travel.lifting iframe{left:0;transform-origin:top left;transform:scale(max(1,var(--travel-scale)))}
@@ -145,7 +149,11 @@ i.ph{pointer-events:none}
   }
 }
 .failed .runner{visibility:hidden}
-.window.moving .runner,.window:not(.ready) .runner,.held .runner{pointer-events:none}
+/* WebKit can send touch events through pointer-events:none into a nested
+   document. Give the canvas the top hit surface while it owns the touch. */
+.hand #stage::after,.window.moving .runner::before,.window:not(.ready) .runner::before,.held .runner::before{
+  content:"";position:absolute;inset:0;z-index:1;touch-action:none
+}
 .window:not(.ready) .runner{background:color-mix(in srgb,var(--color-panel) 28%,transparent)}
 .window:not(.ready) .runner:has(iframe)::after{content:"";position:absolute;top:0;left:0;width:30%;height:3px;background:var(--brand-blue);animation:loading 1s ease-in-out infinite alternate}
 @keyframes loading{to{transform:translateX(235%)}}

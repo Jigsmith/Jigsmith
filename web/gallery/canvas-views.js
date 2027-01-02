@@ -145,17 +145,26 @@ function layoutWindow(view, size, full) {
 // Subtract the current chrome using the runner's own percentage height.
 const handoff = 0.18;
 function travel(view, world, full) {
-  const w = full ? world.width : view.item.w;
-  // A phone window is often almost as wide as the screen but much
-  // shorter. Include the strip still visible at the handoff to prevent a
-  // last-moment horizontal zoom or a resize event at every bottom edge.
-  const h = full ? world.height : view.item.h + Math.max(0, world.height - view.item.h) * handoff;
-  const scale = Math.max(view.w / w, view.h / h);
-  const style = view.host.style;
+  const { host, item } = view;
+  const style = host.style;
+  host.classList.add('travel');
+  // A single column on a phone can keep the same document viewport all
+  // the way home. Catching it then costs no guest resize or second lift.
+  const column = Math.abs(item.w - world.width) <= world.width * 0.2 && item.h <= world.available.h;
+  host.classList.toggle('column', column);
+  if (column) {
+    style.setProperty('--travel-width', world.width + 'px');
+    style.setProperty('--travel-height', world.height + 'px');
+    style.setProperty('--travel-scale', view.w / world.width);
+    return;
+  }
+  // A desktop document can change layout completely at window width.
+  // Switch while moving and include the strip still visible at handoff.
+  const w = full ? world.width : item.w;
+  const h = full ? world.height : item.h + Math.max(0, world.height - item.h) * handoff;
   style.setProperty('--travel-width', w + 'px');
   style.setProperty('--travel-crop', (h - view.h) + 'px');
-  style.setProperty('--travel-scale', scale);
-  view.host.classList.add('travel');
+  style.setProperty('--travel-scale', Math.max(view.w / w, view.h / h));
 }
 
 function paintFlight(view, world, flight) {
@@ -202,7 +211,7 @@ function paintFlight(view, world, flight) {
   shell.classList.toggle('pinned', item.live);
   shell.classList.toggle('moving', running);
   const traveling = full && item.live && running && flight.to !== 'glance';
-  if (!traveling) view.host.classList.remove('travel', 'lifting');
+  if (!traveling) view.host.classList.remove('travel', 'lifting', 'column');
   if (traveling) {
     const scale = Math.max(0.01, pose.scale);
     const expanded = flight.to === 'focus' || pose.cover >= handoff;
@@ -244,7 +253,7 @@ function paintRest(view) {
   face.style.width = face.style.height = '';
   if (shell) {
     unmask(shell);
-    view.host.classList.remove('travel', 'lifting');
+    view.host.classList.remove('travel', 'lifting', 'column');
     shell.classList.remove('moving');
     layoutWindow(view, item, false);
   }
@@ -274,7 +283,7 @@ export class Surface {
 
   lift(item, pose) {
     const view = this.views.get(item);
-    if (!item.live || !view?.viewer || view.shell.classList.contains('full')) return;
+    if (!item.live || !view?.viewer || view.shell.classList.contains('full') || view.host.classList.contains('column')) return;
     const k = 1.055;
     return { ...pose, w: pose.w * k, h: pose.h * k, scale: pose.scale * k, cover: 0.2 };
   }

@@ -221,6 +221,18 @@ test('a held swipe follows the finger, cancels or lands at the exact start witho
   expect(await face.boundingBox()).toEqual(initial);
 });
 
+// Count work inside the actual artifact. A chart in that document should
+// not have to reflow on every tick of the canvas spring.
+function watchGuestSize(input: Locator) {
+  return input.evaluate(element => {
+    element.dataset.resizes = '0';
+    window.addEventListener('resize', () => {
+      element.dataset.resizes = String(Number(element.dataset.resizes) + 1);
+    });
+    return [innerWidth, innerHeight];
+  });
+}
+
 test('Leave open, expand and return preserve running guests and their unsaved in-memory inputs', async ({ page, artifacts }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const title of ['Music', 'Paint', 'Time', 'Trails', 'Diary', 'Maps']) {
@@ -237,14 +249,7 @@ test('Leave open, expand and return preserve running guests and their unsaved in
   await expect(draft).toHaveValue('Today I saw a kingfisher');
   const position = await diary.locator('.window').boundingBox();
   expect(position!.width).toBeGreaterThan(265);
-  // Count work in the actual artifact, including its nested frame. An
-  // expensive chart must not reflow on every tick of the canvas spring.
-  await draft.evaluate(element => {
-    element.dataset.resizes = '0';
-    window.addEventListener('resize', () => {
-      element.dataset.resizes = String(Number(element.dataset.resizes) + 1);
-    });
-  });
+  await watchGuestSize(draft);
   await diary.locator('.expand').tap();
   await expect(diary.locator(full)).toBeVisible();
   await draft.fill('Two kingfishers');
@@ -407,6 +412,60 @@ test('a running window lifts over a full-size guest and can go home on the first
   await expect(notes.locator(open)).toBeVisible();
   expect(await notes.locator('.window').boundingBox()).toEqual(home);
   await expect(draft).toHaveValue('Stay here');
+});
+
+test('catching a phone window after its controls change avoids a guest resize', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await artifacts.create('<input aria-label="Draft">', 'Notes');
+  await installFlightControls(page);
+  await page.goto('/canvas');
+  const notes = piece(page, 'Notes');
+  const draft = tool(notes).getByLabel('Draft');
+  await notes.locator('.keep').tap();
+  await expect(notes.locator(open)).toBeVisible();
+  await notes.locator('.expand').tap();
+  await expect(notes.locator(full)).toBeVisible();
+  await draft.fill('Keep this line');
+  const initial = await watchGuestSize(draft);
+
+  await page.evaluate(() => (window as any).pauseFlight());
+  await notes.locator('.home').tap();
+  await page.evaluate(() => (window as any).advanceFlight(10));
+  // The document is still full size behind the smaller window. A second
+  // resize here could expose an unpainted edge when the user catches it.
+  const returning = notes.locator('.window.moving:not(.full)');
+  await expect(returning).toBeVisible();
+  expect((await returning.boundingBox())!.height).toBeLessThan(initial[1]);
+  expect(await draft.evaluate(() => [innerWidth, innerHeight])).toEqual(initial);
+  await returning.tap();
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(notes.locator(full)).toBeVisible();
+  await expect(draft).toHaveValue('Keep this line');
+  await expect(draft).toHaveAttribute('data-resizes', '0');
+  await notes.locator('.home').tap();
+  await expect(notes.locator(open)).toBeVisible();
+  await expect(draft).toHaveAttribute('data-resizes', '1');
+});
+
+test('the hand tool takes the next touch over a live document and gives it back', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await artifacts.create('<button style="position:fixed;inset:0" onpointerdown="this.textContent=\'Touched\'">Untouched</button>', 'Pad');
+  await page.goto('/canvas');
+  const pad = piece(page, 'Pad');
+  await pad.locator('.keep').tap();
+  await expect(pad.locator(open)).toBeVisible();
+  const button = tool(pad).getByRole('button');
+  await expect(button).toHaveText('Untouched');
+  const { x, y } = await center(button);
+  const hand = page.locator('#pan');
+  await hand.tap();
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await page.touchscreen.tap(x, y);
+  await hand.tap();
+  await expect(hand).toHaveAttribute('aria-pressed', 'false');
+  await expect(button).toHaveText('Untouched');
+  await page.touchscreen.tap(x, y);
+  await expect(button).toHaveText('Touched');
 });
 
 test('a quick reversal starts moving before creating a viewer and can cancel the whole launch', async ({ page, artifacts }) => {
