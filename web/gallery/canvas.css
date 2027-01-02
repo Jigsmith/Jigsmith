@@ -132,6 +132,15 @@ i.ph{pointer-events:none}
   height:max(calc(100% + var(--travel-crop)),100% / var(--travel-scale));
   transform-origin:top center;transform:translateX(-50%) scale(var(--travel-scale))}
 .ready .runner iframe{opacity:1}
+/* A new guest can arrive after its spring has settled. Keep the last
+   glance underneath until the first live paint fades in. This handoff
+   needs no additional simulation ticks or delay before interaction. */
+@supports (transition-behavior:allow-discrete) {
+  @media (prefers-reduced-motion:no-preference) {
+    .face.travel[hidden]{transition:display 82ms allow-discrete}
+    .window.full:not(.pinned).ready .runner iframe{transition:opacity 82ms ease-out}
+  }
+}
 .failed .runner{visibility:hidden}
 .window.moving .runner,.window:not(.ready) .runner,.held .runner{pointer-events:none}
 .window:not(.ready) .runner{background:color-mix(in srgb,var(--color-panel) 28%,transparent)}

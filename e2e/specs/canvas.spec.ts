@@ -543,7 +543,7 @@ test('a missing focus acknowledgement leaves the draft available for a second di
   const { id } = await artifacts.create(notebook, 'Notebook');
   await page.addInitScript(() => {
     function holdFirstRequest(event: MessageEvent) {
-      if (!event.data?.__avStateDocumentCheck || !event.data.blur) return;
+      if (!event.data?.__avCanvasRelease) return;
       event.stopImmediatePropagation();
       window.removeEventListener('message', holdFirstRequest, true);
     }

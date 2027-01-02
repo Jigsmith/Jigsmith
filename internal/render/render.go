@@ -1569,17 +1569,8 @@ const shimTemplate = `<script>
       // The host asks each document its name as it starts and once it has
       // loaded, to know which one is on screen (Exh-3qkq).
       if (d.__avStateDocumentCheck === true) {
-        var answer = function() {
-          window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
-            check: d.check, document: DOCUMENT }, API_ORIGIN);
-        };
-        if (d.blur === true) {
-          // A swipe can dismiss a focused field without moving focus.
-          // Let change/blur handlers post their saves before this reply.
-          var field = document.activeElement;
-          if (field && typeof field.blur === 'function') field.blur();
-          setTimeout(answer, 0);
-        } else answer();
+        window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
+          check: d.check, document: DOCUMENT }, API_ORIGIN);
         return;
       }
       if (d.__avStateSyncRequest !== true || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
@@ -1636,13 +1627,26 @@ const shimTemplate = `<script>
 var localizedFrameLocalScript = messages.ExpandScript(messages.EnglishUS, frameLocalScript)
 var bridgeScript = localizedFrameLocalScript + messages.ExpandScript(messages.EnglishUS, capabilityBridgeScript)
 
-// A frame fires load even for a refused render. Only live viewer documents
-// confirm their version to the app before it dismisses an update offer.
+// Only live viewer documents confirm their version to the app before it
+// dismisses an update offer, or commit a field before returning to Canvas.
 const previewReadyScript = `
   if (window.parent !== window && ARTIFACT_CHANNEL) {
     window.addEventListener('message', function(e) {
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
-      if (!e.data || e.data.__avPreviewCheck !== true || e.data.artifactId !== ARTIFACT_ID) return;
+      var d = e.data;
+      if (!d || d.artifactId !== ARTIFACT_ID) return;
+      if (d.__avCanvasRelease === true) {
+        // A swipe can dismiss a focused field without moving focus.
+        // Let change/blur handlers post their saves before this reply.
+        var field = document.activeElement;
+        if (field && typeof field.blur === 'function') field.blur();
+        setTimeout(function() {
+          window.parent.postMessage({ __avCanvasReleased: true, artifactId: ARTIFACT_ID,
+            channel: ARTIFACT_CHANNEL, check: d.check }, API_ORIGIN);
+        }, 0);
+        return;
+      }
+      if (d.__avPreviewCheck !== true) return;
       window.parent.postMessage({ __avPreviewReady: true, artifactId: ARTIFACT_ID,
         channel: ARTIFACT_CHANNEL, version: VERSION_SEQ }, API_ORIGIN);
     });

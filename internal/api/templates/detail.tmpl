@@ -8,8 +8,10 @@
 <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
 {{template "pwaHead" .Theme}}
 {{template "fontsHead"}}
-{{template "clerkScripts" .Clerk}}
 {{if .CanvasWindow}}
+{{/* Keep the page's own session identity. clerk.js would start another
+     Stimulus application and mount the relay before the save bridge. */}}
+{{template "clerkSession" .Clerk}}
 {{/* Settings and account links, including rows swapped into a running
      review, must never navigate the enclosing canvas window away. */}}
 <base target="_blank">
@@ -20,6 +22,8 @@
 <link rel="modulepreload" href="{{asset "gallery/complete-payload.js"}}">
 <link rel="modulepreload" href="{{asset "gallery/image-metadata.js"}}">
 <link rel="modulepreload" href="{{asset "gallery/access-review-controller.js"}}">
+{{else}}
+{{template "clerkScripts" .Clerk}}
 {{end}}
 <link rel="stylesheet" href="{{asset "phosphor/regular.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/tokens.css"}}">

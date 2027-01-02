@@ -285,8 +285,10 @@ function checkStateDocument() {
 // resulting writes on the same message queue. A slow save still belongs to
 // this viewer, so let the normal release guard keep it open after 400 ms.
 document.addEventListener('jigsmith:canvas-flush', event => {
-  const guest = liveArtifactFrame()?.contentWindow;
+  const frame = liveArtifactFrame();
+  const guest = frame?.contentWindow;
   if (!guest || !liveStateDocument) return;
+  const channel = frame.dataset.artifactChannel;
   const check = ++nextStateDocumentCheck;
   event.detail.pending = new Promise(resolve => {
     let answered = false;
@@ -300,14 +302,15 @@ document.addEventListener('jigsmith:canvas-flush', event => {
     }
     function confirm(e) {
       const d = e.data;
-      if (e.source !== guest || d?.__avStateDocument !== true || d.artifactId !== ID || d.check !== check) return;
+      if (e.source !== guest || d?.__avCanvasReleased !== true || d.artifactId !== ID ||
+          d.channel !== channel || d.check !== check) return;
       answered = true;
       window.removeEventListener('message', confirm);
       if (stateWriteTail) stateWriteTail.then(finish);
       else finish();
     }
     window.addEventListener('message', confirm);
-    guest.postMessage({ __avStateDocumentCheck: true, artifactId: ID, check, blur: true }, '*');
+    guest.postMessage({ __avCanvasRelease: true, artifactId: ID, check }, '*');
   });
 });
 

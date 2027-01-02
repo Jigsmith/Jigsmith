@@ -36,7 +36,7 @@ const API_ORIGIN = "https://app.test";
 // the surrounding <script> tags. Go raw strings carry no escapes, so the first
 // backtick after the opener closes the literal; the format verbs are then
 // filled in the order render.go's Sprintf fills them.
-function shimSource({ cache = {}, anonymous = false, widget = false, versionView = false } = {}) {
+function shimSource({ cache = {}, anonymous = false, widget = false, versionView = false, live = false } = {}) {
   const go = readFileSync(RENDER_GO, "utf8");
   const opener = "const shimTemplate = `";
   const start = go.indexOf(opener);
@@ -55,9 +55,8 @@ function shimSource({ cache = {}, anonymous = false, widget = false, versionView
     "[]",                          // %s ALLOWED_ORIGINS
     "[]",                          // %s BLOCKED_ORIGINS
     JSON.stringify(cache),         // %s the inlined state
-    ""                             // %s the capability bridges — the widget
-                                   //    narrowing, which keeps this harness to
-                                   //    the storage half it is about
+    "",                           // %s the AI stand-in
+    live ? go.split("const previewReadyScript = `")[1].split("`")[0] : "" // %s live viewer handshake only
   ];
   let i = 0;
   return go.slice(from, end)
@@ -462,9 +461,9 @@ test("a document says it has started before the artifact's own code runs", () =>
 
 test("only a host dismissal commits the focused field, and its reply follows the write", async () => {
   const activeElement = { blur() { queueMicrotask(() => storage.setItem("draft", "edited")); } };
-  const { storage, posted, fromHost } = loadShim({ activeElement });
-  const ask = { __avStateDocumentCheck: true, artifactId: ARTIFACT_ID, check: 1 };
-  const leave = { ...ask, check: 2, blur: true };
+  const { storage, posted, fromHost } = loadShim({ activeElement, live: true });
+  const ask = { __avPreviewCheck: true, artifactId: ARTIFACT_ID };
+  const leave = { __avCanvasRelease: true, artifactId: ARTIFACT_ID, check: 2 };
   await fromHost(ask);
   await fromHost(leave, { source: {} });
   await fromHost(leave, { origin: "https://elsewhere.test" });
@@ -472,7 +471,12 @@ test("only a host dismissal commits the focused field, and its reply follows the
   assert.equal(storage.getItem("draft"), null);
   await fromHost(leave);
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(posted.map(message => message.check ?? message.value ?? "start"), ["start", 1, "edited", 2]);
+  assert.equal(posted.length, 4);
+  assert.equal(posted[1].__avPreviewReady, true);
+  assert.equal(posted[2].value, "edited");
+  assert.deepEqual({ ...posted[3] }, {
+    __avCanvasReleased: true, artifactId: ARTIFACT_ID, channel: "authorized", check: 2
+  });
 });
 
 // The notice is the version view's alone. A widget and an anonymous render also

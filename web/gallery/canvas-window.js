@@ -5,6 +5,21 @@ import ModalController from './modal-controller.js';
 import AccessReviewController from './access-review-controller.js';
 import './detail.js';
 
+// Share the enclosing canvas's session renewal, without starting a second
+// SDK or a second set of controllers in each window. The API client still
+// checks this viewer's own server-rendered user before and after renewal.
+async function connectSession() {
+  if (!document.querySelector('meta[name="clerk-publishable-key"]')) return;
+  const board = window.frameElement?.ownerDocument;
+  if (board?.documentElement.hasAttribute('data-canvas') && board.defaultView.JigsmithClerk) {
+    window.JigsmithClerk = board.defaultView.JigsmithClerk;
+    return;
+  }
+  // An embedded-view URL may also be opened in a tab of its own.
+  const { clerkClientAfterLoad } = await import('./clerk-client.js');
+  clerkClientAfterLoad().catch(() => {});
+}
+
 // A guest can save from its very first script. Start it only after the
 // host module and its classic credential and state clients have loaded.
 // The review and relay controllers own their own deferred frame URLs.
@@ -15,6 +30,7 @@ async function start() {
   const [connections, relay] = await Promise.all([
     document.querySelector('#access-review') && import('./connections-controller.js'),
     body.matches('[data-controller~="relay-host"]') && import('./relay-host-controller.js'),
+    connectSession(),
   ]);
   const app = Application.start();
   app.register('modal', ModalController);
