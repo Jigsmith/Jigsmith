@@ -27,3 +27,7 @@ Implemented /partials/storage-usage plus desktop-only HTMX trigger gated by matc
 **2027-01-02T07:22:13Z**
 
 Round 2 updates: HTMX trigger is revealed (IntersectionObserver), so phones never observe or request the hidden slot, desktop space swaps reload the ring, and widening a phone to desktop reveals it. The desktop rail is viewport-height with independently scrolling filters and a separate ring footer row, preventing overlap on crowded filter lists. Settings link renders only for signed-in accounts; public visitors receive 204; percentages use exact integer arithmetic. Tests cover navigation, resize, crowded-filter hit-testing, owner scope, public denial, and exact percentages.
+
+**2027-01-02T07:30:32Z**
+
+Round 3 updates: exempted the storage usage request from gallery search revision guards so populated searches still load the ring; wrapped rail navigation and filters in one scroll region above a reserved ring footer so short desktop windows keep filters reachable and the ring unclipped; added #storage scroll-margin so Settings navigation does not hide the heading. Browser tests cover populated search queries, mobile-to-desktop widening with a query, desktop space switch, crowded filters, and 1024x300 viewports.

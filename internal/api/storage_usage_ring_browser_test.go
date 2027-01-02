@@ -62,6 +62,10 @@ func TestStorageUsageRingBrowser(t *testing.T) {
 	setViewport(390, 844, true)
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/"), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`))))
 	require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-spaces a[href="/search"]`)), chromedp.Poll[chromedp.Void](`location.pathname === "/search" && document.querySelector('.gallery-spaces [aria-current="page"]').getAttribute('href') === "/search"`)))
+	require.NoError(t, chromedp.Do(ctx,
+		chromedp.Focus(chromedp.CSS(`[data-gallery-query]`)),
+		chromedp.SendKeys(chromedp.CSS(`[data-gallery-query]`), "Ring"),
+		chromedp.Poll[chromedp.Void](`new URLSearchParams(location.search).get('q') === 'Ring'`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.NoError(t, chromedp.Do(ctx, chromedp.Sleep(250*time.Millisecond)))
 	check(`document.querySelector('#gallery-rail-usage') !== null && getComputedStyle(document.querySelector('#gallery-rail-usage')).display === 'none' && document.querySelector('.gallery-usage-ring') === null`, "the phone carries no ring and hides the empty desktop slot")
 	require.Zero(t, ringRequests.Load(), "a phone must never request the ring fragment")
@@ -127,19 +131,44 @@ func TestStorageUsageRingDoesNotCoverCrowdedFiltersBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search"), chromedp.WaitVisible(chromedp.CSS(`.gallery-usage-ring`))))
 	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
-  const filters = document.querySelector('.gallery-rail-filters');
-  const options = filters.querySelectorAll('.gallery-filter-section a');
+  const scroll = document.querySelector('.gallery-rail-scroll');
+  const options = scroll.querySelectorAll('.gallery-filter-section a');
   const last = options[options.length - 1];
-  filters.scrollTop = filters.scrollHeight;
-  const filterRect = filters.getBoundingClientRect();
+  scroll.scrollTop = scroll.scrollHeight;
+  const scrollRect = scroll.getBoundingClientRect();
   const ringRect = document.querySelector('.gallery-rail-usage').getBoundingClientRect();
   const optionRect = last.getBoundingClientRect();
   const hit = document.elementFromPoint(optionRect.left + optionRect.width / 2, optionRect.top + optionRect.height / 2);
-  return filters.scrollHeight > filters.clientHeight &&
-    ringRect.top >= filterRect.bottom - 1 &&
-    optionRect.bottom <= filterRect.bottom + 1 &&
+  return scroll.scrollHeight > scroll.clientHeight &&
+    ringRect.top >= scrollRect.bottom - 1 &&
+    optionRect.bottom <= scrollRect.bottom + 1 &&
     hit?.closest('.gallery-filter-section a') === last;
 })()`))
 	require.NoError(t, err)
 	require.True(t, ok, "a crowded filter list scrolls above the ring, leaving its last control clickable and uncovered")
+
+	// A short desktop window gives the scroll region real height instead of
+	// collapsing it to zero, and keeps the ring inside the rail.
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1024, Height: 300, DeviceScaleFactor: 1})
+	require.NoError(t, err)
+	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+  const scroll = document.querySelector('.gallery-rail-scroll');
+  const rail = document.querySelector('.gallery-rail').getBoundingClientRect();
+  const options = scroll.querySelectorAll('.gallery-filter-section a');
+  const last = options[options.length - 1];
+  scroll.scrollTop = scroll.scrollHeight;
+  const scrollRect = scroll.getBoundingClientRect();
+  const ringRect = document.querySelector('.gallery-rail-usage').getBoundingClientRect();
+  const optionRect = last.getBoundingClientRect();
+  const hit = document.elementFromPoint(optionRect.left + optionRect.width / 2, optionRect.top + optionRect.height / 2);
+  return scroll.clientHeight >= 44 &&
+    scroll.scrollHeight > scroll.clientHeight &&
+    ringRect.top >= scrollRect.bottom - 1 &&
+    ringRect.bottom <= rail.bottom &&
+    ringRect.top >= 0 &&
+    optionRect.bottom <= scrollRect.bottom + 1 &&
+    hit?.closest('.gallery-filter-section a') === last;
+})()`))
+	require.NoError(t, err)
+	require.True(t, ok, "a short desktop viewport scrolls navigation and filters together above a fully visible ring footer")
 }

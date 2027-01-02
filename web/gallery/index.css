@@ -186,11 +186,11 @@ main{padding:var(--page-top) var(--page-gutter)}
  * only on desktop and hidden on phones, where the same aside is the tab bar. */
 .gallery-rail-usage{display:none}
 @media(min-width:768px){
-  /* The rail holds the viewport height. Filters scroll in their own region so
-   * the ring keeps a separate footer row and can never cover a filter control. */
+  /* The rail holds the viewport height. Navigation and filters share the
+   * scroll region above the footer, so short windows can scroll to every
+   * filter while the ring keeps its own row and can never cover one. */
   .gallery-rail{display:flex;flex-direction:column;position:sticky;top:var(--header-height);height:calc(100vh - var(--header-height));box-sizing:border-box;overflow:hidden}
-  .gallery-spaces{flex:0 0 auto}
-  .gallery-rail-filters{flex:1 1 auto;min-height:0;overflow-y:auto}
+  .gallery-rail-scroll{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto}
   .gallery-rail-usage{display:block;flex:0 0 auto;align-self:flex-end;min-width:44px;min-height:44px;padding:16px 0 0 12px}
 }
 .gallery-usage-ring{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--color-panel);color:var(--color-accent);text-decoration:none}

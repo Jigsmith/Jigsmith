@@ -82,6 +82,8 @@ export function initializeGallery(root) {
       requests.set(ctx, revision);
       return;
     }
+    // The usage ring is independent of search revisions and carries no query.
+    if (ctx.sourceElement.closest('[data-gallery-usage]')) return;
     const requestQuery = (new URL(ctx.request.action, window.location.href).searchParams.get('q') || '').trim();
     if (requestQuery !== query) {
       event.preventDefault();
