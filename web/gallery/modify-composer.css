@@ -278,7 +278,7 @@
 		grid-template-areas:
 			"notes notes notes   notes notes notes notes"
 			"text  text  text    text  text  text  text"
-			"done  pen   private chat  .     mic   send";
+			"done  pen   private chat  file  mic   send";
 		align-items: center;
 		column-gap: 4px;
 		row-gap: 4px;

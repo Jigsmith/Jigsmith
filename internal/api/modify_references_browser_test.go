@@ -291,6 +291,46 @@ func (b *modifyReferencesBrowser) assertAttachmentBar(surface, bar, list, picker
 	require.Empty(b.t, errors, "%s %dpx: %s", surface, b.width(), strings.Join(errors, "; "))
 }
 
+func (b *modifyReferencesBrowser) assertEmptyPhoneComposer(width, height int64, paperclipOnToolbar bool) {
+	b.t.Helper()
+	b.viewport(width, height)
+	b.wait(`!document.querySelector('#modify-attach')?.hidden && document.querySelector('#modify-attachments')?.hidden`)
+	raw := b.string(fmt.Sprintf(`(() => {
+		const ids = ['#modify-conversation-open', '#modify-attach', '#modify-send'];
+		const errors = [];
+		const boxes = ids.map(id => {
+			const el = document.querySelector(id);
+			if (!el || el.hidden || getComputedStyle(el).display === 'none' || !el.getClientRects().length) {
+				errors.push(id + ' not visible');
+				return null;
+			}
+			const r = el.getBoundingClientRect();
+			if (r.width < 44 || r.height < 44) errors.push(id + ' below 44px');
+			if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5)
+				errors.push(id + ' outside viewport ' + JSON.stringify(r));
+			else {
+				const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				if (!hit || (hit !== el && !el.contains(hit))) errors.push(id + ' center covered');
+			}
+			return r;
+		});
+		for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+			const a = boxes[i], c = boxes[j];
+			if (a && c && a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom)
+				errors.push(ids[i] + ' overlaps ' + ids[j]);
+		}
+		if (%t && boxes[0] && boxes[1] && boxes[2]
+			&& (Math.abs(boxes[1].top - boxes[0].top) > 1 || Math.abs(boxes[2].top - boxes[0].top) > 1))
+			errors.push('paperclip not on toolbar row');
+		if (document.documentElement.scrollWidth > innerWidth + 0.5)
+			errors.push('horizontal overflow ' + document.documentElement.scrollWidth + ' > ' + innerWidth);
+		return JSON.stringify(errors);
+	})()`, paperclipOnToolbar))
+	var errors []string
+	require.NoError(b.t, json.Unmarshal([]byte(raw), &errors))
+	require.Empty(b.t, errors, "%dpx empty composer: %s", width, strings.Join(errors, "; "))
+}
+
 func (b *modifyReferencesBrowser) width() int {
 	b.t.Helper()
 	value, err := chromedp.Run(b.ctx, chromedp.Evaluate[int](`innerWidth`))
@@ -377,6 +417,11 @@ func TestModifyReferencesBrowser(t *testing.T) {
 	page.run(chromedp.Navigate(appURL + "/artifacts/" + id + "?modify=1"))
 	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-conversation')?.dataset.attachmentsEnabled === 'true'`)
 	page.stable()
+	// Before any references are chosen, the empty phone composer keeps the
+	// sheet launcher, paperclip and Send reachable without overlap.
+	page.assertEmptyPhoneComposer(320, 640, false)
+	page.assertEmptyPhoneComposer(390, 844, true)
+	page.viewport(1280, 800)
 	page.eval(`(() => {
 		const field = document.querySelector('#modify-request');
 		field.value = 'Summarize these references';
