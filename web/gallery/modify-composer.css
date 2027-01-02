@@ -643,7 +643,12 @@
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
+	/* A full selection can outgrow the space a phone keyboard leaves; keep the
+	 * strip's own scroll so the transcript and controls stay reachable. */
+	max-height: min(12rem, calc((100dvh - var(--modify-keyboard, 0px)) * .3));
 	padding: 6px 2px 2px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 .modify-attachments-bar[hidden],

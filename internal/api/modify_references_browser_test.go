@@ -338,6 +338,79 @@ func (b *modifyReferencesBrowser) width() int {
 	return value
 }
 
+func (b *modifyReferencesBrowser) simulateKeyboard(inset int) {
+	b.t.Helper()
+	b.eval(fmt.Sprintf(`(() => {
+		const viewport = window.visualViewport;
+		if (!viewport) throw new Error('visualViewport unavailable');
+		Object.defineProperty(viewport, 'height', {
+			configurable: true,
+			get: () => Math.max(0, window.innerHeight - %d),
+		});
+		viewport.dispatchEvent(new Event('resize'));
+	})()`, inset))
+	b.wait(fmt.Sprintf(`parseFloat(getComputedStyle(document.querySelector('#modify-mode')).getPropertyValue('--modify-keyboard')) === %d`, inset))
+}
+
+func (b *modifyReferencesBrowser) assertEightFileLayout(surface, bar, list, disclosure, input, send string, width, height int64) {
+	b.t.Helper()
+	raw := b.string(fmt.Sprintf(`(() => {
+		const bar = document.querySelector(%q), list = document.querySelector(%q);
+		const disclosure = document.querySelector(%q), input = document.querySelector(%q), send = document.querySelector(%q);
+		const errors = [], bottom = window.visualViewport.height;
+		const visible = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
+		const check = (el, label) => {
+			if (!visible(el)) {
+				errors.push(label + ' hidden');
+				return null;
+			}
+			const r = el.getBoundingClientRect();
+			if (r.width < 1 || r.height < 1 || r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > bottom + 0.5) {
+				errors.push(label + ' outside visible viewport ' + JSON.stringify(r) + ' bottom=' + bottom);
+			} else {
+				const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				if (!hit || (hit !== el && !el.contains(hit))) errors.push(label + ' covered');
+			}
+			return r;
+		};
+		const br = check(bar, 'attachments');
+		if (!bar || !br) {
+			errors.push('attachments missing');
+		} else {
+			if (!['auto', 'scroll'].includes(getComputedStyle(bar).overflowY) || bar.scrollHeight <= bar.clientHeight + 1)
+				errors.push('attachments not bounded and scrollable ' + bar.scrollHeight + ' <= ' + bar.clientHeight);
+			const chips = [...(list?.querySelectorAll('.modify-attachment-chip.is-draft') || [])];
+			if (chips.length !== 8) errors.push('draft chips ' + chips.length + ' != 8');
+			const remove = chips[chips.length - 1]?.querySelector('.modify-attachment-remove');
+			if (!remove) {
+				errors.push('last removal missing');
+			} else {
+				remove.scrollIntoView({block: 'nearest', inline: 'nearest'});
+				const r = remove.getBoundingClientRect();
+				const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < br.top - 0.5 || r.bottom > br.bottom + 0.5 || r.bottom > bottom + 0.5)
+					errors.push('last removal unreachable ' + JSON.stringify(r));
+				else if (!hit || (hit !== remove && !remove.contains(hit))) errors.push('last removal covered');
+			}
+			bar.scrollTop = bar.scrollHeight;
+			const r = disclosure?.getBoundingClientRect();
+			if (!visible(disclosure) || !disclosure.textContent.includes('Private mode') || !disclosure.textContent.includes('AI provider') || !disclosure.textContent.includes('charges') || !r || r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > Math.min(br.bottom, bottom) + 0.5 || r.bottom <= br.top || r.top >= br.bottom)
+				errors.push('disclosure unreachable');
+			bar.scrollTop = 0;
+		}
+		check(input, 'input');
+		check(send, 'send');
+		if (%t) {
+			const transcript = document.querySelector('.modify-transcript');
+			if (!transcript || transcript.clientHeight <= 0) errors.push('transcript has zero height');
+		}
+		if (document.documentElement.scrollWidth > innerWidth + 0.5) errors.push('horizontal overflow');
+		return JSON.stringify(errors);
+	})()`, bar, list, disclosure, input, send, surface == "conversation"))
+	var errors []string
+	require.NoError(b.t, json.Unmarshal([]byte(raw), &errors))
+	require.Empty(b.t, errors, "%s %dx%d keyboard 8 files: %s", surface, width, height, strings.Join(errors, "; "))
+}
 func agentReferenceRequests(h *piHarness) []string {
 	h.llm.mu.Lock()
 	defer h.llm.mu.Unlock()
@@ -566,6 +639,38 @@ func TestModifyReferencesBrowser(t *testing.T) {
 	assert.Empty(t, active)
 	assert.Equal(t, uint64(2), revision)
 
+	// Eight draft references keep the phone transcript nonzero and every
+	// control reachable with the keyboard open, on the artifact and the sheet.
+	shotDir := t.TempDir()
+	shotPNG := modifyTestPNG(t, 24, 24)
+	screenshots := make([]string, 8)
+	for i := range screenshots {
+		screenshots[i] = filepath.Join(shotDir, fmt.Sprintf("screen-%d.png", i+1))
+		require.NoError(t, os.WriteFile(screenshots[i], shotPNG, 0600))
+	}
+	page.eval(`document.activeElement?.blur?.()`)
+	page.run(chromedp.KeyEvent(kb.Escape))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+	page.viewport(390, 844)
+	page.chooseFiles("#modify-attach", screenshots)
+	page.wait(`document.querySelectorAll('#modify-attachment-list .modify-attachment-chip.is-draft').length === 8`)
+	for _, size := range []struct{ width, height int64 }{{320, 640}, {390, 844}} {
+		page.run(chromedp.EmulateViewport(size.width, size.height, chromedp.EmulateTouch))
+		page.stable()
+		page.simulateKeyboard(300)
+		page.eval(`document.querySelector('#modify-request').focus()`)
+		page.wait(`parseFloat(getComputedStyle(document.querySelector('#modify-mode')).getPropertyValue('--modify-keyboard-lift')) === 300`)
+		page.assertEightFileLayout("artifact", "#modify-attachments", "#modify-attachment-list", "#modify-attachments-disclosure", "#modify-request", "#modify-send", size.width, size.height)
+		page.openConversation()
+		page.wait(`document.querySelectorAll('#modify-reply-attachment-list .modify-attachment-chip.is-draft').length === 8`)
+		page.eval(`document.querySelector('#modify-reply-text').focus()`)
+		page.stable()
+		page.assertEightFileLayout("conversation", "#modify-reply-attachments", "#modify-reply-attachment-list", "#modify-reply-attachments-disclosure", "#modify-reply-text", "#modify-reply button[type=submit]", size.width, size.height)
+		page.eval(`document.activeElement?.blur?.()`)
+		page.run(chromedp.KeyEvent(kb.Escape))
+		page.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+		page.stable()
+	}
 }
 
 func (b *modifyReferencesBrowser) runResult(js string) []string {
