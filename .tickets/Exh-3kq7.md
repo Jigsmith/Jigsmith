@@ -1,6 +1,6 @@
 ---
 id: Exh-3kq7
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2027-01-02T06:32:15Z
@@ -17,3 +17,9 @@ The desktop gallery side panel has no at-a-glance usage indicator. Add a circula
 
 Desktop gallery spaces show a usage ring at the bottom right of the side panel with used bytes, limit and percentage. The ring is loaded by HTMX through a /partials route rather than embedded in the initial page HTML. Mobile viewports neither request nor render the ring, and the desktop-only CSS hides it there. Unlimited instances show no ring. The partial is owner-scoped and carries no privilege.
 
+
+## Notes
+
+**2027-01-02T06:57:53Z**
+
+Implemented /partials/storage-usage plus desktop-only HTMX trigger gated by matchMedia('(min-width: 768px)') so phones never request or receive ring markup. Ring uses resolved storage allowance and owner-scoped StorageUsage, links to /settings#storage, shows warning/danger levels at 80/100%, saturates at 100%, and returns 204 on unlimited instances. Verified with unit tests, Chromium desktop/mobile network+layout test, screenshots in /tmp/jig-review/Exh-3kq7, and targeted gallery/catalog/route-walk suites.
