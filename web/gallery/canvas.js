@@ -237,8 +237,10 @@ function change(item, to, { fromHistory = false, keyboard = false } = {}) {
   // window in place while the nested document paints its larger surface.
   // A new gesture can retarget it immediately, including during the lift.
   const lift = to === 'focus' && !world.reduced && surface.lift(item, flight.motion.value);
-  flight.liftFrames = lift ? 3 : 0;
-  flight.motion.toward(lift || world.box(item, to), to === 'focus' ? 31 : 33);
+  // A busy compositor can still present the smaller surface on the fourth
+  // frame. Use the quicker return spring for this lift to keep it responsive.
+  flight.liftFrames = lift ? 4 : 0;
+  flight.motion.toward(lift || world.box(item, to), to === 'focus' && !lift ? 31 : 33);
   wake();
 }
 

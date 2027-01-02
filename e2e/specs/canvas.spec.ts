@@ -375,11 +375,11 @@ async function installFlightControls(page: Page) {
     };
     Object.assign(window, {
       pauseFlight() { stopped = true; time = performance.now(); },
-      advanceFlight(steps = 4) {
+      advanceFlight(steps = 4, frameMs = 16) {
         for (let n = 0; n < steps; n++) {
           const frame = tick;
           tick = undefined;
-          time += 16;
+          time += frameMs;
           frame?.(time);
         }
       },
@@ -412,6 +412,29 @@ test('a running window lifts over a full-size guest and can go home on the first
   await expect(notes.locator(open)).toBeVisible();
   expect(await notes.locator('.window').boundingBox()).toEqual(home);
   await expect(draft).toHaveValue('Stay here');
+});
+
+test('a slow phone can keep showing the previous surface while a larger one paints', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await artifacts.create('<input aria-label="Draft">', 'Notes');
+  await installFlightControls(page);
+  await page.goto('/canvas');
+  const notes = piece(page, 'Notes');
+  await notes.locator('.keep').tap();
+  await expect(notes.locator(open)).toBeVisible();
+  const draft = tool(notes).getByLabel('Draft');
+  const [width, height] = await watchGuestSize(draft);
+  await page.evaluate(() => (window as any).pauseFlight());
+  await notes.locator('.expand').tap();
+  // The compositor can still have the old pixels on the fourth update.
+  // Even after missed frames the opening must fit inside that surface.
+  await page.evaluate(() => (window as any).advanceFlight(4, 50));
+  const clip = await notes.locator('.runner').evaluate(el => [el.clientWidth, el.clientHeight]);
+  expect(clip[0]).toBeLessThanOrEqual(width);
+  expect(clip[1]).toBeLessThanOrEqual(height);
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(notes.locator(full)).toBeVisible();
+  await expect(draft).toHaveAttribute('data-resizes', '1');
 });
 
 test('catching a phone window after its controls change avoids a guest resize', async ({ page, artifacts }) => {
