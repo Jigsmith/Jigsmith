@@ -58,7 +58,8 @@ func TestLibraryDownloadFromSettingsBrowser(t *testing.T) {
 		b.wait(`(r => r.top >= 0 && r.top < innerHeight)(document.getElementById('download').getBoundingClientRect())`)
 
 		_, err := chromedp.Call(b.ctx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
-			Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads})
+			Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads,
+			BrowserContextID: chromedp.FromContext(b.ctx).BrowserContextID})
 		require.NoError(t, err)
 		b.eval(`document.getElementById('library-export').click()`)
 		var saved []string

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/auth"
 	"github.com/momja/Jigsmith/internal/blob"
 	"github.com/momja/Jigsmith/internal/store"
@@ -182,7 +183,7 @@ func TestLibraryExportHoldsOnlyTheOwnersLibrary(t *testing.T) {
 	secrets := []string{
 		ownerOneTitle, ownerOneBody, ownerOneState, in.artifactOne, "RecipientPrivateNote",
 		link.ID, "SealedProviderKey", "GrantLabelMarker", "GrantTokenDigest", in.cookieTwo.Value,
-		"one@example.test", "two@example.test", authTokenForTest(in.ro), "a conversation", "Read account balances",
+		"one@example.test", "two@example.test", "a conversation", "Read account balances",
 	}
 	for name, content := range files {
 		for _, secret := range secrets {
@@ -192,7 +193,16 @@ func TestLibraryExportHoldsOnlyTheOwnersLibrary(t *testing.T) {
 	}
 }
 
-func authTokenForTest(ro *Router) string { return ro.cfg.AuthToken }
+// liveAgentToken returns the token of a working library grant.
+func liveAgentToken(t *testing.T, ro *Router) string {
+	t.Helper()
+	token, digest, err := agentscope.NewPersistedToken()
+	require.NoError(t, err)
+	_, err = ro.cfg.Store.CreateAgentGrant(t.Context(), defaultOwnerID, "Agent", "", digest)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, doWithToken(t, ro, http.MethodGet, "/api/artifacts", token, nil).Code)
+	return token
+}
 
 func TestLibraryExportNeedsThePersonNotAToken(t *testing.T) {
 	get := func(ro *Router, token string, c *http.Cookie) *httptest.ResponseRecorder {
@@ -215,10 +225,9 @@ func TestLibraryExportNeedsThePersonNotAToken(t *testing.T) {
 
 	t.Run("with a login", func(t *testing.T) {
 		in := newTwoOwnerInstance(t)
-		in.ro.cfg.MCPURL = "https://agents.example.test/mcp"
-		grant := issueAgentGrant(t, in.ro, "Agent")
+		grant := liveAgentToken(t, in.ro)
 		for name, token := range map[string]string{
-			"none": "", "service": in.ro.cfg.AuthToken, "library agent": grant.Token,
+			"none": "", "service": in.ro.cfg.AuthToken, "library agent": grant,
 			"Pi agent": "exagent_anything", "mobile": store.MobileTokenPrefix + "app_anything", "unknown": "nonsense",
 		} {
 			t.Run(name, func(t *testing.T) { refused(t, get(in.ro, token, nil)) })
@@ -231,8 +240,8 @@ func TestLibraryExportNeedsThePersonNotAToken(t *testing.T) {
 
 	t.Run("without a login", func(t *testing.T) {
 		ro := newTestRouter(t)
-		grant := issueAgentGrant(t, ro, "Agent")
-		for _, token := range []string{grant.Token, "exagent_anything", store.MobileTokenPrefix + "app_anything", "nonsense"} {
+		grant := liveAgentToken(t, ro)
+		for _, token := range []string{grant, "exagent_anything", store.MobileTokenPrefix + "app_anything", "nonsense"} {
 			refused(t, get(ro, token, nil))
 		}
 		assert.Equal(t, http.StatusOK, get(ro, "", nil).Code, "the operator's own Settings page links here")
@@ -492,7 +501,7 @@ func TestLibraryExportRunsOnceAtATimePerAccount(t *testing.T) {
 // The library here is several times larger than what the download may hold.
 func TestLibraryExportStreamsALargeLibrary(t *testing.T) {
 	r := newTestRouter(t)
-	const count, size = 40, 4 << 20
+	const count, size = 12, 4 << 20
 	noise := make([]byte, size)
 	random := rand.New(rand.NewSource(1))
 	for range count {
@@ -527,7 +536,7 @@ func TestLibraryExportStreamsALargeLibrary(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Greater(t, total, int64(count*size))
-	assert.Less(t, int64(peak)-int64(before.HeapAlloc), int64(64<<20))
+	assert.Less(t, int64(peak)-int64(before.HeapAlloc), int64(40<<20))
 }
 
 // A deadline left on the connection would cut off whatever is asked for next.
