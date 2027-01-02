@@ -64,10 +64,10 @@ func (s *SQLiteStore) listArtifactsWithOwner(ctx context.Context, query string, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.attachTags(ctx, artifacts); err != nil {
+	if err := attachTags(ctx, s.reads, artifacts); err != nil {
 		return nil, err
 	}
-	if err := s.attachAllowlists(ctx, artifacts); err != nil {
+	if err := attachAllowlists(ctx, s.reads, artifacts); err != nil {
 		return nil, err
 	}
 	return results, nil

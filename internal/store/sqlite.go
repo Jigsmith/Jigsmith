@@ -302,7 +302,13 @@ func (s *SQLiteStore) ownsArtifact(ctx context.Context, ownerID int64, artifactI
 // (nil, nil), which handlers render as 404 — so the API answers no questions
 // about ids outside the caller's library (av-ep8k).
 func (s *SQLiteStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*Artifact, error) {
-	return s.getArtifactWhere(ctx,
+	return readOwnedArtifact(ctx, s.reads, ownerID, id)
+}
+
+// readOwnedArtifact is GetArtifact on a caller's snapshot, so everything that
+// reads an owner's artifact agrees on which artifacts that owner has.
+func readOwnedArtifact(ctx context.Context, q queryer, ownerID int64, id string) (*Artifact, error) {
+	return readArtifact(ctx, q,
 		"SELECT "+artifactCols+" FROM artifacts WHERE id=? AND owner_id=?", id, ownerID)
 }
 
@@ -344,7 +350,11 @@ func (s *SQLiteStore) GetArtifactReadableBy(ctx context.Context, viewerID Viewer
 }
 
 func (s *SQLiteStore) getArtifactWhere(ctx context.Context, query string, args ...any) (*Artifact, error) {
-	row := s.reads.QueryRowContext(ctx, query, args...)
+	return readArtifact(ctx, s.reads, query, args...)
+}
+
+func readArtifact(ctx context.Context, q queryer, query string, args ...any) (*Artifact, error) {
+	row := q.QueryRowContext(ctx, query, args...)
 	a, err := scanArtifact(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -352,10 +362,10 @@ func (s *SQLiteStore) getArtifactWhere(ctx context.Context, query string, args .
 	if err != nil {
 		return nil, err
 	}
-	if err := s.attachTags(ctx, []*Artifact{a}); err != nil {
+	if err := attachTags(ctx, q, []*Artifact{a}); err != nil {
 		return nil, err
 	}
-	if err := s.attachAllowlists(ctx, []*Artifact{a}); err != nil {
+	if err := attachAllowlists(ctx, q, []*Artifact{a}); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -416,10 +426,10 @@ func (s *SQLiteStore) ListArtifacts(ctx context.Context, opts ListOptions) ([]*A
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.attachTags(ctx, results); err != nil {
+	if err := attachTags(ctx, s.reads, results); err != nil {
 		return nil, err
 	}
-	if err := s.attachAllowlists(ctx, results); err != nil {
+	if err := attachAllowlists(ctx, s.reads, results); err != nil {
 		return nil, err
 	}
 	return results, nil
@@ -951,7 +961,7 @@ func replaceAllowedOriginsTx(ctx context.Context, tx *sql.Tx, artifactID string,
 
 // attachAllowlists hydrates NetworkAllowlist on a batch of artifacts from
 // their decision='allow' rows, in one query.
-func (s *SQLiteStore) attachAllowlists(ctx context.Context, arts []*Artifact) error {
+func attachAllowlists(ctx context.Context, q rowsQueryer, arts []*Artifact) error {
 	if len(arts) == 0 {
 		return nil
 	}
@@ -965,7 +975,7 @@ func (s *SQLiteStore) attachAllowlists(ctx context.Context, arts []*Artifact) er
 		args = append(args, a.ID)
 	}
 	args = append(args, DecisionAllow)
-	rows, err := s.reads.QueryContext(ctx,
+	rows, err := q.QueryContext(ctx,
 		`SELECT artifact_id, origin FROM artifact_network_origins
 		  WHERE artifact_id IN (`+strings.Join(placeholders, ",")+`) AND decision=?
 		  ORDER BY origin`, args...)
@@ -1306,7 +1316,7 @@ func (s *SQLiteStore) RemoveArtifactTag(ctx context.Context, ownerID int64, arti
 
 // attachTags populates Tags on each artifact with one batched query,
 // avoiding a per-artifact lookup.
-func (s *SQLiteStore) attachTags(ctx context.Context, arts []*Artifact) error {
+func attachTags(ctx context.Context, q rowsQueryer, arts []*Artifact) error {
 	if len(arts) == 0 {
 		return nil
 	}
@@ -1319,7 +1329,7 @@ func (s *SQLiteStore) attachTags(ctx context.Context, arts []*Artifact) error {
 		placeholders[i] = "?"
 		args[i] = a.ID
 	}
-	rows, err := s.reads.QueryContext(ctx,
+	rows, err := q.QueryContext(ctx,
 		`SELECT at.artifact_id, t.id, t.owner_id, t.name, t.color
 		   FROM artifact_tags at JOIN tags t ON t.id = at.tag_id
 		  WHERE at.artifact_id IN (`+strings.Join(placeholders, ",")+`)
@@ -1374,6 +1384,12 @@ func (s *SQLiteStore) GetRenderState(ctx context.Context, a *Artifact, viewerID 
 
 type rowsQueryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// queryer is the read pool or one transaction on it.
+type queryer interface {
+	rowQueryer
+	rowsQueryer
 }
 
 // readState accepts a transaction so a caller can read the rows from the same

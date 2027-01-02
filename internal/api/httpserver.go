@@ -43,7 +43,8 @@ const (
 // cost is stated rather than hidden: a client that reads a response very
 // slowly keeps its handler, and for a render the document, alive until it
 // finishes. Bounding that takes a per-route deadline
-// (http.ResponseController.SetWriteDeadline), which nothing sets yet.
+// (http.ResponseController.SetWriteDeadline), which only the library download
+// sets (library_export.go).
 func NewServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,

@@ -50,31 +50,13 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := export.Materialize(body, assets,
-		func(as store.ArtifactAsset) string {
-			return ro.cfg.RenderOrigin + "/a/" + id + "/assets/" + as.ID
-		},
-		func(blobID string) ([]byte, error) {
-			s, err := ro.readBlobString(r.Context(), blobID)
-			return []byte(s), err
-		})
+	doc, err := ro.standaloneHTML(r.Context(), a, body, assets)
 	if err != nil {
 		// Better a failed export than one that claims to be self-contained
 		// while pointing at a URL that dies with the instance.
 		serverError(w, r, "export: materialize", err)
 		return
 	}
-	// The portable design system (mct-4egj): embed the resolved look's
-	// stylesheet in the downloaded file, so a file opened years later keeps
-	// the presentation it was exported with. Unmarked bodies pass through
-	// byte-identical. The style element is inert markup, not script, so the
-	// relay note and the AI stand-in keep their head order around it.
-	doc = portableui.Materialize(r.Context(), ro.cfg.Store, a, doc)
-	if ro.cfg.Relay.Enabled {
-		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
-	}
-	// Last, so the AI stand-in is the first script in the file (Exh-i902).
-	doc = export.DisableAI(doc)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+exportFilename(a.Title)+`"`)
@@ -82,6 +64,38 @@ func (ro *Router) exportArtifact(w http.ResponseWriter, r *http.Request) {
 	// quietly hand back a version the owner has already edited past.
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, doc)
+}
+
+// standaloneHTML turns an artifact's source into the one file that opens
+// without this instance: assets and styling embedded, AI calls answered by the
+// unavailable stand-in. It carries no saved data.
+func (ro *Router) standaloneHTML(ctx context.Context, a *store.Artifact, body string, assets []store.ArtifactAsset) (string, error) {
+	doc, err := export.Materialize(body, assets,
+		func(as store.ArtifactAsset) string { return ro.assetURLPrefix(a.ID) + as.ID },
+		func(blobID string) ([]byte, error) {
+			s, err := ro.readBlobString(ctx, blobID)
+			return []byte(s), err
+		})
+	if err != nil {
+		return "", err
+	}
+	// The portable design system (mct-4egj): embed the resolved look's
+	// stylesheet in the downloaded file, so a file opened years later keeps
+	// the presentation it was exported with. Unmarked bodies pass through
+	// byte-identical. The style element is inert markup, not script, so the
+	// relay note and the AI stand-in keep their head order around it.
+	doc = portableui.Materialize(ctx, ro.cfg.Store, a, doc)
+	if ro.cfg.Relay.Enabled {
+		doc = export.RelayNote(doc, scanner.FetchOrigins(body))
+	}
+	// Last, so the AI stand-in is the first script in the file (Exh-i902).
+	return export.DisableAI(doc), nil
+}
+
+// assetURLPrefix is what a stored asset's URL starts with in an artifact's
+// source, ahead of the asset id.
+func (ro *Router) assetURLPrefix(artifactID string) string {
+	return ro.cfg.RenderOrigin + "/a/" + artifactID + "/assets/"
 }
 
 // readBlobString reads a blob fully into memory.
