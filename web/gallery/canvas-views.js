@@ -161,8 +161,6 @@ function paintFlight(view, world, flight) {
   const dx = (pose.x - x) / zoom;
   const dy = (pose.y - y) / zoom;
   const full = flight.full;
-  shell.hidden = false;
-  shell.classList.toggle('pinned', item.live);
   const hint = flight.held && pose.cover < 0.97;
   if (hint && !root.classList.contains('target')) {
     const size = item.live ? item : faceSize(item);
@@ -174,7 +172,6 @@ function paintFlight(view, world, flight) {
   face.inert = caption.inert = true;
   const running = !!flight.motion.goal || flight.held || flight.to !== 'focus';
   const reveal = clamp(pose.reveal, 0, 1);
-  shell.classList.toggle('moving', running);
   const phase = item.live && full ? pose.cover : reveal;
   const aperture = { ...pose, r: pose.r + 72 * phase * (1 - phase) };
   // Switch content late in the collapse. A long cross-fade superimposes
@@ -195,6 +192,10 @@ function paintFlight(view, world, flight) {
     view.well.style.transform = 'scale(' + fit + ')';
     view.well.style.borderRadius = Math.min(18, reveal * 90) + 'px';
   }
+  if (!shell) return;
+  shell.hidden = false;
+  shell.classList.toggle('pinned', item.live);
+  shell.classList.toggle('moving', running);
   const traveling = full && item.live && running && flight.to !== 'glance';
   if (!traveling) view.host.classList.remove('travel');
   if (traveling) {
@@ -279,7 +280,7 @@ export class Surface {
 
   prepareGlance(item) {
     const view = this.views.get(item);
-    if (view && item.glance && (view.viewer?.takeChanges() || !view.request)) preview(view);
+    if (view && item.glance && (view.viewer?.takeChanges(view.preview) || !view.request)) preview(view);
   }
 
   // During motion keep the last set of live previews. No fetch, document
@@ -384,13 +385,14 @@ export class Surface {
       const inert = focused && !active;
       if (root.inert !== inert) root.inert = inert;
       root.classList.toggle('held', item === held);
-      if ((item.live || active) && !view.shell) createWindow(view, this.invalidate);
+      // Use the existing face for the first part of a cold launch. A
+      // quick reversal needs neither window controls nor a new document.
+      const launch = !active || (flight.to !== 'glance' && flight.motion.value.reveal > 0.72);
+      if (!view.shell && (item.live || (active && launch))) createWindow(view, this.invalidate);
       if (active) paintFlight(view, world, flight);
       else if (!view.painted || view.active || view.live !== item.live || view.loaded !== view.ready ||
           view.w !== item.w && item.live || view.h !== item.h && item.live) paintRest(view);
-      // The opening is already visible before guest navigation competes
-      // with it. A quick reversal need never start a guest at all.
-      if (view.launch && (!active || (flight.to !== 'glance' && flight.motion.value.reveal > 0.72))) {
+      if (view.launch && launch) {
         setTimeout(view.launch, 0);
         view.launch = null;
       }

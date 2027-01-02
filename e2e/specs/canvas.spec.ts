@@ -12,25 +12,70 @@ const full = '.window.ready.full:not(.moving)';
 const open = '.window.ready:not(.full):not(.moving)';
 
 for (const cache of [true, false]) {
-  test('a returning canvas checks the login and isolates window layouts with picture cache ' + cache, async ({ page, context, artifacts }) => {
-    if (!cache) await page.addInitScript(() => {
-      if (window === top) Object.defineProperty(crypto, 'subtle', { value: undefined });
+  test.describe('picture cache ' + cache, () => {
+    test.beforeEach(async ({ page }) => {
+      if (!cache) await page.addInitScript(() => {
+        if (window === top) Object.defineProperty(crypto, 'subtle', { value: undefined });
+      });
     });
-    await artifacts.create('<p>Testing</p>', 'Clock');
-    await page.goto('/canvas');
-    const clock = piece(page, 'Clock');
-    await clock.locator('.keep').click();
-    await expect(clock.locator(open)).toBeVisible();
-    const first = await page.locator('html').getAttribute('data-picture-session');
-    await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '' }); });
-    await login(context);
-    await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
-    const current = (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
-    expect(current).not.toBe(first);
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
-    await expect(clock.locator('.launch')).toBeVisible();
-    await expect(clock.locator('.window')).toHaveCount(0);
+
+    test('a returning canvas checks the login and isolates window layouts', async ({ page, context, artifacts }) => {
+      await artifacts.create('<p>Testing</p>', 'Clock');
+      await page.goto('/canvas');
+      const clock = piece(page, 'Clock');
+      await clock.locator('.keep').click();
+      await expect(clock.locator(open)).toBeVisible();
+      const first = await page.locator('html').getAttribute('data-picture-session');
+      await page.evaluate(() => { Object.defineProperty(document, 'cookie', { value: '' }); });
+      await login(context);
+      await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
+      const current = (await context.request.head('/gallery/session')).headers()['x-jigsmith-gallery-session'];
+      expect(current).not.toBe(first);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(page.locator('html')).toHaveAttribute('data-picture-session', current);
+      await expect(clock.locator('.launch')).toBeVisible();
+      await expect(clock.locator('.window')).toHaveCount(0);
+    });
+
+    test('an interrupted login check conceals a pending save without unloading the window', async ({ page, context, artifacts, api }) => {
+      const { id } = await artifacts.create(counter + '<input aria-label="Draft">', 'Saving');
+      await context.clearCookies({ name: 'jigsmith_gallery_recheck' });
+      await page.goto('/canvas');
+      const item = piece(page, 'Saving');
+      await item.locator('.keep').tap();
+      await expect(item.locator(open)).toBeVisible();
+      const draft = tool(item).getByLabel('Draft');
+      await draft.fill('Unfinished');
+      const path = '/api/artifacts/' + id + '/state';
+      let resume!: () => void;
+      const hold = new Promise<void>(resolve => { resume = resolve; });
+      await page.route('**' + path, async route => {
+        if (route.request().method() === 'PUT') await hold;
+        await route.continue();
+      });
+      const save = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith(path));
+      try {
+        await tool(item).getByRole('button', { name: 'Increment' }).click();
+        await save;
+        await page.route('**/gallery/session', route => route.abort('internetdisconnected'), { times: 1 });
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        const retry = page.locator('#canvas-reconnect');
+        await expect(retry).toBeVisible();
+        await expect(page.locator('#stage')).toBeHidden();
+        await page.keyboard.press('Escape');
+        await expect(retry).toBeVisible();
+        if (cache) await retry.getByRole('button').click();
+        else await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(retry).toBeHidden();
+        await expect(draft).toHaveValue('Unfinished');
+        await item.locator('.minimize').tap();
+        await expect(page.locator('#notice')).toContainText('unsaved');
+        await expect(item.locator(open)).toBeVisible();
+      } finally {
+        resume();
+      }
+      await expect.poll(async () => (await api.get(path)).json()).toEqual({ counter: '1' });
+    });
   });
 }
 
@@ -306,6 +351,68 @@ async function installFlightControls(page: Page) {
   });
 }
 
+test('a quick reversal starts moving before creating a viewer and can cancel the whole launch', async ({ page, artifacts }) => {
+  await artifacts.create('<p>Reading</p>', 'Book');
+  await installFlightControls(page);
+  let visits = 0;
+  page.on('request', r => { if (r.url().endsWith('?canvas=1')) visits++; });
+  await page.goto('/canvas');
+  const item = piece(page, 'Book');
+  const face = item.locator('.launch');
+  await expect(face).toBeVisible();
+  const initial = await face.boundingBox();
+  await page.evaluate(() => (window as any).pauseFlight());
+  await face.tap();
+  await page.evaluate(() => (window as any).advanceFlight());
+  await expect(item.locator('.face.travel')).toBeVisible();
+  await expect(item.locator('.window')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(item.locator('.face.travel')).toHaveCount(0);
+  expect(await face.boundingBox()).toEqual(initial);
+  expect(visits).toBe(0);
+});
+
+test('catching a minimize and navigating during a held swipe leave the next tap usable', async ({ page, artifacts }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  for (const title of ['Paper', 'Pen']) await artifacts.create('<input aria-label="Draft">', title);
+  await installFlightControls(page);
+  await page.goto('/canvas');
+  const paper = piece(page, 'Paper');
+  const touch = await touchInput(page);
+  const dock = await center(page.locator('#zoom'));
+  await paper.locator('.keep').tap();
+  await expect(paper.locator(open)).toBeVisible();
+  await tool(paper).getByLabel('Draft').fill('Still here');
+  await page.evaluate(() => (window as any).pauseFlight());
+  await paper.locator('.minimize').tap();
+  await page.evaluate(() => (window as any).advanceFlight());
+  await expect(paper.locator('.window.moving')).toBeVisible();
+  await touch('touchStart', await center(paper.locator('.handle')));
+  await page.evaluate(() => (window as any).resumeFlight());
+  await expect(paper.locator(open)).toBeVisible();
+  await touch('touchMove', dock);
+  await touch('touchEnd');
+  await expect(tool(paper).getByLabel('Draft')).toHaveValue('Still here');
+  await paper.locator('.minimize').tap();
+  await expect(paper.locator('.window')).toHaveCount(0);
+  await paper.locator('.launch').tap();
+  await expect(paper.locator(full)).toBeVisible();
+  const { x, y } = await center(paper.locator('.home'));
+  await touch('touchStart', { x, y });
+  await touch('touchMove', { x, y: y - 80 });
+  await page.goBack();
+  await expect(paper.locator('.window')).toHaveCount(0);
+  await touch('touchMove', dock);
+  await touch('touchEnd');
+  const pen = piece(page, 'Pen');
+  await pen.locator('.launch').tap();
+  await expect(pen.locator(full)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('the returning document can be caught in flight or give way to a different launch', async ({ page, artifacts }) => {
   await installFlightControls(page);
   await artifacts.create('<input aria-label="Title">', 'Paper');
@@ -372,6 +479,28 @@ test('pending saves pin a viewer and a successful save is in the next real glanc
   await expect(item.frameLocator('.widget-ready').last().locator('output')).toHaveText('1');
   await item.locator('.launch').click();
   await expect(tool(item).getByLabel('Startup counter')).toHaveText('1');
+});
+
+test('an edit before a visit refreshes the old glance exactly once', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(counter, 'Steps');
+  const path = '/api/artifacts/' + id;
+  expect((await api.put(path + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
+  let requests = 0;
+  page.on('request', r => { if (r.url().includes('/widget/viewer/open')) requests++; });
+  await page.goto('/canvas');
+  const item = piece(page, 'Steps');
+  const displayed = item.frameLocator('.widget-ready').last().locator('output');
+  await expect(displayed).toHaveText('0');
+  expect((await api.put(path + '/state', { data: { key: 'counter', value: '1' } })).ok()).toBeTruthy();
+  for (let n = 0; n < 2; n++) {
+    await item.locator('.launch').tap();
+    await expect(item.locator(full)).toBeVisible();
+    await expect(tool(item).getByLabel('Startup counter')).toHaveText('1');
+    await item.locator('.back').tap();
+    await expect(item.locator('.window')).toHaveCount(0);
+    await expect(displayed).toHaveText('1');
+    expect(requests).toBe(2);
+  }
 });
 
 test('an edit from another tab reaches both the live storage listener and its returning glance', async ({ page, context, artifacts, api }) => {

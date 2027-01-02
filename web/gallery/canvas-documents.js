@@ -1,33 +1,9 @@
-import { managesGallerySession } from './gallery-picture-cache.js';
+import './gallery-picture-cache.js';
 
 const session = document.documentElement.dataset.pictureSession;
 function retire() {
   document.documentElement.hidden = true;
   location.reload();
-}
-
-// The gallery login guard normally covers account changes, including
-// cached pages. HTTP development origins cannot use the picture cache.
-if (!managesGallerySession) {
-  window.addEventListener('pagehide', event => {
-    if (event.persisted) document.documentElement.hidden = true;
-  });
-  window.addEventListener('pageshow', event => { if (event.persisted) retire(); });
-  if (session) document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') return;
-    const root = document.documentElement;
-    root.classList.add('checking-gallery-login');
-    try {
-      const response = await window.apiFetch('/gallery/session', {
-        method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3000),
-      });
-      if (response.status === 204 && response.headers.get('X-Jigsmith-Gallery-Session') === session) {
-        root.classList.remove('checking-gallery-login');
-        return;
-      }
-    } catch { /* Re-enter the authenticated listing if the check failed. */ }
-    retire();
-  });
 }
 
 // Keep all authority inside Jigsmith's existing pages. A glance is a
@@ -38,7 +14,7 @@ export function artifactURL(item) {
 }
 
 export async function getGlance(item, signal, image = true) {
-  const headers = { 'HX-Request': 'true' };
+  const headers = { 'HX-Request': 'true', 'X-Jigsmith-Canvas': 'true' };
   if (session) headers['X-Jigsmith-Gallery-Session'] = session;
   if (image && window.CSSScopeRule) headers['X-Jigsmith-Preview'] = 'true';
   const response = await window.apiFetch(artifactURL(item) + '/widget/viewer/open', {
@@ -49,14 +25,16 @@ export async function getGlance(item, signal, image = true) {
   const fragment = document.createElement('template');
   fragment.innerHTML = await response.text();
   const template = fragment.content.querySelector('template[data-widget-preview]');
-  return template?.content.firstElementChild;
+  const node = template?.content.firstElementChild;
+  if (node) node.dataset.canvasRevision = response.headers.get('X-Jigsmith-Canvas-Revision') || '';
+  return node;
 }
 
 export function mountViewer(item, container, ready) {
   const frame = document.createElement('iframe');
   frame.title = item.title;
   frame.src = artifactURL(item) + '?canvas=1';
-  let reported;
+  let reported, compared;
   const timeout = setTimeout(() => report(false), 15000);
   function report(success) {
     clearTimeout(timeout);
@@ -82,11 +60,15 @@ export function mountViewer(item, container, ready) {
   return {
     dispose: () => clearTimeout(timeout),
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
-    takeChanges() {
+    takeChanges(preview) {
       const body = frame.contentDocument?.body;
-      if (!body?.hasAttribute('data-canvas-changed')) return false;
+      if (!body) return false;
+      const revision = body.dataset.canvasRevision;
+      const stale = revision && revision !== compared && revision !== preview?.dataset.canvasRevision;
+      compared = revision;
+      const changed = body.hasAttribute('data-canvas-changed');
       body.removeAttribute('data-canvas-changed');
-      return true;
+      return stale || changed;
     },
   };
 }

@@ -349,6 +349,10 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// state bridges. The enclosing window supplies navigation. Avoid fetching
 	// and installing a second editor and sharing surface in every window.
 	canvasWindow := r.URL.Query().Get("canvas") == "1"
+	var canvasRevision string
+	if canvasWindow {
+		canvasRevision = ro.canvasRevision(r, a)
+	}
 
 	// The share panel is read only for the owner, and the read is skipped
 	// entirely for anybody else — a recipient may use the artifact, and who
@@ -445,6 +449,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		CanvasWindow:  canvasWindow,
+		GlanceVersion: canvasRevision,
 		PreviewPeriod: previewPeriod,
 		Review:        review,
 		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
@@ -1352,6 +1357,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 // instead of going stale in the markup (av-c5aq).
 type detailPageData struct {
 	CanvasWindow  bool
+	GlanceVersion string
 	Review        *accessReview
 	HoldForReview bool
 	ResumeReview  bool
@@ -1447,6 +1453,7 @@ type detailNetworkPolicy struct {
 // detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
 	CanvasWindow  bool
+	GlanceVersion string
 	PreviewPeriod string
 	Review        *accessReview
 	ResumeReview  bool
@@ -1491,6 +1498,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.CanReview = entry.Review != nil
 	return renderPage(creds.locale(), "detail", detailPageData{
 		CanvasWindow:        entry.CanvasWindow,
+		GlanceVersion:       entry.GlanceVersion,
 		Review:              entry.Review,
 		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),
 		ResumeReview:        entry.ResumeReview,

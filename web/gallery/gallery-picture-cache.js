@@ -12,9 +12,12 @@ const maxEntries = 128;
 const maxRecent = 16;
 const page = document.documentElement?.dataset;
 const enabled = Boolean(window.crypto?.subtle && window.crypto.randomUUID && window.AbortSignal?.timeout);
-const session = enabled && page?.pictureSession;
+// A canvas needs the same account checks even on an HTTP origin without
+// Web Crypto. Picture storage remains optional.
+const canvas = page?.canvas !== undefined;
+const session = (enabled || canvas) && page?.pictureSession;
 const issued = Number(page?.pictureTime);
-const gallery = enabled && Number.isSafeInteger(issued) && issued > 0;
+const gallery = (enabled || canvas) && Number.isSafeInteger(issued) && issued > 0;
 // Age includes navigation and delayed module loading. Creation excludes
 // that interval so a slow load can never timestamp new pixels in the future.
 const boot = gallery && performance.now();
@@ -134,7 +137,7 @@ async function confirmedLogin(mayRenew) {
   // ask the server for the *current* user, independent of the page user.
   const renew = mayRenew && document.querySelector('meta[name="clerk-session-user"]')?.content && window.apiFetch;
   const response = await (renew || fetch)('/gallery/session', {
-    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(renew ? 12000 : 2000),
+    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout?.(renew ? 12000 : 2000),
   });
   if (response.status === 401) return null;
   if (response.status !== 204) throw new Error('Session check failed');
@@ -144,6 +147,7 @@ async function confirmedLogin(mayRenew) {
 let observed = {};
 let returns = 0;
 let checking;
+let reconnect;
 
 function loginChanged(signal) {
   return (signal.change && signal.change !== observed.change) || signal.client !== observed.client;
@@ -156,6 +160,7 @@ function conceal() {
 // Only call this with a matching listing or a stable server answer.
 function syncPictures(login, previous) {
   window.removeEventListener('online', resume);
+  if (!enabled) return;
   if (database && login === session && previous === epoch) return;
   if (login) {
     epoch = previous?.startsWith(login + '.') ? previous : rotate(login);
@@ -172,7 +177,7 @@ function syncPictures(login, previous) {
 async function start(resuming = false) {
   let confirmed = false;
   try {
-    if (!enabled || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
+    if ((!enabled && !canvas) || (!session && !document.querySelector('script[data-sync-gallery-login]'))) return;
     const guarded = page?.checkGalleryLogin !== undefined;
     if (guarded) delete page.checkGalleryLogin;
     let conflict = guarded;
@@ -184,7 +189,7 @@ async function start(resuming = false) {
       const known = database ? epoch : observed.marker;
       conflict ||= !session || changed || (previous && previous !== known && !previous.startsWith(session + '.'));
       let answer = session;
-      if (resuming || conflict) {
+      if (resuming || conflict || reconnect) {
         if (gallery && conflict && (!guarded || changed)) conceal();
         // An older response must never acknowledge a newer login. Recheck
         // both storage and cookies before applying any result, even a failure.
@@ -204,7 +209,21 @@ async function start(resuming = false) {
       if (answer !== undefined) {
         confirmed = answer === session;
         if (gallery && !confirmed) reloadGallery();
+        reconnect?.close();
+        reconnect = undefined;
         syncPictures(answer, previous);
+      } else if (canvas && !guarded) {
+        // A transient outage must not unload running windows, including
+        // ones with in-flight saves. Stay concealed until an actual answer.
+        conceal();
+        window.addEventListener('online', resume, { once: true });
+        reconnect = document.getElementById('canvas-reconnect');
+        if (reconnect && !reconnect.open) {
+          reconnect.oncancel = event => event.preventDefault();
+          reconnect.querySelector('button').onclick = resume;
+          reconnect.showModal();
+        }
+        return;
       } else if (!conflict && (!database || current(epoch))) {
         // A failed connection alone need not retire an admitted page.
         window.addEventListener('online', resume, { once: true });
@@ -239,25 +258,26 @@ async function start(resuming = false) {
 function checkLogin(resuming) {
   checking ??= start(resuming).finally(() => {
     checking = undefined;
-    if (gallery) document.documentElement.classList.remove('checking-gallery-login');
+    if (gallery && !reconnect) document.documentElement.classList.remove('checking-gallery-login');
   });
   return checking;
 }
 
-export const managesGallerySession = gallery;
 export const started = checkLogin(false);
 
 function resume() {
   if (!document.documentElement.hidden) checkLogin(true);
 }
 
-if (gallery) {
+if (gallery || canvas) {
   // A frozen document must get a new authenticated listing before reappearing.
   window.addEventListener('pagehide', event => {
     placeholders?.abort();
     if (event.persisted) document.documentElement.hidden = true;
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+}
+if (gallery) {
   window.addEventListener('storage', event => {
     if (event.key !== name && event.key !== null) return;
     if (event.storageArea !== localStorage || current(epoch)) return;
@@ -288,13 +308,13 @@ if (gallery) {
     const elapsed = Date.now() - away;
     away = undefined;
     returns++;
-    if (!(elapsed >= 0 && elapsed < 60000) && !document.querySelector('meta[name="clerk-session-user"]')?.content) {
+    if (!enabled || (!(elapsed >= 0 && elapsed < 60000) && !document.querySelector('meta[name="clerk-session-user"]')?.content)) {
       conceal();
     }
     resume();
   });
   if (window.cookieStore) window.cookieStore.addEventListener('change', checkRedirect);
-  else setInterval(checkRedirect, 2000);
+  else if (enabled) setInterval(checkRedirect, 2000);
 }
 
 export function clearSavedPictures() {

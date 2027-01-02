@@ -3,11 +3,14 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func TestCanvasReadableArtifacts(t *testing.T) {
@@ -85,4 +88,39 @@ func TestCanvasWindowRetainsViewerScope(t *testing.T) {
 	normal := in.get(t, path, in.cookieOne).Body.String()
 	assert.Contains(t, normal, `id="pip"`)
 	assert.NotContains(t, normal, "data-canvas-window")
+}
+
+func TestCanvasRevisionTracksOnlyTheViewersRows(t *testing.T) {
+	in := newGrantedInstance(t)
+	ctx := t.Context()
+	path := "/artifacts/" + in.granted
+	revision := func(cookie *http.Cookie) string {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, path+"/widget/viewer/open", nil)
+		request.AddCookie(cookie)
+		request.Header.Set("HX-Request", "true")
+		request.Header.Set("X-Jigsmith-Canvas", "true")
+		response := httptest.NewRecorder()
+		in.ro.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code)
+		version := response.Header().Get("X-Jigsmith-Canvas-Revision")
+		require.NotEmpty(t, version)
+		viewer := in.get(t, path+"?canvas=1", cookie)
+		require.Contains(t, viewer.Body.String(), `data-canvas-revision="`+version+`"`)
+		return version
+	}
+
+	owner := revision(in.cookieOne)
+	recipient := revision(in.cookieTwo)
+	require.NotEqual(t, owner, recipient)
+	require.NoError(t, in.ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(in.ownerOne), in.granted, "note", "private"))
+	assert.NotEqual(t, owner, revision(in.cookieOne))
+	assert.Equal(t, recipient, revision(in.cookieTwo))
+
+	require.NoError(t, in.ro.cfg.Store.UpdateArtifact(ctx, in.ownerOne, in.granted,
+		map[string]any{"share_state_mode": store.ShareStateShared}))
+	shared := revision(in.cookieTwo)
+	require.NotEqual(t, recipient, shared)
+	require.NoError(t, in.ro.cfg.Store.SetStateAsViewer(ctx, store.ViewerID(in.ownerOne), in.granted, "note", "shared"))
+	assert.NotEqual(t, shared, revision(in.cookieTwo))
 }

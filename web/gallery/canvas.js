@@ -68,7 +68,9 @@ function frame(now) {
     if (!flying && to !== 'focus' && !moving) land();
   }
   surface.paint(flight, controls.drag, moving || flying || controls.busy, priority);
-  if (focusAfterPaint) {
+  // Focusing a newly created button forces style and layout immediately.
+  // Keep that work out of the first moving frame. A new touch cancels it.
+  if (focusAfterPaint && !flying) {
     if (focusAfterPaint() !== false) focusAfterPaint = null;
   }
   if (world.moves.size || flying || flight?.motion.goal) {
@@ -87,8 +89,10 @@ function focused() { return flight?.to === 'focus'; }
 // A returning window is still a target. Catch it without waiting for the
 // spring to settle, destroying its document or starting a second launch.
 function catchWindow(item) {
-  if (!flight?.full || flight.to === 'focus' || flight.item !== item) return false;
-  change(item, 'focus');
+  if (flight?.item !== item || flight.to === 'focus') return false;
+  if (flight.full) change(item, 'focus');
+  else if (flight.to === 'glance' && item.live) change(item, 'window');
+  else return false;
   return true;
 }
 
@@ -189,8 +193,7 @@ function change(item, to, fromHistory = false) {
     controls.setHand(false);
     flight.full = true;
     if (!fromHistory) focusHistory(item);
-    // A live window's Back button becomes visible partway through the
-    // expansion. An earlier focus attempt on that hidden control is lost.
+    // A live window's Back button is hidden until the full bar appears.
     focusAfterPaint = () => {
       const button = surface.views.get(item)?.root.querySelector('.window.full .back');
       if (!button) return false;

@@ -174,8 +174,8 @@ export function gestures(world, surface, app) {
     app.wake();
   }
 
-  function cancel() {
-    if (gesture) restoreGrab();
+  function reset() {
+    if (gesture) suppressClick = true;
     gesture = null;
     pointers.clear();
     space = false;
@@ -183,9 +183,26 @@ export function gestures(world, surface, app) {
     app.wake();
   }
 
+  function cancel() {
+    if (gesture) restoreGrab();
+    reset();
+  }
+
+  // Native navigation supplies the next destination. Restoring a held
+  // window here would push the entry the browser has just left.
+  window.addEventListener('popstate', () => {
+    if (gesture?.kind === 'home') {
+      gesture.flight.held = false;
+      reset();
+    } else if (gesture) cancel();
+  });
   stage.addEventListener('pointerdown', down);
   stage.addEventListener('pointermove', update);
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(name, end);
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  // Removing a captured element retargets this event to the document,
+  // outside the stage. Forget that pointer before the next pinch.
+  document.addEventListener('lostpointercapture', end, true);
   stage.addEventListener('click', event => {
     if (event.detail && (suppressClick || hand || space)) {
       event.preventDefault();

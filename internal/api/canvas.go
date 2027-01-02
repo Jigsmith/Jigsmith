@@ -19,6 +19,18 @@ type canvasItem struct {
 	Hue      int    `json:"hue"`
 }
 
+// A preview and a newly opened viewer can start with different state even
+// when the viewer itself never receives a live update. Compare only the
+// same viewer's effective rows and widget, after the normal access check.
+func (ro *Router) canvasRevision(r *http.Request, a *store.Artifact) string {
+	if a.WidgetBlobID == "" || publicVisitor(r.Context()) {
+		return ""
+	}
+	principal := a.StatePrincipal(stateViewer(r))
+	state := ro.stateFeed.Revision(a.ID, int64(principal))
+	return store.ContentRevision(a.WidgetBlobID + ":" + state)
+}
+
 // Only the index travels with the page. The existing viewer and glance
 // endpoints check access again when the canvas actually needs a document.
 func (ro *Router) canvas(w http.ResponseWriter, r *http.Request) {

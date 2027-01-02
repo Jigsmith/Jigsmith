@@ -207,6 +207,10 @@
     "message": "This artifact couldn’t open. Check your connection or access.",
     "description": "Message in a window when the viewer failed to load."
   },
+  "templates.canvas.reconnect": {
+    "message": "Your windows are still open. Reconnect to confirm your sign-in.",
+    "description": "Shown while the canvas is hidden after an interrupted login check."
+  },
   "templates.canvas.resize": {
     "message": "Resize window",
     "description": "Drag handle at the bottom right of a window. It also accepts arrow keys."

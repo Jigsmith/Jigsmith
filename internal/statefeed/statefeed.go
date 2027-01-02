@@ -20,13 +20,45 @@ package statefeed
 import (
 	"sync"
 	"sync/atomic"
+
+	"github.com/google/uuid"
 )
 
 // Broker fans out state-change notifications to subscribers of one artifact.
 // The zero value is not usable; call New.
 type Broker struct {
-	mu   sync.Mutex
-	subs map[string]map[*Subscription]struct{}
+	mu        sync.Mutex
+	subs      map[string]map[*Subscription]struct{}
+	revisions map[scope]string
+}
+
+type scope struct {
+	artifactID string
+	principal  int64
+}
+
+const maxRevisions = 512
+
+// Revision lets a sleeping preview compare its state with a later visit
+// without an open stream or a second state read. Only requested scopes
+// occupy space. Eviction or process restart causes a harmless refresh.
+// The opaque strings have no authority and convey no write counts.
+func (b *Broker) Revision(artifactID string, principal int64) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	key := scope{artifactID, principal}
+	if value := b.revisions[key]; value != "" {
+		return value
+	}
+	if len(b.revisions) >= maxRevisions {
+		clear(b.revisions)
+	}
+	value := uuid.NewString()
+	if b.revisions == nil {
+		b.revisions = make(map[scope]string)
+	}
+	b.revisions[key] = value
+	return value
 }
 
 // New returns an empty broker.
@@ -90,6 +122,7 @@ func (s *Subscription) Close() {
 func (b *Broker) Publish(artifactID string, principal int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	delete(b.revisions, scope{artifactID, principal})
 	for s := range b.subs[artifactID] {
 		if s.principal.Load() != principal {
 			continue

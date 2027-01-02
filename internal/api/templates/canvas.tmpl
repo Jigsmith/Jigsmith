@@ -1,5 +1,5 @@
 {{define "canvas"}}<!doctype html>
-<html lang="{{lang}}" data-gallery-theme="{{.Theme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.PictureTime}}"{{end}}>
+<html lang="{{lang}}" data-canvas data-gallery-theme="{{.Theme}}"{{if .PictureSession}} data-picture-session="{{.PictureSession}}" data-picture-time="{{.PictureTime}}"{{end}}>
 <head>
 <meta charset="utf-8">
 {{template "galleryPictureHead" false}}
@@ -83,6 +83,10 @@
   </div>
 </template>
 
+<dialog class="modal-dialog" id="canvas-reconnect" aria-labelledby="reconnect-message">
+  <p id="reconnect-message">{{msg "templates.canvas.reconnect"}}</p>
+  <button type="button" class="btn">{{msg "templates.common.tryAgain"}}</button>
+</dialog>
 <dialog class="modal-dialog" id="finder" data-controller="modal" aria-labelledby="finder-title">
   <div class="modal-header"><h2 id="finder-title">{{msg "templates.canvas.artifacts"}}</h2>{{template "modalClose"}}</div>
   <input type="search" id="filter" autofocus autocomplete="off" placeholder="{{msg "templates.common.searchArtifacts"}}" aria-label="{{msg "templates.common.searchArtifacts"}}">

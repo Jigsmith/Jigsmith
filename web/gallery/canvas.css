@@ -16,6 +16,9 @@ body{
 }
 [hidden]{display:none!important}
 html.checking-gallery-login,html.checking-gallery-login *{visibility:hidden!important}
+#canvas-reconnect,#canvas-reconnect *{visibility:visible!important}
+#canvas-reconnect{width:min(340px,90vw);padding:22px;text-align:center}
+#canvas-reconnect p{margin:0 0 16px;line-height:1.45}
 :where(button:not(.btn),.bar a){margin:0;padding:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;
   display:flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;touch-action:manipulation}
 button,a{-webkit-touch-callout:none}
