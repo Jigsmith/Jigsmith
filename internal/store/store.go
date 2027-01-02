@@ -14,7 +14,7 @@ var (
 	// ErrNotFound means the row (or an owner-scoped row it references) does not exist.
 	ErrNotFound = errors.New("not found")
 	// ErrDuplicateName means a name uniqueness constraint was violated —
-	// per-owner for tags and collections, instance-wide for a local login
+	// per-owner for tags, instance-wide for a local login
 	// name (av-rzvf), which has only one namespace because there is only one
 	// user directory.
 	ErrDuplicateName = errors.New("name already exists")
@@ -189,12 +189,6 @@ type Artifact struct {
 	InitialHome HomeContent `json:"-"`
 	// InitialSetup is staged with a library agent's first source revision.
 	InitialSetup *ArtifactSetup `json:"-"`
-}
-
-type Collection struct {
-	ID      string `json:"id"`
-	OwnerID int64  `json:"owner_id"`
-	Name    string `json:"name"`
 }
 
 // ShareStateOwn is Artifact.ShareStateMode's default: a viewer using a shared
@@ -443,13 +437,10 @@ type ListOptions struct {
 	// OwnerID scopes the listing to one owner. It is not optional: the zero
 	// value matches no owner, so a caller that forgets it gets an empty list
 	// rather than everyone's library.
-	OwnerID     int64
-	Query       string
-	Tags        []string
-	Collections []string
-	// CollectionIDs requires membership in every given collection by stable ID.
-	CollectionIDs []string
-	// MatchAllFilters requires every named tag and collection, rather than any per axis.
+	OwnerID int64
+	Query   string
+	Tags    []string
+	// MatchAllFilters requires every named tag, rather than any.
 	MatchAllFilters bool
 	// SharedOnly keeps artifacts with a link or at least one grant. It never
 	// changes the owner scope.
@@ -458,7 +449,7 @@ type ListOptions struct {
 	Offset     int
 }
 
-// SharedListOptions filters a viewer's incoming grants. Tags and collections
+// SharedListOptions filters a viewer's incoming grants. Tags
 // belong to the artifact's owner; this space filters by owner instead.
 type SharedListOptions struct {
 	OwnerIDs []int64
@@ -496,7 +487,7 @@ type ArtifactSnapshot struct {
 //
 // Every method that names an artifact takes the requesting owner and filters
 // on it *in SQL* — for the artifact-child tables (state, origin decisions,
-// transcripts, shares, collection membership) through the owner-scoped EXISTS
+// transcripts, shares) through the owner-scoped EXISTS
 // subquery the tag joins use. Ownership is therefore a property of the query,
 // not a pre-check a future caller can forget to perform.
 //
@@ -516,7 +507,6 @@ type Store interface {
 	AssetStore
 	BlobQueueStore
 	OriginStore
-	CollectionStore
 	TagStore
 	StateStore
 	AgentStore
@@ -768,17 +758,6 @@ type OriginStore interface {
 	SetRuntimeOriginDecision(ctx context.Context, ownerID int64, artifactID, revision, setupID, origin, decision string) error
 	DeleteOriginDecision(ctx context.Context, ownerID int64, artifactID, origin string) error
 	ReplaceAllowedOrigins(ctx context.Context, ownerID int64, artifactID string, origins []string, source string) error
-}
-
-// CollectionStore manages collections scoped to their owner.
-type CollectionStore interface {
-	// Collections. The membership writes require both the artifact and the
-	// collection to belong to ownerID, so a shared id can never link one
-	// owner's artifact into another's shelf.
-	CreateCollection(ctx context.Context, c *Collection) error
-	ListCollections(ctx context.Context, ownerID int64) ([]*Collection, error)
-	AddArtifactToCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error
-	RemoveArtifactFromCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error
 }
 
 // TagStore manages tags scoped to their owner.

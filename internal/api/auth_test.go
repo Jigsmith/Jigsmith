@@ -383,7 +383,7 @@ func TestSessionOwnerScopesWrites(t *testing.T) {
 	assert.NotEqual(t, first.Value, second.Value)
 
 	create := func(session *http.Cookie, name string) {
-		req := httptest.NewRequest("POST", "/api/collections",
+		req := httptest.NewRequest("POST", "/api/tags",
 			strings.NewReader(`{"name":"`+name+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(session)
@@ -391,18 +391,18 @@ func TestSessionOwnerScopesWrites(t *testing.T) {
 		ro.ServeHTTP(w, req)
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	}
-	create(first, "one's shelf")
-	create(second, "two's shelf")
+	create(first, "one's tag")
+	create(second, "two's tag")
 
-	firstCollections, err := st.ListCollections(context.Background(), 1)
+	firstTags, err := st.ListTags(context.Background(), 1)
 	require.NoError(t, err)
-	require.Len(t, firstCollections, 1)
-	assert.Equal(t, "one's shelf", firstCollections[0].Name)
+	require.Len(t, firstTags, 1)
+	assert.Equal(t, "one's tag", firstTags[0].Name)
 
-	secondCollections, err := st.ListCollections(context.Background(), 2)
+	secondTags, err := st.ListTags(context.Background(), 2)
 	require.NoError(t, err)
-	require.Len(t, secondCollections, 1)
-	assert.Equal(t, "two's shelf", secondCollections[0].Name)
+	require.Len(t, secondTags, 1)
+	assert.Equal(t, "two's tag", secondTags[0].Name)
 }
 
 func TestCallbackRejectsBadFlows(t *testing.T) {

@@ -250,13 +250,10 @@ func TestSharedOnlyKeepsTheOwnerScopeAndFilters(t *testing.T) {
 	}
 	tag := &Tag{ID: "shared-tag", OwnerID: alice, Name: "work"}
 	require.NoError(t, s.CreateTag(ctx, tag))
-	collection := &Collection{ID: "shared-collection", OwnerID: alice, Name: "work"}
-	require.NoError(t, s.CreateCollection(ctx, collection))
 	for _, id := range []string{"1-private", "1-link", "1-grant"} {
 		require.NoError(t, s.AddArtifactTag(ctx, alice, id, tag.ID))
-		require.NoError(t, s.AddArtifactToCollection(ctx, alice, id, collection.ID))
 	}
-	filtered, err := s.ListArtifacts(ctx, ListOptions{OwnerID: alice, SharedOnly: true, Tags: []string{"work"}, Collections: []string{"work"}, Query: "chart", Limit: 1, Offset: 1})
+	filtered, err := s.ListArtifacts(ctx, ListOptions{OwnerID: alice, SharedOnly: true, Tags: []string{"work"}, Query: "chart", Limit: 1, Offset: 1})
 	require.NoError(t, err)
 	require.Len(t, filtered, 1)
 	assert.Equal(t, "1-grant", filtered[0].ID)

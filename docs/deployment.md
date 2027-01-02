@@ -115,7 +115,7 @@ no credential at all: `GET /api/artifacts` and `GET /api/artifacts/:id`, scoped
 to `PUBLIC_OWNER_ID`'s gallery. Nothing else changes. Every mutating method
 still requires the token or a session — a visitor cannot create, edit, or delete
 anything — and so does every other read, including artifact state, agent
-transcripts, tags, collections, shares, and the agent's provider key.
+transcripts, tags, shares, and the agent's provider key.
 
 **What a visitor does not get: your data inside the tools.** An artifact opened
 by an unauthenticated visitor renders with **no state inlined and no state
@@ -591,7 +591,7 @@ written and that person's gallery starts empty.
 
 **What each person gets.** Their own gallery, isolated in the database rather
 than in the interface: listing, reading, editing, deleting, artifact state,
-widgets, tags, collections and shares are all scoped to the owner behind the
+widgets, tags and shares are all scoped to the owner behind the
 session. Another user's artifact id answers exactly as an id that never existed
 does — `404`, never `403` — so the API cannot be used to find out what other
 people have.
@@ -1265,7 +1265,7 @@ is fine until you need it.
 
 > [!IMPORTANT]
 > **Litestream backs up the database, and nothing else.** It streams the SQLite
-> WAL, which holds your titles, tags, collections, shares, state and the *ids*
+> WAL, which holds your titles, tags, shares, state and the *ids*
 > of your artifact bodies — not the bodies. Restoring from Litestream alone
 > gives you a gallery whose every row survives and whose files do not, which is
 > not a recovered gallery. Back up your blobs too: the `blobs/` directory under

@@ -127,9 +127,6 @@ func (ro *Router) listArtifacts(w http.ResponseWriter, r *http.Request) {
 	if tags := q.Get("tags"); tags != "" {
 		opts.Tags = strings.Split(tags, ",")
 	}
-	if cols := q.Get("collections"); cols != "" {
-		opts.Collections = strings.Split(cols, ",")
-	}
 
 	artifacts, err := ro.cfg.Store.ListArtifacts(r.Context(), opts)
 	if err != nil {

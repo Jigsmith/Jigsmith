@@ -71,7 +71,7 @@ data changed. Keep the same business rules usable in an exported HTML file.
 
 - **8.1 Capture.** Upload or paste HTML, or snapshot a URL with optional asset
   vendoring. Refetch only on request. Failure leaves the tool unchanged.
-- **8.2 Rediscover.** Organize with collections and tags. Search titles,
+- **8.2 Rediscover.** Organize with tags. Search titles,
   visible source text and tags. Optional [widgets](widgets.md#what-a-widget-is) show read-only
   summaries. Clicking the card opens the tool.
 - **8.3 Resume.** Save on a phone. Notify the tool open on a laptop through

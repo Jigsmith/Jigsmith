@@ -89,11 +89,11 @@ func (s *SQLiteStore) GetAccountSummary(ctx context.Context, userID int64) (Acco
 // is a second place to update when the schema moves, and the one that gets
 // forgotten is the one that leaves data behind.
 //
-//   - `artifacts` (owner_id) — takes artifact_tags, artifact_collections,
+//   - `artifacts` (owner_id) — takes artifact_tags,
 //     artifact_network_origins, share_links, share_grants, agent_transcripts and artifact_state
 //     with it by ON DELETE CASCADE, and keeps artifacts_fts in step through
 //     the triggers migration 010 installed.
-//   - `tags`, `collections`, `agent_keys`, `agent_grants` (owner_id) — no cascade reaches
+//   - `tags`, `agent_keys`, `agent_grants` (owner_id) — no cascade reaches
 //     these, since nothing about an artifact owns them; deleted here.
 //   - `connections` (owner_id), `artifact_connection_grants` (viewer_id),
 //     and `artifact_connection_data_policies` (viewer_id)
@@ -178,7 +178,6 @@ func (s *SQLiteStore) deleteAccount(ctx context.Context, userID int64, hosted bo
 	for _, stmt := range []string{
 		"DELETE FROM artifacts WHERE owner_id = ?",
 		"DELETE FROM tags WHERE owner_id = ?",
-		"DELETE FROM collections WHERE owner_id = ?",
 		"DELETE FROM agent_keys WHERE owner_id = ?",
 		"DELETE FROM agent_grants WHERE owner_id = ?",
 		"DELETE FROM owner_library_look WHERE owner_id = ?",

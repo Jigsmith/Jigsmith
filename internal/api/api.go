@@ -59,7 +59,6 @@ type Store interface {
 	store.AssetStore
 	store.BlobQueueStore
 	store.OriginStore
-	store.CollectionStore
 	store.TagStore
 	store.StateStore
 	store.AgentStore
@@ -782,9 +781,6 @@ func (ro *Router) setupRoutes() {
 				// open for a whole agent turn.
 				r.Post("/widget/generate", ro.generateWidget)
 				r.Post("/themes/update", ro.updateArtifactThemes)
-				// Artifact-centric collection membership routes
-				r.Post("/collections/{collectionID}", ro.addArtifactToCollection)
-				r.Delete("/collections/{collectionID}", ro.removeArtifactFromCollection)
 				// Artifact-centric tag routes
 				r.Post("/tags/{tagID}", ro.addArtifactTag)
 				r.Delete("/tags/{tagID}", ro.removeArtifactTag)
@@ -849,13 +845,6 @@ func (ro *Router) setupRoutes() {
 		r.Post("/api/connections/vendor/begin", ro.beginConnectionVendor)
 		r.Post("/api/connections/vendor/complete", ro.completeConnectionVendor)
 		r.With(ro.adminOnly).Get("/api/admin/connector-usage", ro.connectorUsage)
-
-		r.Route("/api/collections", func(r chi.Router) {
-			r.Get("/", ro.listCollections)
-			r.Post("/", ro.createCollection)
-			r.Post("/{collectionID}/artifacts/{artifactID}", ro.addArtifactToCollection)
-			r.Delete("/{collectionID}/artifacts/{artifactID}", ro.removeArtifactFromCollection)
-		})
 
 		r.Route("/api/tags", func(r chi.Router) {
 			r.Get("/", ro.listTags)

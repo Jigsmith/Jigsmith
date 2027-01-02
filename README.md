@@ -162,7 +162,7 @@ alternatives (Homebrew, the install script, CI setup).
 ## API
 
 The full HTTP API reference — every route plus the ingest, network-allowlist,
-state (cross-device sync), collection/tag, agent, sharing, and render-surface
+state (cross-device sync), tag, agent, sharing, and render-surface
 flows — lives in [docs/api.md](./docs/api.md).
 
 ## Security model

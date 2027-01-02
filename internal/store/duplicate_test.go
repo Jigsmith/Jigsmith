@@ -24,8 +24,6 @@ func TestDuplicateArtifactOptionsAndIndependentMetadata(t *testing.T) {
 				require.NoError(t, s.SetState(ctx, OwnerID(alice), "source", ViewerID(bob), "private", "viewer data"))
 				require.NoError(t, s.CreateTag(ctx, &Tag{ID: "tag", OwnerID: alice, Name: "tools"}))
 				require.NoError(t, s.AddArtifactTag(ctx, alice, "source", "tag"))
-				require.NoError(t, s.CreateCollection(ctx, &Collection{ID: "collection", OwnerID: alice, Name: "Work"}))
-				require.NoError(t, s.AddArtifactToCollection(ctx, alice, "source", "collection"))
 				createdLink, createdLinkErr := s.CreateAnonymousLink(ctx, alice, "source")
 				require.NoError(t, createdLinkErr)
 				recipient := bob
@@ -48,7 +46,7 @@ func TestDuplicateArtifactOptionsAndIndependentMetadata(t *testing.T) {
 				assert.Equal(t, []string{"https://allowed.example"}, a.NetworkAllowlist)
 				require.Len(t, a.Tags, 1)
 				assert.Equal(t, "tag", a.Tags[0].ID)
-				matches, err := s.ListArtifacts(ctx, ListOptions{OwnerID: alice, Collections: []string{"Work"}, Query: "searchablecopyterm"})
+				matches, err := s.ListArtifacts(ctx, ListOptions{OwnerID: alice, Tags: []string{"tools"}, Query: "searchablecopyterm"})
 				require.NoError(t, err)
 				require.Len(t, matches, 1)
 				assert.Equal(t, "copy", matches[0].ID)

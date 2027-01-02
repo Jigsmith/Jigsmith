@@ -260,21 +260,13 @@ func (in *deleteInstance) seedLibrary(t *testing.T) string {
 	require.Equal(t, http.StatusNoContent, in.do(t, http.MethodPut, "/api/artifacts/"+id+"/state",
 		map[string]any{"key": "runs", "value": "12"}).Code)
 
-	// A tag and a collection, attached — the two owner-scoped tables no
-	// cascade from `artifacts` reaches.
+	// An attached tag: owner-scoped, and reached by no cascade from `artifacts`.
 	tag := in.do(t, http.MethodPost, "/api/tags", map[string]any{"name": "fitness"})
 	require.Equal(t, http.StatusCreated, tag.Code, tag.Body.String())
 	var tagResp store.Tag
 	require.NoError(t, json.Unmarshal(tag.Body.Bytes(), &tagResp))
 	require.Equal(t, http.StatusNoContent,
 		in.do(t, http.MethodPost, "/api/artifacts/"+id+"/tags/"+tagResp.ID, nil).Code)
-
-	col := in.do(t, http.MethodPost, "/api/collections", map[string]any{"name": "Health"})
-	require.Equal(t, http.StatusCreated, col.Code, col.Body.String())
-	var colResp store.Collection
-	require.NoError(t, json.Unmarshal(col.Body.Bytes(), &colResp))
-	require.Equal(t, http.StatusNoContent,
-		in.do(t, http.MethodPost, "/api/artifacts/"+id+"/collections/"+colResp.ID, nil).Code)
 
 	share := in.do(t, http.MethodPost, "/api/shares", map[string]any{"artifact_id": id})
 	require.Equal(t, http.StatusCreated, share.Code, share.Body.String())
@@ -377,7 +369,7 @@ func TestProfileDeleteSectionCountsLiveShares(t *testing.T) {
 // An account with no shares is not warned about links that will stop working;
 // that sentence is noise on a library nobody has ever linked to.
 //
-// What it *is* still told is the inventory — "your tags, collections and share
+// What it *is* still told is the inventory — "your tags and share
 // links" — which describes the operation rather than this account, and is true
 // whether or not one was ever minted. The two are different sentences and only
 // the second is conditional.
@@ -453,10 +445,6 @@ func TestDeleteAccountErasesTheLibraryAndItsBytes(t *testing.T) {
 	tags, err := in.st.ListTags(ctx, in.member.ID)
 	require.NoError(t, err)
 	assert.Empty(t, tags)
-
-	cols, err := in.st.ListCollections(ctx, in.member.ID)
-	require.NoError(t, err)
-	assert.Empty(t, cols)
 
 	key, err := in.st.GetAgentKey(ctx, in.member.ID)
 	require.NoError(t, err)

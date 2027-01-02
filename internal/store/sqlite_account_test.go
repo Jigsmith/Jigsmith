@@ -87,8 +87,6 @@ var accountTables = map[string]accountTable{
 		"SELECT COUNT(*) FROM artifacts WHERE owner_id = ?1"},
 	"tags": {reachExplicit, "owner-scoped and reached by no cascade; nothing about an artifact owns a tag",
 		"SELECT COUNT(*) FROM tags WHERE owner_id = ?1"},
-	"collections": {reachExplicit, "owner-scoped and reached by no cascade, for the same reason as tags",
-		"SELECT COUNT(*) FROM collections WHERE owner_id = ?1"},
 	"agent_grants": {reachExplicit, "owner-issued library credentials, removed explicitly because no users FK exists on no-login instances",
 		"SELECT COUNT(*) FROM agent_grants WHERE owner_id = ?1"},
 	"owner_library_look": {reachExplicit, "the owner's library-default look, removed explicitly because no-login owners have no users row to cascade from",
@@ -120,8 +118,6 @@ var accountTables = map[string]accountTable{
 
 	"artifact_tags": {reachCascade, "cascades from artifacts(id)",
 		"SELECT COUNT(*) FROM artifact_tags WHERE artifact_id = '" + deletedArtifact + "'"},
-	"artifact_collections": {reachCascade, "cascades from artifacts(id)",
-		"SELECT COUNT(*) FROM artifact_collections WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_network_origins": {reachCascade, "cascades from artifacts(id)",
 		"SELECT COUNT(*) FROM artifact_network_origins WHERE artifact_id = '" + deletedArtifact + "'"},
 	"agent_transcripts": {reachCascade, "cascades from artifacts(id)",
@@ -311,10 +307,6 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	tag := &Tag{ID: "member-tag", OwnerID: member.ID, Name: "fitness"}
 	require.NoError(t, s.CreateTag(ctx, tag))
 	require.NoError(t, s.AddArtifactTag(ctx, member.ID, deletedArtifact, tag.ID))
-
-	col := &Collection{ID: "member-collection", OwnerID: member.ID, Name: "Health"}
-	require.NoError(t, s.CreateCollection(ctx, col))
-	require.NoError(t, s.AddArtifactToCollection(ctx, member.ID, deletedArtifact, col.ID))
 
 	require.NoError(t, s.SetOriginDecision(ctx, member.ID, deletedArtifact,
 		"https://api.example.test", "allow", "user"))

@@ -29,16 +29,12 @@ func TestCaptureGalleryFilters(t *testing.T) {
 		require.NoError(t, in.ro.cfg.Store.UpdateArtifact(context.Background(), in.ownerOne, fmt.Sprintf("shared-%03d", i), map[string]any{"title": title}))
 	}
 	ctx := context.Background()
-	for i, name := range []string{"Reading", "Projects"} {
-		require.NoError(t, in.ro.cfg.Store.CreateCollection(ctx, &store.Collection{ID: fmt.Sprintf("collection-%d-%d", in.ownerOne, i), OwnerID: in.ownerOne, Name: name}))
-	}
 	for i, name := range []string{"Work", "Read later"} {
 		require.NoError(t, in.ro.cfg.Store.CreateTag(ctx, &store.Tag{ID: fmt.Sprintf("tag-%d-%d", in.ownerOne, i), OwnerID: in.ownerOne, Name: name, Color: []string{"#2563eb", "#d97706"}[i]}))
 	}
 	for i := range 12 {
 		id := fmt.Sprintf("shared-%03d", i)
 		require.NoError(t, in.ro.cfg.Store.AddArtifactTag(ctx, in.ownerOne, id, fmt.Sprintf("tag-%d-0", in.ownerOne)))
-		require.NoError(t, in.ro.cfg.Store.AddArtifactToCollection(ctx, in.ownerOne, id, fmt.Sprintf("collection-%d-0", in.ownerOne)))
 	}
 	app := httptest.NewServer(in.ro)
 	defer app.Close()
@@ -55,7 +51,7 @@ func TestCaptureGalleryFilters(t *testing.T) {
 		name          string
 		width, height int
 	}{{"01-filters-desktop.png", 1280, 900}, {"02-filters-phone.png", 390, 844}} {
-		cmd := exec.Command("shot-scraper", app.URL+"/?collection="+fmt.Sprintf("collection-%d-0", in.ownerOne)+"&tag=Work", "--auth", auth, "--width", strconv.Itoa(v.width), "--height", strconv.Itoa(v.height), "--wait", "500", "--output", filepath.Join(out, v.name))
+		cmd := exec.Command("shot-scraper", app.URL+"/?tag=Work", "--auth", auth, "--width", strconv.Itoa(v.width), "--height", strconv.Itoa(v.height), "--wait", "500", "--output", filepath.Join(out, v.name))
 		if v.width < 768 {
 			cmd.Args = append(cmd.Args, "--javascript", `document.querySelector(".gallery-filter-trigger").click()`)
 		}

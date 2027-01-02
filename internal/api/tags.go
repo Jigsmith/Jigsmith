@@ -12,78 +12,6 @@ import (
 	"github.com/momja/Jigsmith/internal/store"
 )
 
-func (ro *Router) listCollections(w http.ResponseWriter, r *http.Request) {
-	ownerID := ownerIDFromCtx(r.Context())
-	collections, err := ro.cfg.Store.ListCollections(r.Context(), ownerID)
-	if err != nil {
-		serverError(w, r, "list collections", err)
-		return
-	}
-	if collections == nil {
-		collections = []*store.Collection{}
-	}
-	writeJSON(w, http.StatusOK, collections)
-}
-
-type createCollectionRequest struct {
-	Name string `json:"name"`
-}
-
-func (ro *Router) createCollection(w http.ResponseWriter, r *http.Request) {
-	var req createCollectionRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	if req.Name == "" {
-		http.Error(w, messages.Text(requestLocale(r), "server.api.collections.nameRequired"), http.StatusBadRequest)
-		return
-	}
-
-	ownerID := ownerIDFromCtx(r.Context())
-	c := &store.Collection{
-		ID:      uuid.New().String(),
-		OwnerID: ownerID,
-		Name:    req.Name,
-	}
-
-	if err := ro.cfg.Store.CreateCollection(r.Context(), c); err != nil {
-		serverError(w, r, "create collection", err)
-		return
-	}
-
-	writeJSON(w, http.StatusCreated, c)
-}
-
-func (ro *Router) addArtifactToCollection(w http.ResponseWriter, r *http.Request) {
-	collectionID := chi.URLParam(r, "collectionID")
-	artifactID := urlParamID(r, "artifactID")
-
-	ownerID := ownerIDFromCtx(r.Context())
-	if err := ro.cfg.Store.AddArtifactToCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
-		writeArtifactError(w, r, "add artifact to collection", err)
-		return
-	}
-
-	slog.DebugContext(r.Context(), "artifact added to collection",
-		slog.String("artifact_id", artifactID), slog.String("collection_id", collectionID))
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (ro *Router) removeArtifactFromCollection(w http.ResponseWriter, r *http.Request) {
-	collectionID := chi.URLParam(r, "collectionID")
-	artifactID := urlParamID(r, "artifactID")
-
-	ownerID := ownerIDFromCtx(r.Context())
-	if err := ro.cfg.Store.RemoveArtifactFromCollection(r.Context(), ownerID, artifactID, collectionID); err != nil {
-		writeArtifactError(w, r, "remove artifact from collection", err)
-		return
-	}
-
-	slog.DebugContext(r.Context(), "artifact removed from collection",
-		slog.String("artifact_id", artifactID), slog.String("collection_id", collectionID))
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (ro *Router) listTags(w http.ResponseWriter, r *http.Request) {
 	ownerID := ownerIDFromCtx(r.Context())
 	tags, err := ro.cfg.Store.ListTags(r.Context(), ownerID)
@@ -103,7 +31,7 @@ func writeTagError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.notFound"))
 	case errors.Is(err, store.ErrDuplicateName):
-		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.collections.tagNameAlreadyExists"))
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.tags.tagNameAlreadyExists"))
 	default:
 		slog.ErrorContext(r.Context(), "tag mutation failed",
 			slog.String("err", err.Error()),
@@ -123,7 +51,7 @@ func (ro *Router) createTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.collections.nameRequired"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.tags.nameRequired"))
 		return
 	}
 
@@ -162,7 +90,7 @@ func (ro *Router) updateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name != nil && *req.Name == "" {
-		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.collections.nameCannotEmpty"))
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.tags.nameCannotEmpty"))
 		return
 	}
 

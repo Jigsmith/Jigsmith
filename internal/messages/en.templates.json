@@ -2711,7 +2711,7 @@
   },
   "templates.galleryGrid.addFilter": {
     "message": "Add {label} filter",
-    "description": "In the gallery. Accessible label of a filter option. {label} is a tag, collection or owner name."
+    "description": "In the gallery. Accessible label of a filter option. {label} is a tag or owner name."
   },
   "templates.galleryGrid.artifactsFound": {
     "one": "{count} artifact.",
@@ -2773,7 +2773,7 @@
   },
   "templates.galleryGrid.removeFilter": {
     "message": "Remove {label} filter",
-    "description": "In the gallery. Accessible label of an active filter chip. {label} is a tag, collection or owner name."
+    "description": "In the gallery. Accessible label of an active filter chip. {label} is a tag or owner name."
   },
   "templates.galleryGrid.searching": {
     "message": "Searching your gallery…",

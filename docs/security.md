@@ -189,7 +189,7 @@ for two reasons which both have to hold:
    `SameSite` attribute, so the browser default is weaker than the value.
 2. Lax **does send the cookie on a cross-site top-level GET** — which is safe
    only because **no GET route mutates**. Every `r.Get` in the API group is a
-   read: list, detail, state, widget, transcripts, agent key, collections, tags.
+   read: list, detail, state, widget, transcripts, agent key, tags.
 
 The property is "every GET is a *read*", deliberately not "every GET is
 *authenticated*". A public instance (av-4ac9) serves some of those reads with no
@@ -327,7 +327,7 @@ Sessions (§1.4) and public mode ended that, and left a real defect behind
 (av-5imk). A logged-in user loaded a page and was handed the operator's
 full-authority service credential. Logging out deleted the session row — but not
 the token in page source they had already loaded. That token grants write
-authority over every artifact, every collection, the share table and the BYO
+authority over every artifact, the share table and the BYO
 provider key; it is not per-user, so it cannot be revoked for one person; it can
 only be rotated for everyone. **Logout did not revoke API access**, which is the
 one property opaque server-side sessions were chosen to provide.
@@ -1546,7 +1546,7 @@ download bridge is UX and the sandbox is the wall (§4).
   artifact route is out of reach until someone adds it here on purpose.
 
   Everything else is refused — the BYO provider key, shares, deletes, tags,
-  collections, transcripts, `widget/generate` (a session may not start
+  transcripts, `widget/generate` (a session may not start
   another session), listing the library, and every other artifact in it.
 - This is the per-**artifact** half of the boundary. The credential's owner
   becomes the request's `ownerID`, so the owner-scoped Store methods (av-ep8k)

@@ -49,7 +49,7 @@ its owner**, read and write their widgets, read their saved state, list and
 call [approved actions](hosted-actions.md#synchronous-api), and read asset
 metadata. Incoming shares and other owners' artifacts return 404. The route
 allowlist also refuses direct state writes and erasure, artifact deletion,
-shares/grants, origin-decision routes, versions/restore, tags/collections,
+shares/grants, origin-decision routes, versions/restore, tags,
 duplicate, refetch, imports/exports, account/admin, pages and partials. Only source and widget changes create restorable versions.
 
 Ordinary API validation, quotas and revision preconditions still apply.
@@ -264,7 +264,7 @@ authorization-server discovery and the OAuth flow stay on the core.
 
 ```
 POST   /api/artifacts              Ingest an artifact (inline body, or url to fetch once)
-GET    /api/artifacts              List artifacts (?q=search&tags=a,b&collections=c)
+GET    /api/artifacts              List artifacts (?q=search&tags=a,b)
 GET    /api/artifacts/:id          Get artifact metadata (?body=true for source)
 PATCH  /api/artifacts/:id          Update title, body, network_allowlist, etc.
                                    (network_allowlist is the whole approved set; it
@@ -732,14 +732,9 @@ Use the original stream ID for both requests because a resumed conversation
 can reuse a session ID. Starting a job returns `503` when the `pi` binary is
 absent and `412` when no provider key is configured.
 
-## Collections & Tags
+## Tags
 
 ```
-GET    /api/collections                              List collections
-POST   /api/collections                              Create collection {"name":"..."}
-POST   /api/artifacts/:id/collections/:collectionID  Add to collection
-DELETE /api/artifacts/:id/collections/:collectionID  Remove from collection
-
 GET    /api/tags                                     List tags
 POST   /api/tags                                     Create tag {"name":"..."}
 PATCH  /api/tags/:id                                 Rename or recolor a tag
@@ -937,7 +932,7 @@ Without login the panel uses the render URL directly.
 DELETE /api/account                {"confirm":"delete my gallery"}   → 204
 ```
 
-Erases the caller's account and everything this instance holds for it: every artifact and its file (bytes, not only rows), all saved state, tags, collections, share links, the stored agent key and its transcripts, and the `users` row itself. It is permanent — there is no soft delete, no trash and no snapshot — and it revokes every share link over that library at once, for holders who have no account here and are not notified.
+Erases the caller's account and everything this instance holds for it: every artifact and its file (bytes, not only rows), all saved state, tags, share links, the stored agent key and its transcripts, and the `users` row itself. It is permanent — there is no soft delete, no trash and no snapshot — and it revokes every share link over that library at once, for holders who have no account here and are not notified.
 
 The route takes **no id**. It acts on the account the request's own session resolved to and cannot name another, which is why a session is the whole authorization for it; `/api/admin/*` is where acting on somebody else lives. A request carrying the service token instead of a session is answered `404`: that credential is not a person, and would otherwise resolve to the single-user default owner. The exact `confirm` phrase is required (`400` otherwise); the earlier phrase, `delete my library`, still works, and the instance's last enabled admin is refused (`409`) — promote somebody else first.
 

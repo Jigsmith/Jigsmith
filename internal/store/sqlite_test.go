@@ -358,7 +358,7 @@ func TestClearState(t *testing.T) {
 	require.NoError(t, s.ClearState(ctx, 1, "clear-a", 1))
 }
 
-func TestCollectionsAndTags(t *testing.T) {
+func TestTags(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 
@@ -367,23 +367,12 @@ func TestCollectionsAndTags(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	col := &Collection{ID: "col1", OwnerID: 1, Name: "My Collection"}
-	err = s.CreateCollection(ctx, col)
-	require.NoError(t, err)
-
-	err = s.AddArtifactToCollection(ctx, 1, "a1", "col1")
-	require.NoError(t, err)
-
 	tag := &Tag{ID: "tag1", OwnerID: 1, Name: "charts"}
 	err = s.CreateTag(ctx, tag)
 	require.NoError(t, err)
 
 	err = s.AddArtifactTag(ctx, 1, "a1", "tag1")
 	require.NoError(t, err)
-
-	cols, err := s.ListCollections(ctx, 1)
-	require.NoError(t, err)
-	assert.Len(t, cols, 1)
 
 	tags, err := s.ListTags(ctx, 1)
 	require.NoError(t, err)

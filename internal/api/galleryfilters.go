@@ -54,23 +54,15 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 		}
 		sections = append(sections, section)
 	} else {
-		collections, err := ro.cfg.Store.ListCollections(r.Context(), owner)
-		if err != nil {
-			return err
-		}
 		tags, err := ro.cfg.Store.ListTags(r.Context(), owner)
 		if err != nil {
 			return err
-		}
-		collectionSection := galleryFilterSection{Label: messages.Text(requestLocale(r), "server.api.galleryfilters.collections")}
-		for _, collection := range collections {
-			collectionSection.Options = append(collectionSection.Options, galleryFilterOption{Name: "collection", Value: collection.ID, Label: collection.Name})
 		}
 		tagSection := galleryFilterSection{Label: messages.Text(requestLocale(r), "server.api.galleryfilters.tags")}
 		for _, tag := range tags {
 			tagSection.Options = append(tagSection.Options, galleryFilterOption{Name: "tag", Value: tag.Name, Label: tag.Name, Color: color.Normalize(tag.Color)})
 		}
-		sections = append(sections, collectionSection, tagSection)
+		sections = append(sections, tagSection)
 	}
 	for _, section := range sections {
 		if len(section.Options) > 0 {
@@ -93,11 +85,9 @@ func (ro *Router) loadGalleryFilters(r *http.Request, gallery galleryDefinition,
 			}
 		}
 	}
-	// A missing axis must reject requested values too.
-	for _, name := range []string{"tag", "collection"} {
-		if len(r.URL.Query()[name]) > 0 && len(params[name]) == 0 {
-			return errGalleryFilter
-		}
+	// An account without tags must reject requested ones too.
+	if len(r.URL.Query()["tag"]) > 0 && len(params["tag"]) == 0 {
+		return errGalleryFilter
 	}
 	grid.Parameters = params
 
