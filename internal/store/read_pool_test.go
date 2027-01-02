@@ -59,7 +59,6 @@ func TestHotReadsDoNotWaitForWriterOrEachOther(t *testing.T) {
 		"space counts":     func() error { _, _, err := s.SpaceCounts(ctx, viewer); return err },
 		"activity":         func() error { _, err := s.ListArtifactActivity(ctx, owner.ID, 10, 0); return err },
 		"tags":             func() error { _, err := s.ListTags(ctx, owner.ID); return err },
-		"collections":      func() error { _, err := s.ListCollections(ctx, owner.ID); return err },
 		"library look":     func() error { _, err := s.GetLibraryLook(ctx, OwnerID(owner.ID)); return err },
 		"origin decisions": func() error { _, err := s.ListOriginDecisions(ctx, owner.ID, "tool"); return err },
 		"render assets":    func() error { _, err := s.ArtifactAssetsUnscoped(ctx, "tool"); return err },

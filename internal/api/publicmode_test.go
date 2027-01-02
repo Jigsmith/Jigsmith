@@ -125,7 +125,6 @@ func TestPublicModeOffLeavesAuthUnchanged(t *testing.T) {
 
 	authed := []string{
 		"/api/artifacts",
-		"/api/collections",
 		"/api/tags",
 		"/api/agent/key",
 	}
@@ -166,7 +165,6 @@ func TestPublicModeOnStillGuardsWrites(t *testing.T) {
 		{http.MethodDelete, "/api/artifacts/" + id + "/widget"},
 		{http.MethodPost, "/api/artifacts/" + id + "/widget/generate"},
 		{http.MethodPost, "/api/artifacts/" + id + "/themes/update"},
-		{http.MethodPost, "/api/collections"},
 		{http.MethodPost, "/api/tags"},
 		{http.MethodPost, "/api/shares"},
 		{http.MethodPut, "/api/agent/key"},
@@ -184,7 +182,6 @@ func TestPublicModeOnStillGuardsWrites(t *testing.T) {
 		"/api/artifacts/" + id + "/state",
 		"/api/artifacts/" + id + "/widget",
 		"/api/artifacts/" + id + "/transcripts",
-		"/api/collections",
 		"/api/tags",
 		"/api/agent/key",
 	}

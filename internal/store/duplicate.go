@@ -80,7 +80,6 @@ func (s *SQLiteStore) DuplicateArtifact(ctx context.Context, ownerID int64, sour
 	for _, statement := range []string{
 		`INSERT INTO artifact_network_origins (artifact_id, origin, decision, source) SELECT ?, origin, decision, source FROM artifact_network_origins WHERE artifact_id=?`,
 		`INSERT INTO artifact_tags (artifact_id, tag_id) SELECT ?, tag_id FROM artifact_tags WHERE artifact_id=?`,
-		`INSERT INTO artifact_collections (artifact_id, collection_id) SELECT ?, collection_id FROM artifact_collections WHERE artifact_id=?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, d.ID, sourceID); err != nil {
 			return false, err

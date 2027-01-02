@@ -727,15 +727,15 @@
     "message": "Sign out",
     "description": "Browser tab title of the hosted sign-out page."
   },
-  "server.api.collections.nameCannotEmpty": {
+  "server.api.tags.nameCannotEmpty": {
     "message": "name cannot be empty",
-    "description": "API error when renaming a tag or collection to an empty name."
+    "description": "API error when renaming a tag to an empty name."
   },
-  "server.api.collections.nameRequired": {
+  "server.api.tags.nameRequired": {
     "message": "name is required",
-    "description": "API error when creating a tag or collection without a name."
+    "description": "API error when creating a tag without a name."
   },
-  "server.api.collections.tagNameAlreadyExists": {
+  "server.api.tags.tagNameAlreadyExists": {
     "message": "a tag with that name already exists",
     "description": "API error when creating or renaming a tag to a name that is already used."
   },
@@ -921,7 +921,7 @@
   },
   "server.api.gallery.invalidFilter": {
     "message": "invalid gallery filter",
-    "description": "Error when a gallery page’s address asks to filter by a tag or collection that does not exist."
+    "description": "Error when a gallery page’s address asks to filter by a tag that does not exist."
   },
   "server.api.gallery.shareGrantsOwnData": {
     "one": "{count} person can open this artifact with their own saved data.",
@@ -982,10 +982,6 @@
   "server.api.gallery.widgetEmbed": {
     "message": "Glance embed code",
     "description": "Label of the field showing HTML for embedding the tool's glance in another site."
-  },
-  "server.api.galleryfilters.collections": {
-    "message": "Collections",
-    "description": "Heading of the collection filters in the gallery's filter panel."
   },
   "server.api.galleryfilters.owners": {
     "message": "Owners",

@@ -18,7 +18,7 @@ import (
 )
 
 // av-7jcq. Deleting an artifact used to drop the row, let the FK cascade take
-// its tags, collections, shares and state — and leave the body on disk
+// its tags, shares and state — and leave the body on disk
 // forever. Every assertion here reads the *filesystem*, deliberately: a test
 // written against the database rows passes against exactly the bug this ticket
 // exists to fix.

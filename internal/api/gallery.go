@@ -225,7 +225,7 @@ func cacheBust(url string) string {
 
 func (ro *Router) galleryIndex(w http.ResponseWriter, r *http.Request) {
 	// Existing library bookmarks retain their search/filter selection.
-	if r.URL.Query().Has("q") || r.URL.Query().Has("tag") || r.URL.Query().Has("collection") {
+	if r.URL.Query().Has("q") || r.URL.Query().Has("tag") {
 		http.Redirect(w, r, "/search?"+r.URL.RawQuery, http.StatusFound)
 		return
 	}

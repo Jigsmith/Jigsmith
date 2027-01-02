@@ -449,36 +449,23 @@ func listArtifactsQuery(opts ListOptions) (string, []any) {
 		args = append(args, opts.OwnerID)
 	}
 
-	// Each axis normally matches any value for compatibility with API callers.
-	// Gallery selections require every value, including stable collection IDs.
-	addMembership := func(values []string, table, join, column string) {
-		groups := [][]string{values}
-		if opts.MatchAllFilters {
-			groups = nil
-			for _, value := range values {
-				groups = append(groups, []string{value})
-			}
-		}
-		for _, group := range groups {
-			if len(group) == 0 {
-				continue
-			}
-			placeholders := make([]string, len(group))
-			for i, value := range group {
-				placeholders[i] = "?"
-				args = append(args, value)
-			}
-			args = append(args, opts.OwnerID)
-			wheres = append(wheres, `a.id IN (SELECT membership.artifact_id FROM `+table+` membership
-				JOIN `+join+` choice ON choice.id = membership.`+column+` WHERE choice.name IN (`+strings.Join(placeholders, ",")+`) AND choice.owner_id = ?)`)
+	// Named tags match any value for API callers. Gallery selections require
+	// every value.
+	groups := [][]string{opts.Tags}
+	if opts.MatchAllFilters {
+		groups = nil
+		for _, tag := range opts.Tags {
+			groups = append(groups, []string{tag})
 		}
 	}
-	addMembership(opts.Tags, "artifact_tags", "tags", "tag_id")
-	addMembership(opts.Collections, "artifact_collections", "collections", "collection_id")
-	for _, id := range opts.CollectionIDs {
-		wheres = append(wheres, `a.id IN (SELECT membership.artifact_id FROM artifact_collections membership
-			JOIN collections choice ON choice.id = membership.collection_id WHERE choice.id = ? AND choice.owner_id = ?)`)
-		args = append(args, id, opts.OwnerID)
+	for _, group := range groups {
+		if len(group) == 0 {
+			continue
+		}
+		wheres = append(wheres, `a.id IN (SELECT membership.artifact_id FROM artifact_tags membership
+			JOIN tags choice ON choice.id = membership.tag_id WHERE choice.name IN (`+placeholders(len(group))+`) AND choice.owner_id = ?)`)
+		args = append(args, anySlice(group)...)
+		args = append(args, opts.OwnerID)
 	}
 
 	for _, w := range wheres {
@@ -752,7 +739,7 @@ func withoutKey(m map[string]any, key string) map[string]any {
 // panic before they can be spliced into SQL. The predicate binds one owner ID.
 func ownedArtifact(outerTable string) string {
 	switch outerTable {
-	case "artifact_network_origins", "artifact_collections", "artifact_tags",
+	case "artifact_network_origins", "artifact_tags",
 		"artifact_state", "share_links", "share_grants", "artifact_shares",
 		"v", "artifact_versions", "agent_transcripts", "artifact_version_assets":
 	default:
@@ -1030,7 +1017,7 @@ func (s *SQLiteStore) ReplaceArtifactSnapshot(ctx context.Context, ownerID int64
 	return queued, nil
 }
 
-// DeleteArtifact removes the artifact — its tags, collections, shares, origin
+// DeleteArtifact removes the artifact — its tags, shares, origin
 // decisions, state and versions going with it by ON DELETE CASCADE — and
 // returns the blob ids it enqueued for deletion, for the caller to drain
 // (blobqueue.go).
@@ -1140,60 +1127,6 @@ func (s *SQLiteStore) BackfillSourceText(ctx context.Context, blobs blobGetter) 
 		slog.InfoContext(ctx, "backfilled artifact source_text", slog.Int("count", len(toFill)))
 	}
 	return nil
-}
-
-func (s *SQLiteStore) CreateCollection(ctx context.Context, c *Collection) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO collections (id, owner_id, name) VALUES (?, ?, ?)",
-		c.ID, c.OwnerID, c.Name)
-	return err
-}
-
-func (s *SQLiteStore) ListCollections(ctx context.Context, ownerID int64) ([]*Collection, error) {
-	rows, err := s.reads.QueryContext(ctx, "SELECT id, owner_id, name FROM collections WHERE owner_id=?", ownerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var cs []*Collection
-	for rows.Next() {
-		var c Collection
-		if err := rows.Scan(&c.ID, &c.OwnerID, &c.Name); err != nil {
-			return nil, err
-		}
-		cs = append(cs, &c)
-	}
-	return cs, rows.Err()
-}
-
-// AddArtifactToCollection requires *both* rows to be the caller's — the same
-// double-EXISTS gate AddArtifactTag uses. Checking only one would let a
-// caller file a foreign artifact onto their own shelf (leaking its existence)
-// or file their own artifact onto someone else's.
-func (s *SQLiteStore) AddArtifactToCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error {
-	var ok bool
-	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)
-		    AND EXISTS(SELECT 1 FROM collections WHERE id=? AND owner_id=?)`,
-		artifactID, ownerID, collectionID, ownerID).Scan(&ok)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrNotFound
-	}
-	_, err = s.db.ExecContext(ctx,
-		"INSERT OR IGNORE INTO artifact_collections (artifact_id, collection_id) VALUES (?, ?)",
-		artifactID, collectionID)
-	return err
-}
-
-func (s *SQLiteStore) RemoveArtifactFromCollection(ctx context.Context, ownerID int64, artifactID, collectionID string) error {
-	_, err := s.db.ExecContext(ctx,
-		`DELETE FROM artifact_collections WHERE artifact_id=? AND collection_id=?
-		    AND `+ownedArtifact("artifact_collections")+`
-		    AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)`,
-		artifactID, collectionID, ownerID, ownerID)
-	return err
 }
 
 // isUniqueViolation reports whether err is a SQLite UNIQUE constraint error.

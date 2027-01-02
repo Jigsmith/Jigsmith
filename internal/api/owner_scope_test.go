@@ -48,15 +48,14 @@ func seedForeignArtifact(t *testing.T, r *Router) string {
 	return id
 }
 
-// seedForeignTagAndCollection returns ids of a tag and collection owned by
-// the other owner, for the attach/detach cases.
-func seedForeignTagAndCollection(t *testing.T, r *Router) (tagID, collectionID string) {
+// seedForeignTag returns the id of a tag owned by the other owner, for the
+// attach/detach cases.
+func seedForeignTag(t *testing.T, r *Router) string {
 	t.Helper()
 	ctx := context.Background()
-	tagID, collectionID = "foreign-tag", "foreign-collection"
+	const tagID = "foreign-tag"
 	require.NoError(t, r.cfg.Store.CreateTag(ctx, &store.Tag{ID: tagID, OwnerID: otherOwner, Name: "theirs"}))
-	require.NoError(t, r.cfg.Store.CreateCollection(ctx, &store.Collection{ID: collectionID, OwnerID: otherOwner, Name: "theirs"}))
-	return tagID, collectionID
+	return tagID
 }
 
 // createOwnArtifact ingests an artifact through the API, so it belongs to the
@@ -197,12 +196,12 @@ func TestForeignArtifactSurvivesTheRefusedWrites(t *testing.T) {
 	assert.Equal(t, map[string]string{"secret": "theirs"}, state)
 }
 
-// AC#3: tag and collection membership, both route spellings.
-func TestTagAndCollectionAttachRoutes404AcrossOwners(t *testing.T) {
+// AC#3: tag membership, both route spellings.
+func TestTagAttachRoutes404AcrossOwners(t *testing.T) {
 	cases := []struct {
 		name   string
 		method string
-		// path takes (artifactID, tagID, collectionID) via the replacer below.
+		// path takes (artifactID, tagID) via the replacer below.
 		path string
 		// foreignArtifact says which side of the pairing is the other
 		// owner's; the other side belongs to the requester.
@@ -212,29 +211,21 @@ func TestTagAndCollectionAttachRoutes404AcrossOwners(t *testing.T) {
 		{"detach foreign artifact from own tag", "DELETE", "/api/artifacts/{artifact}/tags/{ownTag}", true},
 		{"attach own artifact to foreign tag", "POST", "/api/tags/{tag}/artifacts/{ownArtifact}", false},
 		{"detach own artifact from foreign tag", "DELETE", "/api/tags/{tag}/artifacts/{ownArtifact}", false},
-		{"attach foreign artifact to own collection", "POST", "/api/artifacts/{artifact}/collections/{ownCollection}", true},
-		{"attach own artifact to foreign collection", "POST", "/api/collections/{collection}/artifacts/{ownArtifact}", false},
-		// No DELETE cases here: RemoveArtifactFromCollection is deliberately
-		// idempotent (denySilentNoop in store/owner_scope_test.go) like
-		// DeleteState/ClearState/DeleteOriginDecision, so a cross-owner
-		// detach 204s as a no-op rather than 404ing — consistent with (not a
-		// regression of) the 404-vs-403 contract this table checks.
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRouter(t)
 			foreignArtifact := seedForeignArtifact(t, r)
-			foreignTag, foreignCollection := seedForeignTagAndCollection(t, r)
+			foreignTag := seedForeignTag(t, r)
 			ownArtifact := createOwnArtifact(t, r)
 
 			ownTag := postJSON(t, r, "/api/tags", map[string]any{"name": "mine"})
-			ownCollection := postJSON(t, r, "/api/collections", map[string]any{"name": "mine"})
 
 			path := tc.path
 			for placeholder, value := range map[string]string{
-				"{artifact}": foreignArtifact, "{tag}": foreignTag, "{collection}": foreignCollection,
-				"{ownArtifact}": ownArtifact, "{ownTag}": ownTag, "{ownCollection}": ownCollection,
+				"{artifact}": foreignArtifact, "{tag}": foreignTag,
+				"{ownArtifact}": ownArtifact, "{ownTag}": ownTag,
 			} {
 				path = strings.ReplaceAll(path, placeholder, value)
 			}

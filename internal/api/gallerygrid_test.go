@@ -105,13 +105,13 @@ func TestGalleryDefinitionKeepsItsOwnFiltersPathsAndEmptyState(t *testing.T) {
 	ro := newTestRouter(t)
 	seedGalleryArtifacts(t, ro, 30)
 	ctx := context.Background()
-	collection := &store.Collection{ID: "reading", OwnerID: defaultOwnerID, Name: "Reading"}
-	require.NoError(t, ro.cfg.Store.CreateCollection(ctx, collection))
+	tag := &store.Tag{ID: "reading", OwnerID: defaultOwnerID, Name: "Reading"}
+	require.NoError(t, ro.cfg.Store.CreateTag(ctx, tag))
 	for i := range 26 {
-		require.NoError(t, ro.cfg.Store.AddArtifactToCollection(ctx, defaultOwnerID, fmt.Sprintf("gallery-%03d", i), collection.ID))
+		require.NoError(t, ro.cfg.Store.AddArtifactTag(ctx, defaultOwnerID, fmt.Sprintf("gallery-%03d", i), tag.ID))
 	}
 	gallery := galleryDefinition{ID: "reading-gallery", PagePath: "/reading", FragmentPath: "/partials/reading",
-		Filters: store.ListOptions{Collections: []string{collection.Name}}}
+		Filters: store.ListOptions{Tags: []string{tag.Name}}}
 	req := httptest.NewRequest(http.MethodGet, "/partials/reading?q=Artifact", nil)
 	req = req.WithContext(withPrincipal(req.Context(), Principal{OwnerID: defaultOwnerID, Kind: PrincipalSession}))
 	w := httptest.NewRecorder()
@@ -128,7 +128,7 @@ func TestGalleryDefinitionKeepsItsOwnFiltersPathsAndEmptyState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, grid.Cards, 2)
 	assert.Empty(t, grid.NextURL)
-	gallery.Filters.Collections = []string{"empty"}
+	gallery.Filters.Tags = []string{"empty"}
 	grid, err = ro.loadGalleryGrid(httptest.NewRequest("GET", "/reading", nil), gallery, 0)
 	require.NoError(t, err)
 	body, err := renderPage(messages.EnglishUS, "galleryGrid", grid)

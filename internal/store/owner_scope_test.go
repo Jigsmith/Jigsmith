@@ -56,7 +56,7 @@ func otherOwner(artifactID string) int64 {
 }
 
 // putOwnedArtifact seeds one artifact plus its state, origin decision,
-// transcript, share, tag and collection, so every method under test has
+// transcript, share and tag, so every method under test has
 // something to find when it is allowed to — and something to leave alone
 // when it isn't.
 func putOwnedArtifact(t *testing.T, s *SQLiteStore, owner int64, id string) {
@@ -80,7 +80,6 @@ func putOwnedArtifact(t *testing.T, s *SQLiteStore, owner int64, id string) {
 	_, err = s.db.ExecContext(ctx, "INSERT INTO share_links (id, artifact_id) VALUES (?, ?)", "share-"+id, id)
 	require.NoError(t, err)
 	require.NoError(t, s.CreateTag(ctx, &Tag{ID: "tag-" + id, OwnerID: owner, Name: "tag-" + id}))
-	require.NoError(t, s.CreateCollection(ctx, &Collection{ID: "col-" + id, OwnerID: owner, Name: "col-" + id}))
 }
 
 // denial is how a method reports "not yours". All three shapes are also what
@@ -166,13 +165,6 @@ func ownerCases() []ownerCase {
 		}},
 		{"ReplaceAllowedOrigins", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
 			return false, s.ReplaceAllowedOrigins(ctx, o, id, []string{"https://evil.example.com"}, "user")
-		}},
-		{"AddArtifactToCollection", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
-			return false, s.AddArtifactToCollection(ctx, o, id, "col-"+id)
-		}},
-		{"RemoveArtifactFromCollection", denySilentNoop, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
-			_ = s.AddArtifactToCollection(ctx, ownerOf(id), id, "col-"+id)
-			return false, s.RemoveArtifactFromCollection(ctx, o, id, "col-"+id)
 		}},
 		{"AddArtifactTag", denyErrNotFound, func(ctx context.Context, s *SQLiteStore, o int64, id string) (bool, error) {
 			return false, s.AddArtifactTag(ctx, o, id, "tag-"+id)
@@ -490,7 +482,6 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		"Close":                     "no data in its signature at all",
 		"PutArtifact":               "carries the owner in Artifact.OwnerID",
 		"ListArtifacts":             "carries the owner in ListOptions.OwnerID",
-		"CreateCollection":          "carries the owner in Collection.OwnerID",
 		"CreateTag":                 "carries the owner in Tag.OwnerID",
 		"SetAgentKey":               "carries the owner in AgentKey.OwnerID",
 		"GetArtifactUnscoped":       "deliberate render/share exception (av-c5aq)",

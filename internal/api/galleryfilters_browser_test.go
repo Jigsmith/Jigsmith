@@ -27,7 +27,6 @@ func TestGalleryFilterBrowser(t *testing.T) {
 			seedGalleryArtifacts(t, ro, 2)
 			seedGalleryFilters(t, ro, defaultOwnerID)
 			require.NoError(t, ro.cfg.Store.AddArtifactTag(context.Background(), defaultOwnerID, "gallery-000", "tag-1-0"))
-			require.NoError(t, ro.cfg.Store.AddArtifactToCollection(context.Background(), defaultOwnerID, "gallery-000", "collection-1-0"))
 			app := httptest.NewServer(ro)
 			defer app.Close()
 			ro.cfg.AppOrigin = app.URL
@@ -78,8 +77,8 @@ func TestGalleryFilterBrowser(t *testing.T) {
 			require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(scope+` a[href="/search?tag=Work"]`))))
 			poll(`location.search === '?tag=Work' && document.querySelectorAll('.card').length === 1 && document.querySelector('.gallery-filter-chips')`)
 			check(`document.querySelector('[data-gallery-search] input[name=tag]').value === 'Work' && document.querySelectorAll('a[data-active=true]').length === 2`)
-			require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(scope+` a[href="/search?collection=collection-1-0&tag=Work"]`))))
-			poll(`new URL(location.href).searchParams.get('collection') === 'collection-1-0' && document.querySelector('.gallery-filter-clear')`)
+			require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(scope+` a[href="/search?tag=Work&tag=Read+later"]`))))
+			poll(`new URL(location.href).searchParams.getAll('tag').includes('Read later') && document.querySelector('.gallery-filter-clear')`)
 			if !phone {
 				require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`document.querySelector('.gallery-filter-trigger').click()`)))
 			}
@@ -103,7 +102,7 @@ func TestGalleryFilterBrowser(t *testing.T) {
 				}
 				poll(`document.querySelector('.card:not([data-before-refresh])') && !document.querySelector('main[data-refresh]')`)
 				check(`new URL(location.href).searchParams.get('tag') === 'Work' &&
-					new URL(location.href).searchParams.get('collection') === 'collection-1-0' &&
+					new URL(location.href).searchParams.getAll('tag').includes('Read later') &&
 					document.querySelectorAll('.card').length === 1 && !!document.querySelector('.gallery-filter-clear')`)
 				// Filters remain in Library; Search is its own unfiltered destination.
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-filter-clear`))))
@@ -118,7 +117,7 @@ func TestGalleryFilterBrowser(t *testing.T) {
 			} else {
 				require.NoError(t, chromedp.Do(ctx, chromedp.Focus(chromedp.CSS(`[data-gallery-query]`)), chromedp.SendKeys(chromedp.CSS(`[data-gallery-query]`), "Artifact")))
 				poll(`new URL(location.href).searchParams.get('q') === 'Artifact'`)
-				check(`new URL(location.href).searchParams.get('tag') === 'Work' && new URL(location.href).searchParams.get('collection') === 'collection-1-0' && document.querySelectorAll('.card').length === 1`)
+				check(`new URL(location.href).searchParams.get('tag') === 'Work' && new URL(location.href).searchParams.getAll('tag').includes('Read later') && document.querySelectorAll('.card').length === 1`)
 				require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.gallery-filter-clear`))))
 				poll(`location.search === '?q=Artifact' && !document.querySelector('.gallery-filter-chips') && document.querySelectorAll('.card').length === 2`)
 				check(`document.querySelectorAll('[data-gallery-search] input[type=hidden]').length === 0 && document.querySelectorAll('a[data-active=true]').length === 0`)

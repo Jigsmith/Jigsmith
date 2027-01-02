@@ -28,7 +28,7 @@ import (
 // undid the one property av-30rj chose opaque server-side sessions to get:
 // logout deletes the session row, but it cannot delete a token out of page
 // source the visitor has already loaded. Access survived logout, over every
-// artifact, every collection, the share table and the BYO provider key, and
+// artifact, the share table and the BYO provider key, and
 // could be withdrawn only by rotating the secret for everyone.
 //
 // The fix is that the credential is derived from the request
@@ -180,7 +180,6 @@ var appOriginGETRoutePaths = []pageRoute{
 	// SSE. With no agent manager configured it answers "not enabled" and
 	// returns, so walking it does not park the test on an open stream.
 	{route: "/api/agent/sessions/{sessionID}/events", path: "/api/agent/sessions/none/events"},
-	{route: "/api/collections/", path: "/api/collections"},
 	{route: "/api/tags/", path: "/api/tags"},
 	{route: "/api/admin/users/", path: "/api/admin/users"},
 	{route: "/api/admin/connector-usage", path: "/api/admin/connector-usage"},

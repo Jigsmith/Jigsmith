@@ -10,7 +10,7 @@ import (
 // artifacts. Stars and opening history belong to the viewer, never the file.
 type ViewerGalleryOptions struct {
 	Query                   string
-	Tags, CollectionIDs     []string
+	Tags                    []string
 	SharedOnly, StarredOnly bool
 	Limit, Offset           int
 }
@@ -84,10 +84,6 @@ func (s *SQLiteStore) ListViewerGallery(ctx context.Context, viewer ViewerID, op
 		query += ` AND a.id IN (SELECT at.artifact_id FROM artifact_tags at JOIN tags t ON t.id = at.tag_id WHERE t.owner_id = ? AND t.name IN (` + placeholders(len(opts.Tags)) + `))`
 		args = append(args, viewer)
 		args = append(args, anySlice(opts.Tags)...)
-	}
-	for _, collection := range opts.CollectionIDs {
-		query += ` AND a.id IN (SELECT ac.artifact_id FROM artifact_collections ac JOIN collections c ON c.id = ac.collection_id WHERE c.owner_id = ? AND c.id = ?)`
-		args = append(args, viewer, collection)
 	}
 	if opts.StarredOnly {
 		query += ` AND a.id IN (SELECT artifact_id FROM artifact_preferences WHERE viewer_id = ? AND starred = 1)

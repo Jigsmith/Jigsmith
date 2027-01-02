@@ -111,7 +111,7 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 	}
 	// Preserve filter parameters even if choices cannot be loaded for a retry.
 	grid.Parameters = url.Values{}
-	filterNames := []string{"tag", "collection"}
+	filterNames := []string{"tag"}
 	if gallery.ReadOnly {
 		filterNames = []string{"owner"}
 	}
@@ -136,7 +136,6 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 	} else {
 		options := gallery.Filters
 		options.Tags = append(append([]string(nil), options.Tags...), grid.Parameters["tag"]...)
-		options.CollectionIDs = append(append([]string(nil), options.CollectionIDs...), grid.Parameters["collection"]...)
 		options.MatchAllFilters = true
 		cards, err = ro.selectOwnedGallery(r, options, offset, limit+1, grid.Query)
 	}

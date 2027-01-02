@@ -150,7 +150,7 @@ func (ro *Router) publicRead(r *http.Request) bool {
 // makes the same call for the same reason, av-wmp6). `/transcripts` is the
 // owner's conversations with an agent. `/widget` is source, not a tile; the
 // tile a public card shows comes from the render origin under its own token.
-// The rest of the API — collections, tags, shares, agent, the BYO provider key
+// The rest of the API — tags, shares, agent, the BYO provider key
 // — is never reached at all, and a public *page* needing tag names renders them
 // server-side rather than opening this door wider.
 func publicReadable(method, escapedPath string) bool {
@@ -314,7 +314,7 @@ func savedDataRoute(escapedPath string) (artifactID string, ok bool) {
 //
 // It is spelled as an allowlist so a new artifact sub-route is out of an
 // agent's reach until someone adds it here deliberately. Notably absent:
-// `refetch` (re-pulls a remote page into the body), `collections`/`tags`
+// `refetch` (re-pulls a remote page into the body), `tags`
 // (library organisation, not the artifact), `transcripts` (other sessions'
 // conversations), `widget/generate` (an agent spawning another agent),
 // `shares` (av-6xjd — who may open the artifact is the owner's decision, and

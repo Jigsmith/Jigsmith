@@ -19,8 +19,8 @@ request is in flight. Escape, Cancel, and backdrop use the same guard. See
 
 The copy always keeps the current source, optional gallery widget, current
 stored assets and any older assets referenced by that content, source URL,
-tier, capability approvals, allowed and blocked origin decisions, tags and
-collection membership. It starts with its own
+tier, capability approvals, allowed and blocked origin decisions and
+tags. It starts with its own
 initial version. Previous versions, historical state snapshots, agent
 conversations, usage records and credentials do not travel with it.
 

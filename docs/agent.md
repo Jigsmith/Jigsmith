@@ -386,7 +386,7 @@ No MCP tool directly replaces or erases saved data. An owner can allow a
 grant to call [named actions](hosted-actions.md) on an approved app. An
 artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
 `get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
-history, restore and sharing stay with the owner. Tags, collections and
+history, restore and sharing stay with the owner. Tags and
 asset upload are outside the tool surface. Pi’s `get_selection`, `get_diagnostics`,
 `get_permissions`, `request_permission`, `ask_user` and `request_connection`
 are specific to the built-in agent.
@@ -462,7 +462,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   Background widget generation has a narrower credential. It can read the
   artifact, state, widget and asset metadata and can only save the widget.
   Each sub-resource is named explicitly in the allowlist. Every other route —
-  the BYO provider key, shares, deletes, tags, collections, transcripts, `widget/generate`,
+  the BYO provider key, shares, deletes, tags, transcripts, `widget/generate`,
   `origins` (approving the artifact's own network egress, av-kmwj), and every
   other artifact in the library — is a 403 before any handler runs.
 - **This is the per-artifact half only.** The credential's owner becomes the

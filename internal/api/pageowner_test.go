@@ -263,7 +263,6 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/{artifactID}/transcripts", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/agent/key", why: "API group, covered by owner_scope_test.go"},
-	{route: "/api/collections/", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/tags/", why: "API group, covered by owner_scope_test.go"},
 
 	// The login flow, registered only when a login is configured. It resolves

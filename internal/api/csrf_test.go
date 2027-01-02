@@ -233,7 +233,6 @@ var appOriginGETRoutes = []getRoute{
 	// SSE. It subscribes to a live session's event stream; it starts no turn
 	// and persists nothing.
 	{route: "/api/agent/sessions/{sessionID}/events"},
-	{route: "/api/collections/"},
 	{route: "/api/tags/"},
 	// The instance's account directory (av-utap), behind adminOnly. Listing
 	// accounts changes nothing; creating, disabling and resetting are the
