@@ -82,6 +82,9 @@ export function mountViewer(item, container, ready) {
       retire();
       return;
     }
+    // A module download can fail without failing the iframe's load event.
+    if (doc.body.dataset.canvasHost === 'starting') return;
+    if (doc.body.dataset.canvasHost !== 'ready') return report(false);
     if (doc.body.hasAttribute('data-canvas-glance')) hasGlance = doc.body.dataset.canvasGlance === 'true';
     report(true);
   }
@@ -125,6 +128,11 @@ export function mountViewer(item, container, ready) {
       unfollow();
     },
     canRelease: () => frame.contentDocument?.dispatchEvent(new Event('jigsmith:canvas-release', { cancelable: true })) !== false,
+    flush() {
+      const detail = {};
+      frame.contentDocument?.dispatchEvent(new CustomEvent('jigsmith:canvas-flush', { detail }));
+      return detail.pending;
+    },
     takeChanges(preview) {
       const body = frame.contentDocument?.body;
       if (!body) return false;

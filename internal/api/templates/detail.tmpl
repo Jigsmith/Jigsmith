@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 {{/* Every owner can receive a runtime network prompt. Its scanner warnings
      use htmx even in a window without a share panel or a declared review.
-     Defer in Canvas so parsing the guest does not wait on this download. */}}
+     Defer in Canvas so parsing the host does not wait on this download. */}}
 {{if or (not .ReadOnly) .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"{{if .CanvasWindow}} defer{{end}}></script>{{end}}
 </head>
 <body {{if .CanvasWindow}}data-canvas-window data-canvas-glance="{{if .HasGlance}}true{{else}}false{{end}}" data-canvas-revision="{{.GlanceVersion}}"{{else}}class="pip-inset"{{end}} data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
@@ -68,7 +68,7 @@
        Clipboard read/write is instead proxied through the host via the shim's
        capability bridge, gated by per-artifact first-use approval. Native
        keyboard paste (Ctrl/Cmd+V) is a browser event and works without it. */}}
-  <iframe id="live-artifact-frame" {{if .HoldForReview}}data-review-src{{else if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="{{if .CanvasWindow}}eager{{else}}lazy{{end}}" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
+  <iframe id="live-artifact-frame" {{if .HoldForReview}}data-review-src{{else if .RelayEnabled}}data-relay-src{{else if .CanvasWindow}}data-canvas-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="{{if .CanvasWindow}}eager{{else}}lazy{{end}}" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
   {{/* Layers over the frame, never around it (Exh-64uv): the edge glow, the
        ink and the pen's capture surface are siblings of the iframe, so the
        live frame keeps its node and browsing context through every

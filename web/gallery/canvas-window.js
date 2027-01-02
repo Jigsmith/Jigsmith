@@ -3,13 +3,38 @@
 import { Application } from '../stimulus/stimulus.js';
 import ModalController from './modal-controller.js';
 import AccessReviewController from './access-review-controller.js';
+import './detail.js';
 
-const app = Application.start();
-app.register('modal', ModalController);
-app.register('access-review', AccessReviewController);
-if (document.querySelector('#access-review')) {
-  import('./connections-controller.js').then(module => app.register('connections', module.default));
+// A guest can save from its very first script. Start it only after the
+// host module and its classic credential and state clients have loaded.
+// The review and relay controllers own their own deferred frame URLs.
+async function start() {
+  const body = document.body;
+  const guest = document.getElementById('live-artifact-frame');
+  body.dataset.canvasHost = 'starting';
+  const [connections, relay] = await Promise.all([
+    document.querySelector('#access-review') && import('./connections-controller.js'),
+    body.matches('[data-controller~="relay-host"]') && import('./relay-host-controller.js'),
+  ]);
+  const app = Application.start();
+  app.register('modal', ModalController);
+  app.register('access-review', AccessReviewController);
+  if (connections) app.register('connections', connections.default);
+  if (relay) app.register('relay-host', relay.default);
+  // Writable guests identify themselves to detail.js before becoming
+  // interactive. A first-use review deliberately has no guest yet.
+  if (!STATE_WRITABLE || guest.dataset.reviewSrc) body.dataset.canvasHost = 'ready';
+  if (guest.dataset.canvasSrc) {
+    guest.src = guest.dataset.canvasSrc;
+    delete guest.dataset.canvasSrc;
+  } else if (guest.dataset.reviewSrc) {
+    window.frameElement?.dispatchEvent(new Event('jigsmith:canvas-ready'));
+  }
 }
-if (document.body.matches('[data-controller~="relay-host"]')) {
-  import('./relay-host-controller.js').then(module => app.register('relay-host', module.default));
+
+if (window.apiFetch && window.apiStateFetch && window.JigsmithState?.write) {
+  start().catch(() => {
+    document.body.dataset.canvasHost = 'failed';
+    window.frameElement?.dispatchEvent(new Event('jigsmith:canvas-ready'));
+  });
 }

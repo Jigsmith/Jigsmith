@@ -113,6 +113,7 @@ function canClose(item) {
 }
 
 function land() {
+  if (flight.flushing) return;
   const { item, to, full } = flight;
   if (to === 'glance') {
     if (!canClose(item)) {
@@ -172,6 +173,7 @@ function change(item, to, fromHistory = false) {
   world.moves.delete(world.camera);
   item.z = ++world.front;
   if (!flight) flight = { item, motion: new Motion(world.box(item, start)) };
+  flight.flushing = null;
   if (to === 'window' && (!item.live || flight.collapsing)) {
     item.live = true;
     world.layoutVersion++;
@@ -183,6 +185,18 @@ function change(item, to, fromHistory = false) {
     }
   }
   if (to === 'glance') {
+    // Let the spring run alongside the viewer's final focus change.
+    // Catching this return invalidates its completion.
+    const pending = flight.flushing = surface.views.get(item)?.viewer?.flush();
+    pending?.then(confirmed => {
+      if (flight?.flushing !== pending) return;
+      flight.flushing = null;
+      if (confirmed) wake();
+      else {
+        notice('saving');
+        change(item, item.live ? 'window' : 'focus');
+      }
+    });
     surface.prepareGlance(item);
     if (item.live && world.arranged && world.fitted) {
       flight.collapsing = true;
@@ -193,13 +207,17 @@ function change(item, to, fromHistory = false) {
     controls.setHand(false);
     flight.full = true;
     if (!fromHistory) focusHistory(item);
-    // A live window's Back button is hidden until the full bar appears.
-    focusAfterPaint = () => {
-      const button = surface.views.get(item)?.root.querySelector('.window.full .back');
-      if (!button) return false;
-      button.focus({ preventScroll: true });
-      return document.activeElement === button;
-    };
+    // Keep a keyboard user's place as the launch control disappears.
+    // For pointer users, focusing Back here can eat the first click
+    // into an input in a nested Firefox document.
+    if (document.activeElement?.matches(':focus-visible')) {
+      focusAfterPaint = () => {
+        const button = surface.views.get(item)?.root.querySelector('.window.full .back');
+        if (!button) return false;
+        button.focus({ preventScroll: true });
+        return document.activeElement === button;
+      };
+    }
   } else if (flight.full && !fromHistory) homeHistory();
   flight.to = to;
   flight.held = false;

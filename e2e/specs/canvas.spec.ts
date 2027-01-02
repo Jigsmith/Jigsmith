@@ -478,6 +478,92 @@ test('the returning document can be caught in flight or give way to a different 
   await expect(page.locator('.runner iframe')).toHaveCount(1);
 });
 
+const notebook = `<input aria-label="Note" onchange="localStorage.setItem('note', this.value)">
+  <script>document.querySelector('input').value = localStorage.getItem('note') || ''</script>`;
+
+for (const leave of ['swipe', 'browser Back', 'reduced motion', 'mouse click', 'minimize']) {
+  test(leave + ' commits a focused edit before releasing the viewer', async ({ page, api, artifacts }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (leave === 'reduced motion') await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { id } = await artifacts.create(notebook, 'Notebook');
+    await page.goto('/canvas');
+    const item = piece(page, 'Notebook');
+    const keep = leave === 'minimize';
+    await item.locator(keep ? '.keep' : '.launch').tap();
+    await expect(item.locator(keep ? open : full)).toBeVisible();
+    const input = tool(item).getByLabel('Note');
+    await input.fill('Keep this change');
+    await expect(input).toBeFocused();
+    if (leave === 'swipe') {
+      const touch = await touchInput(page);
+      const { x, y } = await center(item.locator('.home'));
+      await touch('touchStart', { x, y });
+      await touch('touchMove', { x, y: y - 200 });
+      await touch('touchEnd');
+    } else if (leave === 'browser Back') await page.goBack();
+    else if (leave === 'mouse click') await item.locator('.back').click();
+    else await item.locator(keep ? '.minimize' : '.back').tap();
+    await expect(item.locator('.window')).toHaveCount(0);
+    expect(await (await api.get('/api/artifacts/' + id + '/state')).json()).toEqual({ note: 'Keep this change' });
+    await item.locator('.launch').tap();
+    await expect(input).toHaveValue('Keep this change');
+  });
+}
+
+test('a slow save triggered by dismissal keeps the viewer and the edit', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(notebook, 'Notebook');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/canvas');
+  const item = piece(page, 'Notebook');
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  const input = tool(item).getByLabel('Note');
+  await input.fill('Still here');
+  const path = '/api/artifacts/' + id + '/state';
+  let save!: Route;
+  await page.route('**' + path, route => {
+    if (route.request().method() === 'PUT') save = route;
+    else return route.continue();
+  });
+  try {
+    await page.goBack();
+    await expect.poll(() => !!save).toBeTruthy();
+    await expect(page.locator('#notice')).toContainText('unsaved');
+    await expect(item.locator(full)).toBeVisible();
+    await expect(input).toHaveValue('Still here');
+  } finally {
+    await save?.continue();
+  }
+  await expect.poll(async () => (await api.get(path)).json()).toEqual({ note: 'Still here' });
+  await item.locator('.back').tap();
+  await expect(item.locator('.window')).toHaveCount(0);
+});
+
+test('a missing focus acknowledgement leaves the draft available for a second dismissal', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(notebook, 'Notebook');
+  await page.addInitScript(() => {
+    function holdFirstRequest(event: MessageEvent) {
+      if (!event.data?.__avStateDocumentCheck || !event.data.blur) return;
+      event.stopImmediatePropagation();
+      window.removeEventListener('message', holdFirstRequest, true);
+    }
+    window.addEventListener('message', holdFirstRequest, true);
+  });
+  await page.goto('/canvas');
+  const item = piece(page, 'Notebook');
+  await item.locator('.launch').tap();
+  await expect(item.locator(full)).toBeVisible();
+  const input = tool(item).getByLabel('Note');
+  await input.fill('Still typing');
+  await page.goBack();
+  await expect(page.locator('#notice')).toContainText('unsaved');
+  await expect(item.locator(full)).toBeVisible();
+  await expect(input).toHaveValue('Still typing');
+  await item.locator('.back').tap();
+  await expect(item.locator('.window')).toHaveCount(0);
+  expect(await (await api.get('/api/artifacts/' + id + '/state')).json()).toEqual({ note: 'Still typing' });
+});
+
 test('pending saves pin a viewer and a successful save is in the next real glance and launch', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create(counter, 'Counter');
   expect((await api.put('/api/artifacts/' + id + '/widget', { data: { body: counterGlance } })).ok()).toBeTruthy();
@@ -705,6 +791,42 @@ test('move, resize, undo, hide and find persist without deleting library items',
   await page.locator('#undo').click();
   expect((await window.boundingBox())!.width).toBeCloseTo(width, 0);
   await expect(tool(scissors).getByText('Ready')).toBeVisible();
+});
+
+test('a failed viewer module offers Retry before an editable guest starts', async ({ page, artifacts, api }) => {
+  const { id } = await artifacts.create(counter, 'Counter');
+  await page.route('**/gallery/network-prompt.js', route => route.abort(), { times: 1 });
+  await page.goto('/canvas');
+  const item = piece(page, 'Counter');
+  await item.locator('.launch').click();
+  await expect(item.locator('.problem')).toBeVisible();
+  await expect(tool(item).getByRole('button', { name: 'Increment' })).toHaveCount(0);
+  await item.locator('.retry').click();
+  await expect(item.locator(full)).toBeVisible();
+  await tool(item).getByRole('button', { name: 'Increment' }).click();
+  await expect.poll(async () => (await api.get('/api/artifacts/' + id + '/state')).json()).toEqual({ counter: '1' });
+});
+
+test('an edit in the first guest script reaches the host even when its modules are delayed', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create(`<script>localStorage.setItem('phase','start')</script>
+    <button onclick="localStorage.setItem('phase','next')">Next</button>`, 'Phases');
+  let module!: Route;
+  await page.route('**/gallery/network-prompt.js', route => { module = route; }, { times: 1 });
+  await page.goto('/canvas');
+  const item = piece(page, 'Phases');
+  await item.locator('.launch').click();
+  await expect.poll(() => !!module).toBeTruthy();
+  try {
+    await expect(item.locator('.window.full:not(.moving)')).toBeVisible();
+    await expect(tool(item).getByRole('button')).toHaveCount(0);
+  } finally {
+    await module.continue();
+  }
+  await expect(item.locator(full)).toBeVisible();
+  const state = async () => (await api.get('/api/artifacts/' + id + '/state')).json();
+  await expect.poll(state).toEqual({ phase: 'start' });
+  await tool(item).getByRole('button', { name: 'Next' }).click();
+  await expect.poll(state).toEqual({ phase: 'next' });
 });
 
 test('a working guest is interactive while an image is still loading', async ({ page, api, artifacts }) => {

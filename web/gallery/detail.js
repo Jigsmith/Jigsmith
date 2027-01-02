@@ -280,6 +280,37 @@ function checkStateDocument() {
     { __avStateDocumentCheck: true, artifactId: ID, check: pendingStateDocumentCheck }, '*');
 }
 
+// Dismissal starts the spring immediately, but even a zero-duration return
+// must let the focused field commit. The guest posts its answer after the
+// resulting writes on the same message queue. A slow save still belongs to
+// this viewer, so let the normal release guard keep it open after 400 ms.
+document.addEventListener('jigsmith:canvas-flush', event => {
+  const guest = liveArtifactFrame()?.contentWindow;
+  if (!guest || !liveStateDocument) return;
+  const check = ++nextStateDocumentCheck;
+  event.detail.pending = new Promise(resolve => {
+    let answered = false;
+    const timer = setTimeout(finish, 400);
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener('message', confirm);
+      // A document that navigated away may no longer run the shim.
+      // A confirmed, still-current document must acknowledge dismissal.
+      resolve(answered || !liveStateDocument || !!pendingStateDocumentCheck);
+    }
+    function confirm(e) {
+      const d = e.data;
+      if (e.source !== guest || d?.__avStateDocument !== true || d.artifactId !== ID || d.check !== check) return;
+      answered = true;
+      window.removeEventListener('message', confirm);
+      if (stateWriteTail) stateWriteTail.then(finish);
+      else finish();
+    }
+    window.addEventListener('message', confirm);
+    guest.postMessage({ __avStateDocumentCheck: true, artifactId: ID, check, blur: true }, '*');
+  });
+});
+
 // The frame's shim says when a document starts, which a slow image can put
 // long before its load event. Under a hold, the document held may be gone, so
 // no reload is offered until the frame says which it shows.
@@ -299,7 +330,8 @@ function showStateDocument(doc) {
   // This answer identifies a running guest even when an image or font is
   // still holding up both iframe load events. Only the trusted viewer can
   // signal the enclosing canvas directly.
-  if (document.body?.dataset?.canvasWindow !== undefined) {
+  if (doc && document.body?.dataset?.canvasWindow !== undefined) {
+    document.body.dataset.canvasHost = 'ready';
     window.frameElement?.dispatchEvent(new Event('jigsmith:canvas-ready'));
   }
   placeStateRefusals();

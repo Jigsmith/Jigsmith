@@ -197,6 +197,13 @@ export function gestures(world, surface, app) {
     } else if (gesture) cancel();
   });
   stage.addEventListener('pointerdown', down);
+  // In Firefox a compatibility mouse press can move focus out of the
+  // nested document without firing change. Leave it with the field until
+  // the viewer commits it. The button's click still performs the action.
+  stage.addEventListener('mousedown', event => {
+    if (document.activeElement?.matches('.runner iframe') &&
+        event.target.closest('.back,.home,.minimize,.full .handle')) event.preventDefault();
+  });
   stage.addEventListener('pointermove', update);
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', end);

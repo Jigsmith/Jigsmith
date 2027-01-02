@@ -123,14 +123,14 @@ function loadShim(opts = {}) {
   }
 
   const context = vm.createContext({
-    window, Object, JSON, String, Promise, console, crypto,
+    window, Object, JSON, String, Promise, console, crypto, setTimeout,
     Event, StorageEvent, Storage, ARTIFACT_CHANNEL: "authorized",
     MessageChannel: class {
       port1 = { close() {} };
       port2 = { postMessage: data => this.port1.onmessage({ data }) };
     },
     location: { href: "https://render.test/a/" + ARTIFACT_ID },
-    document: { addEventListener() {}, createElement: () => ({}) }
+    document: { activeElement: opts.activeElement, addEventListener() {}, createElement: () => ({}) }
   });
   context.globalThis = context;
   vm.runInContext(shimSource(opts), context, { filename: "shimTemplate" });
@@ -458,6 +458,21 @@ test("a document says it has started before the artifact's own code runs", () =>
   const started = (posted) => posted.filter((m) => m.__avStateDocumentStarted).map((m) => ({ ...m }));
   assert.deepEqual(started(loadShim({ cache: {} }).posted), [{ __avStateDocumentStarted: true, artifactId: ARTIFACT_ID }]);
   assert.deepEqual(started(loadShim({ cache: {}, anonymous: true }).posted), [], "it saves nothing to hold");
+});
+
+test("only a host dismissal commits the focused field, and its reply follows the write", async () => {
+  const activeElement = { blur() { queueMicrotask(() => storage.setItem("draft", "edited")); } };
+  const { storage, posted, fromHost } = loadShim({ activeElement });
+  const ask = { __avStateDocumentCheck: true, artifactId: ARTIFACT_ID, check: 1 };
+  const leave = { ...ask, check: 2, blur: true };
+  await fromHost(ask);
+  await fromHost(leave, { source: {} });
+  await fromHost(leave, { origin: "https://elsewhere.test" });
+  await fromHost({ ...leave, artifactId: "another" });
+  assert.equal(storage.getItem("draft"), null);
+  await fromHost(leave);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(posted.map(message => message.check ?? message.value ?? "start"), ["start", 1, "edited", 2]);
 });
 
 // The notice is the version view's alone. A widget and an anonymous render also

@@ -1569,8 +1569,17 @@ const shimTemplate = `<script>
       // The host asks each document its name as it starts and once it has
       // loaded, to know which one is on screen (Exh-3qkq).
       if (d.__avStateDocumentCheck === true) {
-        window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
-          check: d.check, document: DOCUMENT }, API_ORIGIN);
+        var answer = function() {
+          window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
+            check: d.check, document: DOCUMENT }, API_ORIGIN);
+        };
+        if (d.blur === true) {
+          // A swipe can dismiss a focused field without moving focus.
+          // Let change/blur handlers post their saves before this reply.
+          var field = document.activeElement;
+          if (field && typeof field.blur === 'function') field.blur();
+          setTimeout(answer, 0);
+        } else answer();
         return;
       }
       if (d.__avStateSyncRequest !== true || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
