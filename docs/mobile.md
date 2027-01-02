@@ -105,6 +105,8 @@ those pages load must be added there; `TestAppSessionReach` walks every route.
 Pages know they are in the app from `InApp` on `pageCredentials`. It changes
 links that only the app can follow: `/mobile/home-screen/{id}` and
 `/mobile/templates` open native screens, and no server route answers them.
+It also gives the page the whole screen (`viewport-fit=cover`), so the page keeps
+its own content clear of the status bar, camera and Home indicator.
 `api.js` asks the app before a request that makes a model read something. The
 app remembers a yes for that sign-in.
 

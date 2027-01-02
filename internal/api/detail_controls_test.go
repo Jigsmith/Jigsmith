@@ -54,7 +54,7 @@ func TestDetailPageCarriesFloatingControls(t *testing.T) {
 
 	r := newTestRouter(t)
 	css := galleryAsset(t, r, "/assets/gallery/detail.css")
-	assert.Contains(t, css, ".panels{position:fixed;inset:0}", "the artifact fills the window")
+	assert.Contains(t, css, ".panels{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}", "the artifact fills the window, clear of a phone's status bar")
 	assert.Contains(t, css, "body.pip-inset .panels{bottom:var(--pip-reserve,", "less the band the bar reserves")
 	assert.NotContains(t, css, "data-pip-corner", "the notices no longer follow a corner")
 	assert.NotContains(t, css, "sheet-", "no stylesheet rule survives for the bottom sheet")
