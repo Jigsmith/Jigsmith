@@ -39,7 +39,7 @@ func TestUnrestrictedArtifactCSPAllowsEveryNetworkScheme(t *testing.T) {
 	}
 
 	restricted := serveCSP(t, rd, "abc")
-	if got := cspDirective(restricted, "connect-src"); got != "connect-src blob: data: https://cdn.example.com" {
+	if got := cspDirective(restricted, "connect-src"); got != "connect-src blob: data: https://cdn.example.com wss://cdn.example.com" {
 		t.Fatalf("restricted connect-src = %q", got)
 	}
 

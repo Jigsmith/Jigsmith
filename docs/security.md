@@ -753,7 +753,7 @@ style-src   'unsafe-inline' <allowlisted origins>
 img-src     data: <allowlisted origins>
 font-src    data: <allowlisted origins>
 media-src   blob: <allowlisted origins>
-connect-src <allowlisted origins, or 'none' if the list is empty>
+connect-src <allowlisted origins and their wss:// forms, or 'none' if the list is empty>
 form-action 'self' <allowlisted origins>
 frame-ancestors <APP_ORIGIN>, or on a share * unless EMBED_ORIGINS narrows it
 ```
@@ -795,6 +795,13 @@ Points of stance embedded in that policy:
   never runs — an indefinite "Loading…" with nothing to debug (av-x01o).
 - **A no-network artifact gets `connect-src 'none'`.** Nothing is reachable by
   default.
+- **Approving an origin approves its WebSockets** (Exh-w5sk). CSP matches
+  schemes, and an `https:` source does not match a `wss:` URL, so `connect-src`
+  names `wss://host` beside each approved `https://host` (and `ws://` beside a
+  loopback `http://`). The host is the one the owner approved, so a socket
+  reaches nobody a `fetch` could not. The pairing happens where the policy is
+  built: the allowlist, its editor and the API still hold one http(s) origin
+  per decision.
 - **An allowlist entry is an origin, and that is enforced at the single write
   path** (av-i7hd). `POST`/`PATCH /api/artifacts` normalize every entry through
   `origin.NormalizeOrigin` — absolute `https://host[:port]` (plaintext `http://`

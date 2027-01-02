@@ -962,6 +962,9 @@ var unrestrictedNetworkSources = []string{"http:", "https:", "ws:", "wss:"}
 //     otherwise govern. form-action is pinned to 'self' even with an empty
 //     allowlist: a form with no/empty action submits to the current document (the
 //     render URL itself), which is zero-egress and needs no approval.
+//   - connect-src names each allowlisted origin a second time under its
+//     WebSocket scheme (see socketOrigins). Approving a host approves talking
+//     to it, whichever of the two protocols the artifact speaks.
 //   - connect-src additionally carries this artifact's own asset path when it
 //     has out-of-line assets (av-20fk) — a *system* source, not an allowlist
 //     entry. Those bytes used to sit in the document as data: URIs, which cost
@@ -1004,6 +1007,10 @@ func buildCSP(allowlist []string, appOrigin, assetBase string, frameAncestors ..
 		return directive + " " + origins
 	}
 
+	withSockets := func(directive string) string {
+		return strings.Join(append([]string{directive}, socketOrigins(allowlist)...), " ")
+	}
+
 	// Only emitted when the artifact actually has assets, so an artifact
 	// without them keeps a byte-identical policy to before this existed.
 	//
@@ -1029,10 +1036,28 @@ func buildCSP(allowlist []string, appOrigin, assetBase string, frameAncestors ..
 		withOrigins(withAssets("img-src data:")),
 		withOrigins(withAssets("font-src data:")),
 		withOrigins(withAssets("media-src blob:")),
-		withOrigins(withAssets("connect-src blob: data:")),
+		withSockets(withOrigins(withAssets("connect-src blob: data:"))),
 		withOrigins("form-action 'self'"),
 		strings.Join(append([]string{"frame-ancestors"}, framers...), " "),
 	}, "; ")
+}
+
+// socketOrigins returns the WebSocket origin of each http(s) origin in the
+// allowlist: wss://host for https://host, and ws://host for the plaintext
+// loopback origins the allowlist admits. CSP matches schemes, and an https:
+// source does not match a wss: URL, so without these an approved host answers
+// a fetch and refuses a socket. Bare scheme sources are skipped, because
+// unrestrictedNetworkSources already names the socket schemes.
+func socketOrigins(allowlist []string) []string {
+	var sockets []string
+	for _, source := range allowlist {
+		if host, ok := strings.CutPrefix(source, "https://"); ok {
+			sockets = append(sockets, "wss://"+host)
+		} else if host, ok := strings.CutPrefix(source, "http://"); ok {
+			sockets = append(sockets, "ws://"+host)
+		}
+	}
+	return sockets
 }
 
 // devicePolicy is the part of an artifact's approvals that a render

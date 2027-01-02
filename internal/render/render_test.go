@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,13 +63,47 @@ func TestBuildCSPConnectSrcIsAllowlistOnly(t *testing.T) {
 
 	t.Run("populated allowlist is exactly the allowlist", func(t *testing.T) {
 		cs := connectSrc(t, buildCSP([]string{"https://api.github.com"}, appOrigin, ""))
-		if network(cs) != "https://api.github.com" {
-			t.Fatalf("connect-src %q must reach exactly the allowlisted origin", cs)
+		if network(cs) != "https://api.github.com wss://api.github.com" {
+			t.Fatalf("connect-src %q must reach exactly the allowlisted origin, over https and wss", cs)
 		}
 		if strings.Contains(cs, appOrigin) {
 			t.Fatalf("connect-src %q must not include the app origin", cs)
 		}
 	})
+}
+
+// An https: source does not match a wss: URL, so an approved origin needs its
+// WebSocket spelling in connect-src or the browser refuses the socket (Exh-w5sk).
+// The port must carry over, and only the loopback origins the allowlist admits
+// over http may open a plaintext socket.
+func TestBuildCSPConnectSrcAllowsSocketsToAllowlistedOrigins(t *testing.T) {
+	const appOrigin = "https://app.example.com"
+
+	cases := map[string]struct{ origin, socket string }{
+		"default port":  {"https://api.example.com", "wss://api.example.com"},
+		"explicit port": {"https://api.example.com:6680", "wss://api.example.com:6680"},
+		"loopback http": {"http://localhost:8080", "ws://localhost:8080"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			cs := connectSrc(t, buildCSP([]string{tc.origin}, appOrigin, ""))
+			if !slices.Contains(strings.Fields(cs), tc.socket) {
+				t.Fatalf("connect-src %q must allow %s once %s is approved", cs, tc.socket, tc.origin)
+			}
+		})
+	}
+}
+
+// WebSockets are governed by connect-src alone, so their sources belong in no
+// other directive.
+func TestBuildCSPSocketOriginsStayInConnectSrc(t *testing.T) {
+	csp := buildCSP([]string{"https://api.example.com"}, "https://app.example.com", "")
+	for _, d := range strings.Split(csp, ";") {
+		name, sources, _ := strings.Cut(strings.TrimSpace(d), " ")
+		if name != "connect-src" && strings.Contains(sources, "wss:") {
+			t.Fatalf("%s must not carry a WebSocket source: %q", name, sources)
+		}
+	}
 }
 
 // fetch()ing a blob: object URL the artifact minted itself, or a data: URI it
